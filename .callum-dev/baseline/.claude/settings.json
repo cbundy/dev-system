@@ -41,6 +41,7 @@
       "Bash(fabriek-evaluate *)",
       "Bash(fabriek-evidence-upload *)",
       "Bash(fabriek-capture *)",
+      "Bash(fabriek-site-probe *)",
       "Bash(fabriek-factory-state)",
       "Bash(fabriek-factory-state *)",
       "Bash(fabriek-issue-read *)",

@@ -7,12 +7,14 @@
 // Exit codes: 0 ok, 1 upload failed, 2 bad usage, 3 app did not start, 4 page error or bad status,
 // 69 browser missing, 78 no evidence storage.
 
-const { spawn, spawnSync, execFileSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
+// The Playwright lookup shared with fabriek-site-probe (playwright-resolve.js, beside this tool or in the share dir).
+const { resolvePlaywright: sharedResolvePlaywright } = require([path.join(__dirname, "playwright-resolve.js"), path.join(process.env.DEV_SYSTEM_SHARE || "/usr/local/share/dev-system", "playwright-resolve.js")].find((p) => fs.existsSync(p)));
 
 const USAGE = `usage: fabriek-capture --start "<cmd>" [--path /p] [--timeout S] [--video] [--out DIR] [--dest pr-<N>/<slug>] <scenario>
 
@@ -73,23 +75,11 @@ function parseArgs(argv) {
 }
 
 function resolvePlaywright() {
-  const roots = [process.cwd()];
   try {
-    const g = execFileSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-    if (g) roots.push(g);
-  } catch {
-    /* no npm or no global root */
+    return sharedResolvePlaywright();
+  } catch (e) {
+    throw new Fail(e.code || 69, e.message);
   }
-  for (const root of roots) {
-    for (const name of ["playwright", "playwright-core"]) {
-      try {
-        return require(require.resolve(name, { paths: [root] }));
-      } catch {
-        /* try the next */
-      }
-    }
-  }
-  throw new Fail(69, "Playwright is not installed (checked this checkout and the global npm root); add it and its Chromium to the repo's per-repo dev image - see images/base/README.md, section fabriek-capture");
 }
 
 function freePort() {

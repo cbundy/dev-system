@@ -236,6 +236,7 @@ COPY --chmod=0755 \
   images/base/callum-flow-evidence-upload \
   images/base/fabriek-capture \
   images/base/callum-flow-capture \
+  images/base/fabriek-site-probe \
   /usr/local/bin/
 COPY --chmod=0755 images/base/agentsview-push-loop images/base/event-push-loop images/base/factory-event-push-loop images/base/heartbeat-loop images/base/heartbeat-state /usr/local/share/dev-system/
 # The migrations factory-db-bootstrap applies (cbundy/dev-system#646); it finds them here.
@@ -244,7 +245,7 @@ COPY --chmod=0644 images/base/factory-db/migrations/*.sql /usr/local/share/dev-s
 RUN chmod 0755 /usr/local/share/dev-system/factory-db /usr/local/share/dev-system/factory-db/migrations
 # The claim rule fabriek-claim and fabriek-sweep share (cbundy/dev-system#660), and fabriek-env.sh / fabriek-env.js,
 # the FABRIEK_ settings' fallback to the old CALLUM_FLOW_ names every factory command loads.
-COPY --chmod=0644 images/base/claim-events.sh images/base/fabriek-env.sh images/base/fabriek-env.js /usr/local/share/dev-system/
+COPY --chmod=0644 images/base/claim-events.sh images/base/fabriek-env.sh images/base/fabriek-env.js images/base/playwright-resolve.js /usr/local/share/dev-system/
 COPY --chmod=0644 images/base/dev-login-page.js images/base/workspace.sh images/base/claude-config.sh images/base/agentsview.sh images/base/factory-db.sh images/base/mem-pressure.sh images/base/github-health.sh \
   images/base/factory-event-translate.js images/base/factory-source.js images/base/evaluate-new-events.js images/base/factory-event-write.js images/base/release-contents.js images/base/factory-event-shapes.json images/base/telemetry.sh images/base/codex-otel.sh \
   images/base/gh.sh images/base/claude-auth.sh images/base/exec-hint.sh images/base/plugins.sh images/base/persist.sh images/base/trusted-authors.sh \

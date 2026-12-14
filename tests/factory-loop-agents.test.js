@@ -127,6 +127,15 @@ test("the v2 designer's rollout rules: part of an epic or a split is never a rea
   assert.doesNotMatch(body, /one part of several/);
 });
 
+test("the v2 designer checks a browser-loaded site with fabriek-site-probe, asks the owner on a challenge, and marks exit 69 unverified", () => {
+  const body = read("plugins/factory-loop/agents/designer-v2.md").replace(/\s+/g, " ");
+  assert.match(body, /depends on loading an external site in a browser/);
+  assert.match(body, /one `fabriek-site-probe <url>` run per site/);
+  assert.match(body, /A `curl` or WebFetch 200 is never evidence that a browser gets through/);
+  assert.match(body, /On `challenged` or `blocked` \(exit 4\), answer with a question to the owner instead of a brief/);
+  assert.match(body, /On exit 69 .*browser access is unverified/);
+});
+
 test("the v2 designer's test plan never asks for a forbidden step and names the repo's capture by uiCapture", () => {
   const body = read("plugins/factory-loop/agents/designer-v2.md").replace(/\s+/g, " ");
   assert.match(body, /never asks a loop agent for a step its command rule forbids: a dev server, a watcher, a browser session or a manual e2e run by hand/);

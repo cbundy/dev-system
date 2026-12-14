@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+"use strict";
+// fabriek-site-probe: load one page of an outside site once in headless Chromium (Playwright) and
+// report whether the browser got through (cbundy/dev-system#1382). A curl 200 is no evidence: bot
+// challenges key on the browser itself. Starts no server; closes the browser on every exit path.
+//
+// Exit codes: 0 reachable, 2 bad usage, 3 navigation failed, 4 challenged or blocked, 69 browser missing.
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { resolvePlaywright } = require([path.join(__dirname, "playwright-resolve.js"), path.join(process.env.DEV_SYSTEM_SHARE || "/usr/local/share/dev-system", "playwright-resolve.js")].find((p) => fs.existsSync(p)));
+
+const USAGE = `usage: fabriek-site-probe [--timeout S] [--json] <url>
+
+Loads <url> once in headless Chromium (waitUntil domcontentloaded) and prints one "key: value" line
+each (or one JSON object with --json): url, final_url, status, title, cf_mitigated (the response's
+cf-mitigated header, or empty), user_agent (the browser's navigator.userAgent), verdict.
+
+  --timeout S   seconds to wait for the page (default 30)
+  --json        print one JSON object
+  --help        this text
+
+verdict: challenged (cf-mitigated set), blocked (status 400 or more), reachable (otherwise).
+Playwright is resolved from the current directory's node_modules, then the global npm root: see
+images/base/README.md, section fabriek-capture (For a UI repo).
+
+exit: 0 reachable, 2 bad usage, 3 navigation failed, 4 challenged or blocked, 69 browser missing`;
+
+class Fail extends Error {
+  constructor(code, msg) {
+    super(msg);
+    this.code = code;
+  }
+}
+
+function parseArgs(argv) {
+  const o = { timeout: 30, json: false, url: null, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--help" || a === "-h") o.help = true;
+    else if (a === "--json") o.json = true;
+    else if (a === "--timeout") {
+      if (i + 1 >= argv.length) throw new Fail(2, "--timeout needs a value");
+      const v = argv[++i];
+      o.timeout = /^\d+(\.\d+)?$/.test(v) ? Number(v) : NaN;
+    } else if (a.startsWith("--")) throw new Fail(2, `unknown option ${a}`);
+    else if (o.url === null) o.url = a;
+    else throw new Fail(2, `unexpected argument ${a}`);
+  }
+  if (o.help) return o;
+  if (o.url === null) throw new Fail(2, "a <url> is required");
+  if (!/^https?:\/\/[^\s/]/i.test(o.url)) throw new Fail(2, "<url> must be an http or https URL");
+  if (!Number.isFinite(o.timeout) || o.timeout <= 0) throw new Fail(2, "--timeout must be a positive number of seconds");
+  return o;
+}
+
+let browser = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function cleanup() {
+  if (!browser) return;
+  const b = browser;
+  browser = null;
+  try {
+    await Promise.race([b.close(), sleep(5000)]);
+  } catch {
+    /* closing */
+  }
+}
+
+async function run(o) {
+  let pw;
+  try {
+    pw = resolvePlaywright();
+  } catch (e) {
+    throw new Fail(e.code || 69, e.message);
+  }
+  const chromium = pw.chromium || (pw.default && pw.default.chromium);
+  if (!chromium) throw new Fail(69, "the Playwright found has no chromium; see images/base/README.md, section fabriek-capture");
+  try {
+    browser = await chromium.launch({ headless: true });
+  } catch (e) {
+    throw new Fail(69, `Chromium could not start (${String(e.message).split("\n")[0]}); install it in the repo's per-repo dev image - see images/base/README.md, section fabriek-capture`);
+  }
+  let res;
+  let page;
+  try {
+    const ctx = await browser.newContext();
+    page = await ctx.newPage();
+    res = await page.goto(o.url, { waitUntil: "domcontentloaded", timeout: o.timeout * 1000 });
+  } catch (e) {
+    throw new Fail(3, `could not load ${o.url}: ${String((e && e.message) || e).split("\n")[0]}`);
+  }
+  const status = res && typeof res.status === "function" ? res.status() : 0;
+  let headers = {};
+  try {
+    headers = (res && typeof res.headers === "function" ? res.headers() : {}) || {};
+  } catch {
+    /* no headers */
+  }
+  const cf = String(headers["cf-mitigated"] || "");
+  let title = "";
+  let ua = "";
+  try {
+    title = String(await page.title());
+  } catch {
+    /* no title */
+  }
+  try {
+    ua = String(await page.evaluate(() => navigator.userAgent));
+  } catch {
+    /* no ua */
+  }
+  const verdict = cf ? "challenged" : status >= 400 ? "blocked" : "reachable";
+  const out = { url: o.url, final_url: page.url(), status, title, cf_mitigated: cf, user_agent: ua, verdict };
+  if (o.json) process.stdout.write(`${JSON.stringify(out)}\n`);
+  else for (const [k, v] of Object.entries(out)) process.stdout.write(`${k}: ${String(v).replace(/\s+/g, " ")}\n`);
+  return verdict === "reachable" ? 0 : 4;
+}
+
+async function main() {
+  let o;
+  try {
+    o = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(`fabriek-site-probe: ${e.message}\n${USAGE}\n`);
+    return e.code || 2;
+  }
+  if (o.help) {
+    process.stdout.write(`${USAGE}\n`);
+    return 0;
+  }
+  let signalled = 0;
+  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+    process.on(sig, () => {
+      if (signalled) return;
+      signalled = code;
+      cleanup().finally(() => process.exit(code));
+    });
+  }
+  try {
+    return await run(o);
+  } catch (e) {
+    const code = e instanceof Fail ? e.code : 1;
+    const msg = e instanceof Fail ? e.message : `unexpected error: ${String((e && e.message) || e).split("\n")[0]}`;
+    process.stderr.write(`fabriek-site-probe: ${msg}\n`);
+    return code;
+  } finally {
+    await cleanup();
+  }
+}
+
+main().then((code) => {
+  if (!process.exitCode) process.exitCode = code;
+  process.exit(code);
+});

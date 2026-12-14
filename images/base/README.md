@@ -1526,7 +1526,7 @@ Every factory command is installed under its fabriek name: `fabriek-capture`, `f
 `fabriek-designer-route`, `fabriek-dual-write-check`, `fabriek-evaluate`, `fabriek-event`,
 `fabriek-evidence-upload`, `fabriek-factory-state`, `fabriek-implementer-route`, `fabriek-issue-read`,
 `fabriek-merge`, `fabriek-merge-guard`, `fabriek-milestone`, `fabriek-patch-id`, `fabriek-released`,
-`fabriek-rollout`, `fabriek-sweep` and `fabriek-test-weakening`. Each old `callum-flow-<x>` name stays as an
+`fabriek-rollout`, `fabriek-site-probe` (new, so it has no `callum-flow-` alias), `fabriek-sweep` and `fabriek-test-weakening`. Each old `callum-flow-<x>` name stays as an
 alias for the next 10 minor releases: a few lines of `sh` that run the `fabriek-<x>` beside them, with the
 same arguments, exit code, output and error text, so older loops and consumers keep working. Usage text and
 error prefixes name the fabriek command. The alias-removal change deletes the aliases.
@@ -2206,6 +2206,33 @@ RUN npm install -g playwright@<version> \
 
 Without this the tool exits 69 with a one-line reason. A repo that opts out of UI evidence (the
 `uiCapture: "none"` setting) needs none of this.
+
+## fabriek-site-probe
+
+`fabriek-site-probe` loads one page of an outside site once in headless Chromium through Playwright and
+reports whether the browser got through. A `curl` or WebFetch 200 is no evidence: a bot challenge keys on
+the browser itself, so the designer runs this before a brief relies on a browser reaching an outside site.
+It starts no server and closes the browser on every exit path (success, failure, SIGINT, SIGTERM).
+
+```sh
+fabriek-site-probe [--timeout S] [--json] <url>
+```
+
+One navigation (`waitUntil: "domcontentloaded"`, `--timeout` default 30 seconds). It prints one `key: value`
+line each, or with `--json` one JSON object: `url`, `final_url`, `status`, `title`, `cf_mitigated` (the
+response's `cf-mitigated` header, or empty), `user_agent` (the browser's `navigator.userAgent`) and
+`verdict`: `challenged` when `cf-mitigated` is set, `blocked` when the status is 400 or more without it,
+`reachable` otherwise.
+
+| Exit | Meaning |
+|---|---|
+| 0 | `reachable` |
+| 2 | bad usage (no URL, a non-http(s) URL, a bad `--timeout`) |
+| 3 | the navigation failed (DNS, TLS, timeout); one-line reason on stderr |
+| 4 | `challenged` or `blocked` |
+| 69 | Playwright or its Chromium build is not installed: see [For a UI repo](#for-a-ui-repo-the-owners-action) |
+
+Playwright is resolved as for `fabriek-capture` (the shared `playwright-resolve.js`).
 
 ## Central session history (agentsview)
 

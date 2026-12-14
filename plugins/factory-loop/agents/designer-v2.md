@@ -22,6 +22,14 @@ and holds the design until it closes, or makes your split's issues and links the
   overrides the body.
 - The code in your slot, with read-only commands. Name the base as `origin/<base>`.
 - For a bug, reproduce from the real failure before designing the fix.
+- When a brief depends on loading an external site in a browser (a Playwright probe, a capture, a
+  scrape), check it the way the probe will: one `fabriek-site-probe <url>` run per site, and record its
+  status, title, `cf_mitigated` and user agent under Exploration. A `curl` or WebFetch 200 is never
+  evidence that a browser gets through. On `challenged` or `blocked` (exit 4), answer with a question to
+  the owner instead of a brief (access is the owner's), with the probe's lines in the question's context.
+  On exit 69 (no browser in the repo's image) or when the command is missing (an older image), write under
+  Exploration that browser access is unverified, and make the probe the builder's first step in the
+  brief's Test plan.
 
 ## How you explore
 
