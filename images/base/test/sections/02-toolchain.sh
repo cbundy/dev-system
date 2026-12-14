@@ -38,6 +38,11 @@ check "fabriek-capture is on PATH, shows usage, rejects bad usage, and exits 69 
   fabriek-capture --start true 2>/dev/null; [ $? = 2 ] &&
   d=$(mktemp -d) && cd "$d" && NODE_PATH= fabriek-capture --start "echo \$\$ > $d/p; exec sleep 300" shot 2>/dev/null; [ $? = 69 ] &&
   { [ ! -f "$d/p" ] || ! kill -0 "$(cat "$d/p")" 2>/dev/null; }'
+check "fabriek-site-probe is on PATH, shows usage, rejects bad usage, and exits 69 with no Playwright; fabriek-capture still does" in_image '
+  [ -x "$(command -v fabriek-site-probe)" ] && fabriek-site-probe --help >/dev/null &&
+  fabriek-site-probe 2>/dev/null; [ $? = 2 ] && fabriek-site-probe ftp://x 2>/dev/null; [ $? = 2 ] &&
+  d=$(mktemp -d) && cd "$d" && NODE_PATH= fabriek-site-probe https://example.com 2>/dev/null; [ $? = 69 ] &&
+  NODE_PATH= fabriek-capture --start true shot 2>/dev/null; [ $? = 69 ]'
 check "fabriek-merge-guard and fabriek-merge are on PATH, show usage, and reject a bad option" in_image '
   fabriek-merge-guard --help 2>/dev/null; [ $? = 2 ] && ! fabriek-merge-guard 7 --bogus 2>/dev/null &&
   [ -x "$(command -v fabriek-merge)" ] && ! fabriek-merge 7 --method bogus 2>/dev/null'

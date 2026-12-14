@@ -1589,7 +1589,7 @@ is a new `Reviewer` implementation and a setting, nothing more.
 The designer is a reader: it writes nothing to GitHub.
 
 - **Agent.** `factory-loop:designer-v2` (`agents/designer-v2.md`): the designer method (read
-  the issue with `fabriek-issue-read`, reproduce a bug first, explore with its own reads, the brief's fixed shape with its `## Rollout` line), with the command rule
+  the issue with `fabriek-issue-read`, reproduce a bug first, check a site a browser must load with one `fabriek-site-probe` run and ask the owner when the browser is challenged, explore with its own reads, the brief's fixed shape with its `## Rollout` line), with the command rule
   (10.4) and no GitHub writes. It has no Agent tool: a sub-agent's call always runs in the
   background and a turn end is final (10.8), so an explorer's report would arrive after the
   answer and never be recorded; the definition carries an exploration checklist instead

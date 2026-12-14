@@ -63,6 +63,7 @@ for (const rel of settingsFiles) {
       "Bash(fabriek-issue-read *)",
       "Bash(fabriek-evidence-upload *)",
       "Bash(fabriek-capture *)",
+      "Bash(fabriek-site-probe *)",
     ]) {
       assert.ok(allow.includes(entry), `allow carries ${entry}`);
     }
