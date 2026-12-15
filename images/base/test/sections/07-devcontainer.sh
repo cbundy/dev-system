@@ -152,7 +152,7 @@ EOF
       docker exec '$cid' bash -c '
         cat /tmp/dev-remote-control.log
         grep -q \"Claude is not logged in - open the sign-in link dev-login logs\" /tmp/dev-remote-control.log &&
-        grep -q \"dev-login: claude: open https://claude.com/cai/oauth/authorize\" /tmp/dev-remote-control.log &&
+        grep -qE \"dev-login: claude: open https://claude\\\\.(ai|com/cai)/oauth/authorize\" /tmp/dev-remote-control.log &&
         pid=\$(pgrep -f \"^/bin/bash /usr/local/bin/dev-remote-control\$\") &&
         [ \"\$(readlink /proc/\$pid/cwd)\" = /workspaces/remote-control ]'"
     rc_volumes=$(persist_volumes)

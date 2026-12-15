@@ -402,7 +402,7 @@ for end in nolog none reclaimed abandoned merged closed ready; do
   cm 100 devA "$FRESH" "$FRESH" | arr > "$d/comments-7.json"
   rc_of "$CLAIM" 7
   expect_rc 0 "own live claim after $end"
-  [ "$(calls | grep -v '^issue edit')" = "$(printf 'DELETE 100\nPOST 7')" ] || fail "own live claim after $end: not a fresh claim: $(calls)"
+  [ "$(calls | grep -v '^issue edit')" = "$(printf 'DELETE 100\nPOST 7')" ] || fail "own live claim after $end: not a fresh claim: $(calls) / events: $(events) / old: $(old_events) / err: $(cat "$tmpdir/err")"
   jq -e 'map(.id) == [900]' "$d/comments-7.json" >/dev/null || fail "own live claim after $end: comments: $(cat "$d/comments-7.json")"
   events | jq -s -e 'last | .type == "claimed" and .issue == 7 and .data.lease_minutes == 120' >/dev/null || fail "own live claim after $end: no new claimed: $(events)"
   [ "$(events | jq -s 'map(select(.type == "claimed")) | length')" = "$(case "$end" in nolog | none) echo 1 ;; *) echo 2 ;; esac)" ] || fail "own live claim after $end: claimed count: $(events)"

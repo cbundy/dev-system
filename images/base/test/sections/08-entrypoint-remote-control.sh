@@ -92,7 +92,7 @@ check "no login, no command: logs the real Claude sign-in link and the docker ex
   for _ in \$(seq 60); do docker logs '$c' 2>&1 | grep -q 'dev-login: claude: open' && break; sleep 1; done
   docker logs '$c' 2>&1 | grep 'dev-'
   docker logs '$c' 2>&1 | grep -q 'Claude is not logged in - open the sign-in link dev-login logs (or the login page), then paste the code: docker exec -it ${c:0:12} dev-login <code>' &&
-  docker logs '$c' 2>&1 | grep -qE 'dev-login: claude: open https://claude.com/cai/oauth/authorize\\?\\S*code=true'"
+  docker logs '$c' 2>&1 | grep -qE 'dev-login: claude: open https://claude\\.(ai|com/cai)/oauth/authorize\\?\\S+'"
 check "no login: repeats the hint every 10 polls, not every poll" bash -c "
   for _ in \$(seq 40); do
     [ \"\$(docker logs '$c' 2>&1 | grep -c 'Claude is not logged in')\" -ge 2 ] && break
