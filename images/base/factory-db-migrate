@@ -47,7 +47,7 @@ esac
 
 STATUS=${DEV_FACTORY_DB_MIGRATE_STATUS:-/tmp/dev-factory-db-migrate.json}
 
-now_iso() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+now_iso() { _ns=$(date -u +%Y-%m-%dT%H:%M:%S.%N); printf '%sZ\n' "${_ns%??????}"; }
 
 # json_str TEXT: TEXT as a JSON string.
 json_str() {

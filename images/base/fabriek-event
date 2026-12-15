@@ -365,7 +365,10 @@ read_event_id
 
 read_snap
 
-ts_ms=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+# One clock read; %N (nine digits) is cut to milliseconds here, since some date builds (the Rust
+# coreutils on newer Ubuntu runners) do not honour %3N and stamp events out of order.
+ts_ns=$(date -u +%Y-%m-%dT%H:%M:%S.%N)
+ts_ms=${ts_ns%??????}Z
 ts=${ts_ms%.*}Z
 line=$(jq -nc --arg snap "$snap" \
   --arg ts "$ts" --arg repo "$repo" --arg device "$device" \
