@@ -64,7 +64,7 @@ perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec { $ARGV[0] } @ARGV 
 child=$!
 
 # tini forwards the stop signal to this shell; hand it on, as the same signal.
-# shellcheck disable=SC2317 # invoked by the traps
+# shellcheck disable=SC2317,SC2329 # invoked by the traps
 forward() {
   kill -s "$1" "$child" 2>/dev/null
 }
