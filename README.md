@@ -142,6 +142,6 @@ I'm open to learning how someone else would want to run it.
 | [Factory loop v2 spec](docs/factory-loop/v2/SPEC.md) | States, steps, failure handling, the merge queue |
 | [Onboarding](docs/onboarding.md) | Making a repo a dev-system repo |
 | [Architecture](docs/architecture.md) | Layers, versioning, the runtime map |
-| [Base image](images/base/README.md) | The environment every workspace runs |
+| [Base image](images/base/README.md) | The image every workspace runs: what the factory adds to the [agent-stack base](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md), the general agent environment it is built on |
 | [Factory database](docs/factory-db.md) and [metrics](docs/metrics.md) | Standing up the database; measuring the factory |
 | [Releasing](RELEASING.md) | Cutting a release |

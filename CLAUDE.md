@@ -116,7 +116,9 @@ sandbox and the database tests. `TEST_JOBS` sizes a run.
   JavaScript under `bin/`, `plugins/` and `scripts/`, and fails if a generated skill is
   out of date (`scripts/build-skills.js --check`) or the factory event docs, version lock and
   shapes are stale or a schema breaks its rules (`scripts/build-event-docs.js --check`; fix with
-  `npm run build:events`) or a factory database migration is not expand-only
+  `npm run build:events`) or a copy of an agent-stack base file under `images/base/` differs
+  from the release the Dockerfile pins (`scripts/agent-stack-sync.sh --check`; fix with
+  `sh scripts/agent-stack-sync.sh`, never by editing the copy) or a factory database migration is not expand-only
   (`scripts/migration-lint.js`; docs/factory-db.md "Schema compatibility") (`scripts/lint.sh`). The base image
   ships shellcheck; where it is not on PATH, lint falls back to `sh -n` / `bash -n`
   syntax checks and says so. When `terraform` is on PATH (the dev image has it) it also
@@ -143,7 +145,9 @@ This repo's dev environment is `ghcr.io/cbundy/dev-system/dev`: the base image p
 terraform, a PostgreSQL 17 server and TypeScript, built from `.devcontainer/Dockerfile` (the per-repo image pattern every
 consumer uses). The desktop dev container builds it locally; `publish-dev-image.yml`
 publishes it on changes to `.devcontainer/`, on main, and weekly. Tools only this repo
-needs go there, never into `images/base/`.
+needs go there, never into `images/base/`. A tool every agent workspace needs goes into
+cbundy/agent-stack, whose image `images/base/` is built on; only what the factory needs
+goes into `images/base/` here.
 
 ## This repo
 
@@ -158,8 +162,14 @@ architecture). Rules specific to working here:
 - The `callum-tools` Dev Container Feature is deprecated (#89); the base image in
   `images/base/` is the supported environment. Never add capabilities to the feature or
   the `feature` devcontainer template, and never steer a consumer onto them. Put new
-  tooling in `images/base/`. The scripts in `features/src/callum-tools/` are still the
-  image's source, so fixing them is fine.
+  tooling that every agent workspace needs in cbundy/agent-stack (the base image is built
+  `FROM` its image), and only what the factory needs in `images/base/` here. The scripts in
+  `features/src/callum-tools/` are still the image's source, so fixing them is fine.
+- The files `images/base/AGENT_STACK_FILES` names are copies of cbundy/agent-stack's, byte
+  for byte, at the release `ARG AGENT_STACK_VERSION` in `images/base/Dockerfile` pins. Never
+  edit one here: change it in cbundy/agent-stack, release it, raise the pin and run
+  `sh scripts/agent-stack-sync.sh`; `npm run lint` fails while a copy differs
+  (images/base/README.md, "The agent-stack base and the copies of its files").
 - Feature PRs never bump `images/base/VERSION`: the release bump PR does
   (`node scripts/release-bump.js X.Y.Z --image A.B.C`, RELEASING.md). The merge queue brings the PR at its head up to date itself, and a loop
   agent leaves a PR that is only behind main alone.

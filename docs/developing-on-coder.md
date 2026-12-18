@@ -39,7 +39,7 @@ including its gh sharing option and the `workflow` scope requirement for pushing
 to `.github/workflows/`.
 
 The workspace image includes the `coder` CLI, pinned to the server version. To use it from
-the workspace, see [Coder CLI](../images/base/README.md#coder-cli) for the recommended auth, or the opt-in `coder_login` parameter for a login on every start.
+the workspace, see [Coder CLI](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#coder-cli) for the recommended auth, or the opt-in `coder_login` parameter for a login on every start.
 
 ## What the workspace cannot verify
 

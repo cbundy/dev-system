@@ -26,7 +26,9 @@ on:
       - ".github/workflows/publish-base-image.yml"
   workflow_dispatch:
   schedule:
-    - cron: "17 5 * * 1"
+    # Two hours after cbundy/agent-stack's own weekly rebuild (Mondays 05:17 UTC), so this
+    # build pulls the base of the same week, and two before the dev image's (09:17).
+    - cron: "17 7 * * 1"
 
 permissions:
   contents: read
