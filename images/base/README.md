@@ -2234,11 +2234,10 @@ non-local host) and the official viewer image in read-only mode next to it:
 ```yaml
 services:
   agentsview:
-    image: ghcr.io/kenn-io/agentsview:0.44.0   # keep in step with AGENTSVIEW_VERSION
+    image: ghcr.io/kenn-io/agentsview:0.52.0   # keep in step with AGENTSVIEW_VERSION
     environment:
-      PG_SERVE: "1"
+      AGENTSVIEW_MODE: pg-serve   # the image binds 0.0.0.0 and requires a token by itself
       AGENTSVIEW_PG_URL: postgres://agentsview:${PG_PASSWORD}@postgres:5432/agentsview?sslmode=require
-    command: ["--host", "0.0.0.0"]
     volumes:
       - agentsview-data:/data   # config.toml with require_auth = true
 ```
