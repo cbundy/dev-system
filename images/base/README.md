@@ -18,7 +18,7 @@ One Dockerfile builds two images (cbundy/dev-system#1391):
 
 | Image | What it is | Build on it when |
 |---|---|---|
-| `ghcr.io/cbundy/dev-system/agent` | The agent base: Node LTS, Claude Code, codex, uv, gh, the agentsview and transcript pushes, telemetry, the Coder CLI, logins, Remote Control, the persistence contract and the start-up scripts (`dev-init`, `dev-doctor`, `dev-entrypoint`). No default Claude plugin. | The repo wants an agent environment and does not run the factory. |
+| `ghcr.io/cbundy/dev-system/agent` | The agent base: Node LTS, Claude Code, codex, uv, gh, the agentsview and transcript pushes, telemetry, Hindsight memory, the Coder CLI, logins, Remote Control, the persistence contract and the start-up scripts (`dev-init`, `dev-doctor`, `dev-entrypoint`). No default Claude plugin. | The repo wants an agent environment and does not run the factory. |
 | `ghcr.io/cbundy/dev-system/base` | The factory image: the agent base plus the `fabriek-*` commands, `dev-query`, the factory database tooling, the factory event push, the worker heartbeat, treehouse, `psql`, `/persist/events` and the fabriek plugin as the default plugin. | The repo runs the factory, or already builds on this image. Nothing changes for it. |
 
 Both carry the same version and tags, and one build makes both, so the factory image is always built on
@@ -2448,6 +2448,39 @@ directory, never its command line, and is never logged; nor is any file's conten
 `transcript-push-loop --once` runs one round by hand (exit 0 all sent, 1 a file was
 refused, 2 the round stopped). `dev-doctor` checks that the archive answers for this
 machine with the token and that the loop is running.
+
+## Hindsight memory
+
+Both images carry the [Hindsight](https://hindsight.vectorize.io) client
+(`@vectorize-io/hindsight-coding-agents`, pinned by `HINDSIGHT_AGENTS_VERSION` in the Dockerfile) at
+`/opt/hindsight/coding-agents`. It gives Claude a memory of a repo's past sessions: what was decided
+and why is recalled at the start of a session and before a prompt, and each session is written
+back when it ends.
+
+It is off until the runtime configures it. The image holds no server address.
+
+| The runtime sets | Result |
+|---|---|
+| nothing | Off. The hooks run and do nothing (about 40 ms each), `dev-doctor` prints `INFO Hindsight memory is off`, and no MCP server is registered. |
+| `HINDSIGHT_API_URL` (a Coder template, `docker run -e`, a devcontainer's `containerEnv`) | On, with no file in the repo. Each git repo gets a bank of its own, `coding-agent::<name of the repo's directory>`, shared by its worktrees. |
+| a config file (`HINDSIGHT_CONFIG=<path>`, default `~/.hindsight/coding-agent.json`) | On, as the file says. The file wins over the environment field by field, so a repo that wants a named bank (`bankId`), its own pages or another server sets them there. |
+
+What the image wires, so nothing has to be installed per repo:
+
+- The three hooks (`SessionStart`, `UserPromptSubmit`, `Stop`) in Claude Code's machine-wide
+  settings, `/etc/claude-code/managed-settings.json`. They are there and not in a repo's
+  `.claude/settings.json` because a Remote Control session runs in a worktree of its own, on a branch
+  that may not have that file. An image built on this one that needs machine-wide settings of its
+  own replaces the file and keeps the hooks in its copy.
+- The MCP server behind the `hindsight_*` tools: while Hindsight is configured, `dev-init` registers
+  it for the user in `$CLAUDE_CONFIG_DIR/.claude.json` (what `claude mcp add --scope user` writes),
+  and takes it out again when it is not. A server registered under the name `hindsight` by hand, or
+  by a repo's own `.mcp.json`, is left alone.
+- `HINDSIGHT_AUTO_INJECT=pages`: a session's first prompt gets the repo's memory pages, not a
+  server-side reflect call (the client's default). A config file's `autoInject` wins.
+
+Only Claude Code is wired; codex is not. The client's own README (in the image at
+`/opt/hindsight/coding-agents/README.md`) has every setting and its `HINDSIGHT_*` variable.
 
 ## Telemetry (OpenTelemetry export)
 
