@@ -187,3 +187,16 @@ check "dev-init starts the factory event push loop when FACTORY_DB_WRITER_URL is
 check "dev-init starts no factory event push loop without a writer URL" in_image '
   out=$(env -u FACTORY_DB_WRITER_URL dev-init 2>&1); echo "$out"
   ! echo "$out" | grep -q "factory event push (new log)" && flock -n /tmp/dev-factory-event-push.lock true' --entrypoint ""
+
+# Start-up drop-ins (init.d): an image built on this one adds steps of its own. Two added by hand
+# stand in for it: both run, in name order, with dev-init's log, and the one that exits non-zero is
+# reported and stops neither the one after it nor the start. The factory's own drop-in is installed.
+check "dev-init runs the init.d drop-ins in name order, and one that fails stops neither the next nor the start" in_image '
+  test -r /usr/local/share/dev-system/init.d/50-fabriek.sh || exit 1
+  printf "%s\n" "log \"drop-in one ran\"" "exit 3" | sudo -n tee /usr/local/share/dev-system/init.d/90-one.sh >/dev/null
+  printf "%s\n" "log \"drop-in two ran\"" | sudo -n tee /usr/local/share/dev-system/init.d/91-two.sh >/dev/null
+  out=$(dev-init 2>&1); rc=$?; echo "$out"
+  [ "$rc" -eq 0 ] || exit 1
+  echo "$out" | grep -qF "dev-init: drop-in one ran" &&
+  echo "$out" | grep -qF "dev-init: WARNING: start-up drop-in /usr/local/share/dev-system/init.d/90-one.sh exited 3 - carrying on" &&
+  [ "$(echo "$out" | grep -n "drop-in one ran" | cut -d: -f1)" -lt "$(echo "$out" | grep -n "drop-in two ran" | cut -d: -f1)" ]' --entrypoint ""

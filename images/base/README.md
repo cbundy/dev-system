@@ -1524,6 +1524,30 @@ Image 1.x's metadata mounted the shared `dev-system-claude`, `-codex`, `-no-mist
 3. The old volumes are left in place. Delete them by hand once you no longer need them:
    `docker volume rm dev-system-claude dev-system-codex dev-system-no-mistakes dev-system-agentsview`.
 
+### Start-up steps and health checks of your own
+
+An image built on this one can add to what `dev-init` does at start-up and to what
+`dev-doctor` checks, without replacing either. It copies files into three places under
+`/usr/local/share/dev-system/`:
+
+| Place | Read by | What a file is |
+|---|---|---|
+| `init.d/*.sh` | `dev-init`, in name order, after the repo is cloned and the agentsview and transcript pushes have started, before the plugins | A bash file that is sourced in a subshell. It reports with `log <message>`. One that exits non-zero is logged and stops neither the next one nor the start. `dev-init --repo` and `--plugins` skip them. |
+| `doctor.d/*.sh` | `dev-doctor`, in name order, after its agentsview and transcript checks | A bash file that is sourced in `dev-doctor`'s own shell, so it must never exit. It reports with `ok`, `info`, `warn <message> <fix>` and `fail <message> <fix>`, and can read `$workspace` and `$av_rc` (0 when an agentsview URL is configured). A `fail` counts towards the exit status. |
+| `persist-dirs.d/*` | `dev-init` and `dev-doctor`, after the image's own list | Extra persistence directories, one per line, optionally followed by the environment variable that relocates it (`/persist/thing THING_DIR`). The image creates them itself, owned by 1000:1000 with mode 0700. |
+
+In all three, `$DEV_SYSTEM_SHARE` is `/usr/local/share/dev-system`. The factory's own start-up
+steps (schema migrate, event push, heartbeat) and checks are the first users:
+`init.d/50-fabriek.sh` and `doctor.d/50-fabriek.sh`.
+
+```dockerfile
+USER root
+COPY --chmod=0644 my-start.sh /usr/local/share/dev-system/init.d/60-my-repo.sh
+COPY --chmod=0644 my-checks.sh /usr/local/share/dev-system/doctor.d/60-my-repo.sh
+USER node
+```
+
+
 ## Factory commands: fabriek-* names and the callum-flow-* aliases
 
 Every factory command is installed under its fabriek name: `fabriek-capture`, `fabriek-claim`,

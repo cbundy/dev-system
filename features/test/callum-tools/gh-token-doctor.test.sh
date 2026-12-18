@@ -121,8 +121,10 @@ out=$(ACTIVE=tokenbot GIT_AUTHOR_EMAIL=777+TokenBot@users.noreply.github.com GIT
 refuse FAIL "matching overrides"
 
 echo "outside token mode the doctor line keeps its wording"
-grep -qF 'ok "FABRIEK_TRUSTED_AUTHORS is set ($(printf' "$BASE/dev-doctor" || fail "dev-doctor wording changed"
-grep -qF 'trusted author(s))"' "$BASE/dev-doctor" || fail "dev-doctor wording changed"
+# The trusted-author check is the factory's, in dev-doctor's drop-in (doctor.d/50-fabriek.sh).
+grep -qF 'ok "FABRIEK_TRUSTED_AUTHORS is set ($(printf' "$BASE/doctor.d/50-fabriek.sh" || fail "dev-doctor wording changed"
+grep -qF 'trusted author(s))"' "$BASE/doctor.d/50-fabriek.sh" || fail "dev-doctor wording changed"
+grep -qF 'if gh_token_mode; then' "$BASE/doctor.d/50-fabriek.sh" || fail "the trusted-author check does not branch on token mode"
 grep -qF 'if gh_token_mode; then' "$BASE/dev-doctor" || fail "dev-doctor does not branch on token mode"
 
 # --- token access check (cbundy/dev-system#729) ---------------------------------
