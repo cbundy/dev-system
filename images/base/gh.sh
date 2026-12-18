@@ -85,7 +85,8 @@ gh_active_login() {
 }
 
 # gh_token_doctor: dev-doctor's token-mode checks. The caller defines ok, info and
-# fail (fail <message> <fix>), and has sourced trusted-authors.sh.
+# fail (fail <message> <fix>). Where trusted-authors.sh is sourced too (the factory
+# image: its dev-doctor drop-in does), the token's account must be a trusted author.
 gh_token_doctor() {
   local tf="$DEV_GH_TOKEN_FILE" idf login id active var want
   idf=$(gh_identity_file)
@@ -109,7 +110,8 @@ gh_token_doctor() {
       "run: dev-init (it removes every other account and logs in with the token file)"
   fi
   want=$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')
-  if ! trusted_authors_effective | tr ',' '\n' | tr '[:upper:]' '[:lower:]' | grep -qx "$want:$id"; then
+  if command -v trusted_authors_effective >/dev/null 2>&1 \
+    && ! trusted_authors_effective | tr ',' '\n' | tr '[:upper:]' '[:lower:]' | grep -qx "$want:$id"; then
     fail "the token's account ($login:$id) is not in the effective trusted authors" \
       "run: dev-init, and check the identity file $idf"
   fi

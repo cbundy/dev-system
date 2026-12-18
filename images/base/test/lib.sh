@@ -23,11 +23,40 @@ docker() {
 export -f docker
 DEVCONTAINER="${DEVCONTAINER:-devcontainer}"
 # The persistence contract's directory names, in the image's order (the
-# PERSIST_DIRS ARG in the Dockerfile). Section 3 proves the image matches.
-PERSIST_NAMES="claude claude-auth codex gh agentsview events dev-restart-self"
+# PERSIST_DIRS ARG in the Dockerfile, then the factory's persist-dirs.d entry). Section 3
+# proves the image matches. test.sh calls image_kind before any section runs.
+PERSIST_NAMES="claude claude-auth codex gh agentsview dev-restart-self"
+# The ones dev-init and dev-doctor want a volume behind, other than claude.
+PERSIST_PLAIN_NAMES="codex gh agentsview"
+# The image name the release stamp carries.
+IMAGE_NAME=ghcr.io/cbundy/dev-system/agent
+
+# image_kind: which of the two images is under test (cbundy/dev-system#1391). "factory" is the
+# dev-system base image; "agent" is the agent base it is built on, which holds nothing of the
+# factory. Read from the image unless the caller sets IMAGE_KIND. Every general check runs
+# against both; factory_check runs only against the factory image and agent_check only against
+# the agent base.
+image_kind() {
+  IMAGE_KIND=${IMAGE_KIND:-$(command docker run --rm --entrypoint "" "$IMAGE" sh -c \
+    'if [ -e /usr/local/share/dev-system/init.d/50-fabriek.sh ]; then echo factory; else echo agent; fi')}
+  case "$IMAGE_KIND" in
+    factory)
+      PERSIST_NAMES="$PERSIST_NAMES events"
+      PERSIST_PLAIN_NAMES="$PERSIST_PLAIN_NAMES events"
+      IMAGE_NAME=ghcr.io/cbundy/dev-system/base
+      ;;
+    agent) ;;
+    *)
+      echo "test.sh: IMAGE_KIND must be factory or agent, not '$IMAGE_KIND'" >&2
+      exit 2
+      ;;
+  esac
+  echo "image kind: $IMAGE_KIND"
+}
 RUN_ID="dsb-test-$$"
 PASSES=0
 FAILURES=0
+SKIPS=0
 
 pass() {
   echo "PASS: $*"
@@ -49,6 +78,27 @@ check() {
   else
     fail "$desc"
     printf '%s\n' "$out" | sed 's/^/    /'
+  fi
+}
+
+# factory_check <description> <command...>: check, for a check that needs the factory. On the
+# agent base it is skipped and counted.
+factory_check() {
+  if [ "$IMAGE_KIND" = factory ]; then
+    check "$@"
+  else
+    echo "SKIP (factory image only): $1"
+    SKIPS=$((SKIPS + 1))
+  fi
+}
+
+# agent_check <description> <command...>: check, for a check that holds only for the agent base.
+agent_check() {
+  if [ "$IMAGE_KIND" = agent ]; then
+    check "$@"
+  else
+    echo "SKIP (agent base only): $1"
+    SKIPS=$((SKIPS + 1))
   fi
 }
 

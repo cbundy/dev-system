@@ -94,7 +94,7 @@ docker run --rm --user root -v "$oldvol:/persist" "$IMAGE" bash -c '
   rm -rf /persist/events /persist/dev-restart-self
   for t in claude codex gh agentsview; do touch /persist/$t/.seed; done
   chown root:root /persist && chmod 0755 /persist'
-check "dev-init creates the missing contract dirs as 1000:1000 0700 on a volume that predates them, and a second run is quiet" in_image '
+factory_check "dev-init creates the missing contract dirs as 1000:1000 0700 on a volume that predates them, and a second run is quiet" in_image '
   out=$( { dev-init; echo "rc=$?"; } 2>&1 ); echo "$out"
   echo "$out" | grep -qx "rc=0" || exit 1
   for d in events dev-restart-self; do
@@ -106,7 +106,7 @@ check "dev-init creates the missing contract dirs as 1000:1000 0700 on a volume 
   echo "$out2" | grep -qx "rc=0" && ! echo "$out2" | grep -q "dev-init: WARNING: /persist"' \
   -v "$oldvol:/persist" --entrypoint ""
 # Existing dirs are never chowned, but a node-owned looser one is tightened.
-check "dev-init tightens a node-owned looser contract dir to 0700 and leaves the rest alone" in_image '
+factory_check "dev-init tightens a node-owned looser contract dir to 0700 and leaves the rest alone" in_image '
   chmod 0755 /persist/events
   dev-init >/dev/null 2>&1
   [ "$(stat -c %u:%g:%a /persist/events)" = 1000:1000:700 ]' \
@@ -118,7 +118,7 @@ docker run --rm --user root -v "$nosudovol:/persist" "$IMAGE" bash -c '
   rm -rf /persist/events /persist/dev-restart-self
   for t in claude codex gh agentsview; do touch /persist/$t/.seed; done
   chown root:root /persist && chmod 0755 /persist'
-check "dev-init warns with the exact fix per missing dir and exits 0 when sudo is unusable" bash -c "
+factory_check "dev-init warns with the exact fix per missing dir and exits 0 when sudo is unusable" bash -c "
   out=\$(docker run --rm --entrypoint '' --security-opt no-new-privileges -v '$nosudovol:/persist' '$IMAGE' bash -c 'dev-init; echo rc=\$?' 2>&1)
   echo \"\$out\"
   echo \"\$out\" | grep -qx 'rc=0' &&
@@ -130,7 +130,7 @@ check "dev-init warns with the exact fix per missing dir and exits 0 when sudo i
 
 # The start-up warning for /persist dirs with no volume behind them (#78):
 # loud, naming each one, but never failing the start.
-check "dev-init warns (exit 0) naming every /persist dir with no volume, only those" bash -c "
+factory_check "dev-init warns (exit 0) naming every /persist dir with no volume, only those" bash -c "
   out=\$(docker run --rm --entrypoint '' '$IMAGE' bash -c 'dev-init; echo rc=\$?' 2>&1)
   echo \"\$out\"
   echo \"\$out\" | grep -qx 'rc=0' &&
@@ -162,37 +162,36 @@ check "systemctl fails without systemd, and no build-time systemd unit ships" in
 
 # The worker heartbeat (#466): with a URL configured dev-init starts heartbeat-loop, which holds its lock and
 # writes its pidfile even when the database is unreachable (the beat just fails and retries).
-check "dev-init starts the heartbeat loop when a URL is configured: its lock is held and its pidfile is written" in_image '
+factory_check "dev-init starts the heartbeat loop when a URL is configured: its lock is held and its pidfile is written" in_image '
   out=$(dev-init 2>&1); echo "$out"
   echo "$out" | grep -qF "dev-init: started worker heartbeat (log: /tmp/dev-heartbeat.log)" || exit 1
   for _ in $(seq 1 20); do [ -s /tmp/dev-heartbeat.pid ] && break; sleep 0.5; done
   ! flock -n /tmp/dev-heartbeat.lock true && [ -s /tmp/dev-heartbeat.pid ] && kill -0 "$(cat /tmp/dev-heartbeat.pid)"' \
   -e AGENTSVIEW_PG_URL=postgres://u:p@no-such-host.invalid/db --entrypoint ""
-check "dev-init starts no heartbeat loop without a URL" in_image '
+factory_check "dev-init starts no heartbeat loop without a URL" in_image '
   dev-init >/dev/null 2>&1; flock -n /tmp/dev-heartbeat.lock true && [ ! -e /tmp/dev-heartbeat.pid ]' --entrypoint ""
 
 # The old event-push-loop is gone from dev-init (#1143): fabriek-event writes no old log lines.
-check "dev-init starts no event-push-loop even with a database URL configured" in_image '
+factory_check "dev-init starts no event-push-loop even with a database URL configured" in_image '
   out=$(dev-init 2>&1); echo "$out"
   ! echo "$out" | grep -qF "started factory event push (log:" && flock -n /tmp/dev-event-push.lock true &&
   [ ! -e /tmp/dev-event-push.log ]' \
   -e AGENTSVIEW_PG_URL=postgres://u:p@no-such-host.invalid/db --entrypoint ""
 
 # The new factory event log push (#740): a writer URL (a closed port is enough) starts factory-event-push-loop.
-check "dev-init starts the factory event push loop when FACTORY_DB_WRITER_URL is set: its lock is held" in_image '
+factory_check "dev-init starts the factory event push loop when FACTORY_DB_WRITER_URL is set: its lock is held" in_image '
   out=$(dev-init 2>&1); echo "$out"
   echo "$out" | grep -qF "dev-init: started factory event push (new log) (log: /tmp/dev-factory-event-push.log)" || exit 1
   ! flock -n /tmp/dev-factory-event-push.lock true' \
   -e FACTORY_DB_WRITER_URL=postgres://w:p@127.0.0.1:1/db --entrypoint ""
-check "dev-init starts no factory event push loop without a writer URL" in_image '
+factory_check "dev-init starts no factory event push loop without a writer URL" in_image '
   out=$(env -u FACTORY_DB_WRITER_URL dev-init 2>&1); echo "$out"
   ! echo "$out" | grep -q "factory event push (new log)" && flock -n /tmp/dev-factory-event-push.lock true' --entrypoint ""
 
 # Start-up drop-ins (init.d): an image built on this one adds steps of its own. Two added by hand
 # stand in for it: both run, in name order, with dev-init's log, and the one that exits non-zero is
-# reported and stops neither the one after it nor the start. The factory's own drop-in is installed.
+# reported and stops neither the one after it nor the start.
 check "dev-init runs the init.d drop-ins in name order, and one that fails stops neither the next nor the start" in_image '
-  test -r /usr/local/share/dev-system/init.d/50-fabriek.sh || exit 1
   printf "%s\n" "log \"drop-in one ran\"" "exit 3" | sudo -n tee /usr/local/share/dev-system/init.d/90-one.sh >/dev/null
   printf "%s\n" "log \"drop-in two ran\"" | sudo -n tee /usr/local/share/dev-system/init.d/91-two.sh >/dev/null
   out=$(dev-init 2>&1); rc=$?; echo "$out"
@@ -200,3 +199,6 @@ check "dev-init runs the init.d drop-ins in name order, and one that fails stops
   echo "$out" | grep -qF "dev-init: drop-in one ran" &&
   echo "$out" | grep -qF "dev-init: WARNING: start-up drop-in /usr/local/share/dev-system/init.d/90-one.sh exited 3 - carrying on" &&
   [ "$(echo "$out" | grep -n "drop-in one ran" | cut -d: -f1)" -lt "$(echo "$out" | grep -n "drop-in two ran" | cut -d: -f1)" ]' --entrypoint ""
+factory_check "the factory's start-up, health check and stop drop-ins are installed" in_image '
+  s=/usr/local/share/dev-system
+  test -r $s/init.d/50-fabriek.sh && test -r $s/doctor.d/50-fabriek.sh && test -x $s/stop.d/50-fabriek' --entrypoint ""

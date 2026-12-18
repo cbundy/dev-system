@@ -1,0 +1,6 @@
+#!/bin/sh
+#
+# stop.d/50-fabriek: the factory's step when the container stops. dev-entrypoint runs it
+# (bounded by 10s, output to stderr) once the command has exited: the worker heartbeat's
+# final beat, state stopped, so the fleet sees this worker go at once.
+exec /usr/local/share/dev-system/heartbeat-loop --final

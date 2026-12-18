@@ -11,21 +11,32 @@ check "env vars point at /persist/*" in_image '
   [ "$GH_CONFIG_DIR" = /persist/gh ] &&
   [ "$AGENTSVIEW_DATA_DIR" = /persist/agentsview ]'
 check "every /persist dir exists, is owned 1000:1000 with mode 0700 and is writable by node" in_image '
-  for d in /persist/claude /persist/claude-auth /persist/codex /persist/gh /persist/agentsview /persist/events /persist/dev-restart-self; do
+  [ -n "$NAMES" ] || exit 1
+  for n in $NAMES; do
+    d=/persist/$n
     [ "$(stat -c %u:%g:%a "$d")" = 1000:1000:700 ] || { echo "$d: $(stat -c %u:%g:%a "$d")"; exit 1; }
     touch "$d/.probe" && rm "$d/.probe" || exit 1
-  done'
+  done' -e NAMES="$PERSIST_NAMES"
 check "the image ships /persist empty (no build-time state baked in)" in_image '
   [ -z "$(find /persist -mindepth 2 | head -n 1)" ] || { find /persist -mindepth 2; exit 1; }' \
   --entrypoint ""
 check "no tool binary lives under /persist" in_image '
   for b in claude codex gh git treehouse uv uvx agentsview node; do
-    case "$(readlink -f "$(command -v $b)")" in /persist/*) echo "$b under /persist"; exit 1 ;; esac
+    p=$(command -v $b) || continue # only the factory image has treehouse; section 2 checks what is installed
+    case "$(readlink -f "$p")" in /persist/*) echo "$b under /persist"; exit 1 ;; esac
   done'
-check "the persistence list file, the label and PERSIST_NAMES agree on the seven dirs" bash -c "
+# The list is the image's own file, then the first word of each line an image built on it added
+# in persist-dirs.d (the factory image adds /persist/events).
+check "the persistence list (with persist-dirs.d), the label and PERSIST_NAMES agree on the dirs" bash -c "
   want=\$(for n in $PERSIST_NAMES; do printf '/persist/%s,' \"\$n\"; done); want=\${want%,}
   [ \"\$(docker image inspect -f '{{index .Config.Labels \"dev.cbundy.persist\"}}' '$IMAGE')\" = \"\$want\" ] &&
-  [ \"\$(docker run --rm --entrypoint '' '$IMAGE' cat /usr/local/share/dev-system/persist-dirs | paste -sd,)\" = \"\$want\" ]"
+  [ \"\$(docker run --rm --entrypoint '' '$IMAGE' sh -c 'cd /usr/local/share/dev-system && cat persist-dirs && cat persist-dirs.d/* 2>/dev/null | cut -d\" \" -f1' | paste -sd,)\" = \"\$want\" ]"
+factory_check "the factory image adds /persist/events through persist-dirs.d, relocated by CALLUM_EVENTS_DIR" in_image '
+  [ "$(cat /usr/local/share/dev-system/persist-dirs.d/50-fabriek)" = "/persist/events CALLUM_EVENTS_DIR" ] &&
+  ! grep -q events /usr/local/share/dev-system/persist-dirs &&
+  . /usr/local/share/dev-system/persist.sh &&
+  persist_dirs | grep -qxF /persist/events &&
+  CALLUM_EVENTS_DIR=/tmp/ev persist_dirs | grep -qxF /tmp/ev' --entrypoint ""
 check "the runtime secrets mount point is empty, node-owned, 0700, and named by DEV_SECRETS_DIR" in_image '
   [ "$DEV_SECRETS_DIR" = /run/secrets/dev-system ] &&
   [ "$(stat -c %u:%g:%a "$DEV_SECRETS_DIR")" = 1000:1000:700 ] &&

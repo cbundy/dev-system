@@ -34,7 +34,6 @@ persist_dirs() {
         /persist/codex) d=${CODEX_HOME:-$d} ;;
         /persist/gh) d=${GH_CONFIG_DIR:-$d} ;;
         /persist/agentsview) d=${AGENTSVIEW_DATA_DIR:-$d} ;;
-        /persist/events) d=${CALLUM_EVENTS_DIR:-$d} ;;
         /persist/dev-restart-self) d=${DEV_RESTART_SELF_DIR:-$d} ;;
       esac
       # A drop-in line's own variable, when it names one that is set and not empty.
