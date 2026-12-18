@@ -1,0 +1,250 @@
+#!/bin/bash
+#
+# transcript-push-loop: ships this machine's raw agent session files to the
+# transcript archive (transcripts.sh; protocol: cbundy/network
+# ai/transcript-sink/PROTOCOL.md). Claude Code's are the *.jsonl under
+# $CLAUDE_CONFIG_DIR/projects, codex's those under $CODEX_HOME/sessions and
+# $CODEX_HOME/archived_sessions. They are sent byte for byte: the archive
+# keeps the original files, whatever reads them later.
+#
+# dev-init starts this in the background (under a container-local flock, so
+# once per container) when the archive's URL and token are configured. Every
+# round (DEV_TRANSCRIPTS_INTERVAL_SECONDS, default 300) it asks the archive
+# what it holds for this machine and appends what is missing, so the first
+# round sends every session still on disk. A local file that got smaller than
+# its archived copy (rewritten on this machine) goes up whole under a new
+# name, <name>.rewritten-<unix seconds>.jsonl, and its later growth follows it
+# there; the archived original is never touched. Which local file goes to
+# which new name is kept in DEV_TRANSCRIPTS_STATE (default
+# $CLAUDE_CONFIG_DIR/transcript-push-state.tsv, on the persisted Claude
+# volume, so a restart does not make another copy).
+#
+# A server error or an unreachable archive ends the round; the next one tries
+# again. The settings are read again before every round, so a changed secret
+# file takes effect without a restart. The token reaches curl through a 0600
+# header file, never its command line, and is never logged; file contents are
+# never logged either.
+#
+# Usage: transcript-push-loop [--once]
+#   --once runs one round and exits: 0 all sent, 1 a file was refused (it is
+#   skipped), 2 the round stopped (server error, unreachable, bad token) or
+#   the push is not configured.
+set -u
+
+SHARE="${DEV_SYSTEM_SHARE:-/usr/local/share/dev-system}"
+# shellcheck source=workspace.sh
+. "$SHARE/workspace.sh"
+# shellcheck source=transcripts.sh
+. "$SHARE/transcripts.sh"
+
+INTERVAL="${DEV_TRANSCRIPTS_INTERVAL_SECONDS:-300}"
+MAX_PIECE=16777216 # the protocol's largest PATCH body, 16 MiB
+PIECE="${DEV_TRANSCRIPTS_PIECE_BYTES:-$MAX_PIECE}"
+[ "$PIECE" -gt 0 ] 2>/dev/null && [ "$PIECE" -le "$MAX_PIECE" ] || PIECE=$MAX_PIECE
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+STATE="${DEV_TRANSCRIPTS_STATE:-$CLAUDE_DIR/transcript-push-state.tsv}"
+
+once=0
+[ "${1:-}" = --once ] && once=1
+
+log() {
+  printf '%s transcript-push-loop: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
+}
+
+work=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/transcript-push.XXXXXX") || { log "cannot make a work directory - stopping"; exit 2; }
+trap 'rm -rf "$work"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+HDR="$work/auth"
+
+# valid_path <path>: the protocol's path rule - 1 to 8 segments, each
+# [A-Za-z0-9_@+=-][A-Za-z0-9._@+=-]{0,254}, ending in .jsonl.
+valid_path() {
+  local p=$1 seg
+  local -a segs
+  case "$p" in *.jsonl) ;; *) return 1 ;; esac
+  case "$p" in /* | */ | *//*) return 1 ;; esac
+  IFS=/ read -ra segs <<< "$p"
+  [ "${#segs[@]}" -ge 1 ] && [ "${#segs[@]}" -le 8 ] || return 1
+  for seg in "${segs[@]}"; do
+    [[ "$seg" =~ ^[A-Za-z0-9_@+=-][A-Za-z0-9._@+=-]{0,254}$ ]] || return 1
+  done
+}
+
+# request <method> <url> [extra curl args...]: one call; prints the HTTP
+# status (000 when the archive did not answer). Headers land in $work/h.
+request() {
+  local method=$1 url=$2
+  shift 2
+  curl -sS --max-time 300 --connect-timeout 15 -X "$method" -H "@$HDR" \
+    -D "$work/h" -o "$work/b" -w '%{http_code}' "$@" "$url" 2>"$work/e" || true
+}
+
+# offset_header: the Upload-Offset of the last response, or empty.
+offset_header() {
+  tr -d '\r' < "$work/h" | sed -n 's/^[Uu][Pp][Ll][Oo][Aa][Dd]-[Oo][Ff][Ff][Ss][Ee][Tt]:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | tail -n 1
+}
+
+# local_files <tool>: "<path>\t<size>" for every local session file of the
+# tool, path relative to the tool's root as the protocol has it.
+local_files() {
+  local sub
+  case "$1" in
+    claude)
+      [ -d "$CLAUDE_DIR/projects" ] && find "$CLAUDE_DIR/projects" -type f -name '*.jsonl' -printf '%P\t%s\n' 2>/dev/null
+      ;;
+    codex)
+      for sub in sessions archived_sessions; do
+        [ -d "$CODEX_DIR/$sub" ] && find "$CODEX_DIR/$sub" -type f -name '*.jsonl' -printf "$sub/%P\t%s\n" 2>/dev/null
+      done
+      ;;
+  esac
+  return 0
+}
+
+local_root() {
+  case "$1" in
+    claude) printf '%s\n' "$CLAUDE_DIR/projects" ;;
+    codex) printf '%s\n' "$CODEX_DIR" ;;
+  esac
+}
+
+# send <tool> <file> <target> <from> <to>: appends bytes [from, to) of the
+# local file to the archive's target. 0 done, 1 this file refused or moved
+# under us (left for the next round), 2 stop the round.
+send() {
+  local tool=$1 file=$2 target=$3 off=$4 size=$5 len code got conflicts=0
+  local url="$base/v1/files/$machine/$tool/$target"
+  while [ "$off" -lt "$size" ]; do
+    len=$((size - off))
+    [ "$len" -le "$PIECE" ] || len=$PIECE
+    code=$(tail -c +"$((off + 1))" -- "$file" 2>/dev/null | head -c "$len" \
+      | request PATCH "$url" -H "Upload-Offset: $off" -H 'Content-Type: application/octet-stream' --data-binary @-)
+    got=$(offset_header)
+    case "$code" in
+      204)
+        [ -n "$got" ] || { log "no Upload-Offset in the answer for $tool/$target - stopping the round"; return 2; }
+        sent_bytes=$((sent_bytes + got - off))
+        off=$got
+        ;;
+      409)
+        conflicts=$((conflicts + 1))
+        if [ -z "$got" ] || [ "$conflicts" -gt 3 ]; then
+          log "$tool/$target: offset conflict not resolved - leaving it for the next round"
+          return 1
+        fi
+        # The archive holds more than this file now has: left for the next
+        # round, which sees it as rewritten.
+        [ "$got" -le "$size" ] || return 1
+        off=$got
+        ;;
+      401 | 403)
+        log "the archive refused the token (HTTP $code) - stopping the round"
+        return 2
+        ;;
+      000 | 5[0-9][0-9])
+        log "the archive did not take $tool/$target (HTTP $code$( [ "$code" = 000 ] && printf ': %s' "$(head -c 200 "$work/e" | tr '\n' ' ')")) - stopping the round"
+        return 2
+        ;;
+      *)
+        log "the archive refused $tool/$target (HTTP $code) - skipped"
+        return 1
+        ;;
+    esac
+  done
+  return 0
+}
+
+last_skipped=-1
+
+# round: one pass over both tools.
+round() {
+  local tool path size target srv code rc=0 stamp new skipped=0 skipped_names='' ok
+  local -A server target_of
+  sent_files=0 sent_bytes=0
+  machine=$(transcripts_machine)
+  base=$transcripts_url
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$transcripts_token" > "$HDR") || { log "cannot write the header file - stopping the round"; return 2; }
+
+  # Local files already moved to a .rewritten- name: tool \t path \t target,
+  # the last line for a path wins.
+  if [ -r "$STATE" ]; then
+    while IFS=$'\t' read -r tool path target; do
+      [ -n "$target" ] && target_of["$tool/$path"]=$target
+    done < "$STATE"
+  fi
+
+  for tool in claude codex; do
+    server=()
+    code=$(request GET "$base/v1/sizes/$machine/$tool")
+    case "$code" in
+      200) ;;
+      401 | 403) log "the archive refused the token (HTTP $code) - stopping the round"; return 2 ;;
+      *) log "could not read what the archive holds for $machine/$tool (HTTP $code$( [ "$code" = 000 ] && printf ': %s' "$(head -c 200 "$work/e" | tr '\n' ' ')")) - stopping the round"; return 2 ;;
+    esac
+    if ! jq -r '.files // {} | to_entries[] | "\(.key)\t\(.value)"' "$work/b" > "$work/sizes" 2>/dev/null; then
+      log "the archive's size list for $machine/$tool is not JSON - stopping the round"
+      return 2
+    fi
+    while IFS=$'\t' read -r path size; do
+      [ -n "$path" ] && server["$path"]=$size
+    done < "$work/sizes"
+
+    local_files "$tool" > "$work/local"
+    while IFS=$'\t' read -r path size; do
+      [ -n "$path" ] || continue
+      if ! valid_path "$path"; then
+        skipped=$((skipped + 1))
+        [ "$skipped" -gt 3 ] || skipped_names="$skipped_names $tool/$path"
+        continue
+      fi
+      target=${target_of["$tool/$path"]:-$path}
+      srv=${server["$target"]:-0}
+      [ "$size" -ne "$srv" ] || continue
+      if [ "$size" -lt "$srv" ]; then
+        stamp=$(date +%s)
+        new="${path%.jsonl}.rewritten-$stamp.jsonl"
+        if ! valid_path "$new"; then
+          skipped=$((skipped + 1))
+          continue
+        fi
+        log "$tool/$path is smaller here ($size bytes) than in the archive ($srv): sending it whole as $new"
+        target=$new
+        srv=${server["$new"]:-0}
+        target_of["$tool/$path"]=$new
+        printf '%s\t%s\t%s\n' "$tool" "$path" "$new" >> "$STATE" 2>/dev/null \
+          || log "WARNING: cannot write $STATE - a restart would send $tool/$path again under another name"
+        [ "$size" -gt "$srv" ] || continue
+      fi
+      ok=0
+      send "$tool" "$(local_root "$tool")/$path" "$target" "$srv" "$size" || ok=$?
+      case "$ok" in
+        0) sent_files=$((sent_files + 1)) ;;
+        1) rc=1 ;;
+        *) log "round stopped after $sent_files file(s), $sent_bytes bytes"; return 2 ;;
+      esac
+    done < "$work/local"
+  done
+
+  if [ "$skipped" -ne "$last_skipped" ] && [ "$skipped" -gt 0 ]; then
+    log "skipped $skipped file(s) whose names the archive does not take (e.g.$skipped_names)"
+  fi
+  last_skipped=$skipped
+  [ "$sent_files" -eq 0 ] || log "sent $sent_files file(s), $sent_bytes bytes, as $machine"
+  return "$rc"
+}
+
+while :; do
+  cfg=0
+  transcripts_config || cfg=$?
+  case "$cfg" in
+    0) ;;
+    1) log "no archive URL and token any more ($(transcripts_url_file), $(transcripts_token_file)) - stopping"; exit "$((once * 2))" ;;
+    *) log "$transcripts_problem - stopping"; exit 2 ;;
+  esac
+  rrc=0
+  round || rrc=$?
+  [ "$once" = 0 ] || exit "$rrc"
+  sleep "$INTERVAL"
+done

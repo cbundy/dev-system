@@ -363,6 +363,41 @@ else
 fi
 unset av_url
 
+# Raw transcript archive push (transcripts.sh): optional, so off is INFO.
+# Configured, the archive is asked what it holds for this machine (proving
+# the URL and the token) and the loop's lock is checked. The token reaches
+# curl through a 0600 file, never its command line.
+# shellcheck source=transcripts.sh
+. /usr/local/share/dev-system/transcripts.sh
+tr_rc=0
+transcripts_config || tr_rc=$?
+if [ "$tr_rc" -eq 1 ]; then
+  info "transcript archive push is off (no $(transcripts_url_file) and $(transcripts_token_file)); agentsview still gets the sessions if it is on"
+elif [ "$tr_rc" -ne 0 ]; then
+  warn "transcript archive push is off: $transcripts_problem" \
+    "put both files in $(dirname "$(transcripts_url_file)") (readable by UID 1000; Kubernetes: defaultMode 0440 with fsGroup 1000), or remove both, then run: dev-init"
+else
+  tr_machine=$(transcripts_machine)
+  tr_dir=$(umask 077 && mktemp -d)
+  printf 'Authorization: Bearer %s\n' "$transcripts_token" > "$tr_dir/h"
+  tr_code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "@$tr_dir/h" \
+    "$transcripts_url/v1/sizes/$tr_machine/claude" 2>/dev/null || true)
+  rm -rf "$tr_dir"
+  case "$tr_code" in
+    200) ok "transcript archive: $transcripts_url takes this machine's sessions as $tr_machine" ;;
+    401 | 403) fail "transcript archive at $transcripts_url refused the token (HTTP $tr_code)" \
+      "check $(transcripts_token_file) against the archive's token list" ;;
+    *) fail "transcript archive at $transcripts_url did not answer as expected (HTTP ${tr_code:-000})" \
+      "check the URL and that the archive is up (LAN or VPN only)" ;;
+  esac
+  if ! flock -n /tmp/dev-transcript-push.lock true 2>/dev/null; then
+    ok "transcript archive push is running"
+  else
+    fail "transcript archive push is not running" "run: dev-init (log: /tmp/dev-transcript-push.log)"
+  fi
+fi
+unset transcripts_token
+
 # Factory database (cbundy/dev-system#647): per role, the secret and the database behind it.
 # The check logic is factory_db_check in factory-db.sh; this only maps its result onto the
 # report. Not configured is a WARN while nothing uses the database.

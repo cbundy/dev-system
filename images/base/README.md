@@ -604,6 +604,10 @@ container never fails to start because of it.
    [worker heartbeat](#worker-heartbeat). Separately, with the factory database's writer secret
    (`factory-db-writer-url` or `FACTORY_DB_WRITER_URL`) and `psql`, starts `factory-event-push-loop`
    (log: `/tmp/dev-factory-event-push.log`); an unreadable secret gets a `WARNING`.
+   With both `transcripts-url` and `transcripts-token` (or `TRANSCRIPTS_URL` and
+   `TRANSCRIPTS_TOKEN`), starts the raw transcript archive push (see
+   [Raw transcript archive](#raw-transcript-archive)); only one of them, or one it cannot
+   read, gets a `WARNING`.
 9. If `$DEV_SHARED_DIR` is mounted but not writable by `node`, warns with the fix. Not
    mounted is fine; it is optional.
 10. If `DEV_LOGIN_PORT` is set, starts the login page in the background (see
@@ -2352,6 +2356,56 @@ weekly rebuild. To upgrade, bump the version and checksums (from the release's
 `SHA256SUMS`), update the central server's image tag to match, and release the image.
 Sessions deleted with `agentsview prune` are not removed from PostgreSQL, and
 `pg serve` has no live auto-refresh: reload to see new activity.
+
+## Raw transcript archive
+
+agentsview keeps its own parsed copy of every session. The raw transcript archive keeps
+the original files: each container sends its Claude Code and codex session files
+(`*.jsonl`) byte for byte to a small server that only ever appends, so they can be read
+again later by any tool, after a workspace is deleted and after Claude Code's own cleanup
+(`cleanupPeriodDays`, 30 days by default) removed them from disk. It runs next to the
+agentsview push and does not depend on it.
+
+What is sent, relative to each tool's root:
+
+| Tool | Files |
+|---|---|
+| `claude` | every `*.jsonl` under `$CLAUDE_CONFIG_DIR/projects` (sessions and subagent sessions) |
+| `codex` | every `*.jsonl` under `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions` |
+
+The archive stores them as `<source>/<machine>/<tool>/<path>`. The machine is
+`DEV_MACHINE_NAME` (on the desktop `desktop-<checkout folder>`, else the hostname),
+lower-cased, with every character other than `a-z 0-9 . _ -` turned into `-`; the source
+comes from the token on the server's side. The protocol and the server are in
+cbundy/network (`ai/transcript-sink`, `PROTOCOL.md` there).
+
+**Turning it on.** Two files next to `agentsview-pg-url`, in the same place per runtime
+(see [Each container: the URL, once per host](#each-container-the-url-once-per-host)):
+`$DEV_SECRETS_DIR/transcripts-url` (for example `https://transcripts.example.net`) and
+`$DEV_SECRETS_DIR/transcripts-token` (the bearer token, a secret). `TRANSCRIPTS_URL` and
+`TRANSCRIPTS_TOKEN` in the environment override them one by one. With neither, the push
+is off and `dev-doctor` says so as `INFO`; with only one, `dev-init` warns and nothing
+starts. To turn it off, remove both files and restart the container (a running loop
+stops by itself at its next round once they are gone).
+
+**How it runs.** `dev-init` starts `transcript-push-loop` in the background, once per
+container (log: `/tmp/dev-transcript-push.log`). Every
+`DEV_TRANSCRIPTS_INTERVAL_SECONDS` (300) it asks the archive what it holds for this
+machine and appends only the missing bytes, in pieces of at most 16 MiB; the first round
+sends everything still on disk. An offset conflict (another container sent the same file
+meanwhile) continues from the archive's size. A server error or an unreachable archive
+ends the round and the next one catches up. A local file that got smaller than its
+archived copy (rewritten on this machine) is sent whole as
+`<name>.rewritten-<unix seconds>.jsonl` and its later growth follows it there; the
+archived original is never changed. Which file went to which new name is kept in
+`$CLAUDE_CONFIG_DIR/transcript-push-state.tsv` (on the persisted Claude volume, so a
+restart does not make another copy; `DEV_TRANSCRIPTS_STATE` moves it).
+
+The token reaches `curl` through a mode 0600 header file in a private temporary
+directory, never its command line, and is never logged; nor is any file's content.
+`transcript-push-loop --once` runs one round by hand (exit 0 all sent, 1 a file was
+refused, 2 the round stopped). `dev-doctor` checks that the archive answers for this
+machine with the token and that the loop is running.
 
 ## Telemetry (OpenTelemetry export)
 
