@@ -1,7 +1,7 @@
 #!/bin/bash
-# shellcheck disable=SC2016,SC2034,SC2317
-# SC2016: the drop-in fixtures are written with literal $ on purpose. SC2034 and SC2317: the
-# variables and functions set up here are used by the code sourced from the fixtures.
+# shellcheck disable=SC2016,SC2034,SC2317,SC2329
+# SC2016: the drop-in fixtures are written with literal $ on purpose. SC2034, SC2317 and SC2329:
+# the variables and functions set up here are used by the code sourced from the fixtures.
 #
 # Plain-shell test for the drop-in points an image built on this one uses: persist.sh's
 # persist-dirs.d (extra persistence directories), dev-init's run_init_dropins (init.d) and
