@@ -1,0 +1,36 @@
+# The files of images/base/ that are the agent-stack base image's, not this repo's
+# (cbundy/dev-system#1401). Each is a copy, byte for byte, of the file of the same name in
+# cbundy/agent-stack's images/base/ at the release the Dockerfile pins (AGENT_STACK_VERSION).
+# Never edit one here: change it in cbundy/agent-stack, release it, raise the pin and run
+# `sh scripts/agent-stack-sync.sh`. `npm run lint` fails when a copy differs from the pinned
+# release. The image does not use these copies: it is built on the agent-stack image, which
+# has them. They are here for the factory's scripts and tests, which read them from beside
+# themselves, and so that every release's tree is whole (tests/schema-compat.test.js).
+agentsview-push-loop
+agentsview.sh
+claude-auth.sh
+claude-config.sh
+claude-managed-settings.json
+codex-otel.sh
+dev-claude-api-key
+dev-doctor
+dev-entrypoint
+dev-init
+dev-login
+dev-login-page.js
+dev-prune-worktrees
+dev-remote-control
+dev-remote-sessions
+dev-restart-self
+dev-version
+exec-hint.sh
+gh.sh
+hindsight.sh
+mem-pressure.sh
+persist.sh
+plugins.sh
+systemctl
+telemetry.sh
+transcript-push-loop
+transcripts.sh
+workspace.sh

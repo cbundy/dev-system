@@ -267,7 +267,10 @@ if [ -d "$STAMP_DIR" ]; then
 fi
 # treehouse and psql are the factory image's: reported where they are installed, left out of
 # the agent base, which has neither.
-jobs_list="$jobs_list plugin claude codex"
+# The plugin rows are the default plugins' (DEV_DEFAULT_PLUGINS): with none, as in the base image,
+# there is no plugin job. Its empty output would read as a lookup that timed out.
+[ -z "$(default_plugins)" ] || jobs_list="$jobs_list plugin"
+jobs_list="$jobs_list claude codex"
 ! command -v treehouse >/dev/null 2>&1 || jobs_list="$jobs_list treehouse"
 jobs_list="$jobs_list agentsview coder"
 if [ -n "$JSON" ]; then

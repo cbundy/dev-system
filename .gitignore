@@ -85,3 +85,7 @@ Thumbs.db
 # (npm drops any file literally named .gitignore - see the note in bin/callum-dev.js).
 *.tgz
 # --- end repo-owned ---
+
+# cbundy/agent-stack at the release the factory image is built on, fetched by
+# images/base/test/test.sh for the container tests when AGENT_STACK_DIR is not set.
+.agent-stack/

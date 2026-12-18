@@ -3,7 +3,7 @@
 #
 # Plain-shell tests for images/base/heartbeat-loop (cbundy/dev-system#466):
 # stub psql, dev-version and heartbeat-state, so no database, no network and no
-# Docker. The real-Postgres checks are in sections/09-agentsview.sh.
+# Docker. The real-Postgres checks are in factory/04-database.sh.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
