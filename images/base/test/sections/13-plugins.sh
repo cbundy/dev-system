@@ -138,7 +138,10 @@ plugin_check "a full dev-init starts the login page before it installs the plugi
 # The image's default plugins (DEV_DEFAULT_PLUGINS, #148). The stub tests
 # set the image's value inside the container (docker() empties it).
 DEFAULT_PLUGINS='export DEV_DEFAULT_PLUGINS=fabriek@callum=cbundy/dev-system;'
-check "the image's default Claude plugins are fabriek from cbundy/dev-system, and plugins.sh is baked in" bash -c "
+agent_check "the agent base has no default Claude plugin, and plugins.sh is baked in" bash -c "
+  docker image inspect -f '{{json .Config.Env}}' '$IMAGE' | jq -e 'any(.[]; . == \"DEV_DEFAULT_PLUGINS=\")' &&
+  docker run --rm --entrypoint '' '$IMAGE' test -f /usr/local/share/dev-system/plugins.sh"
+factory_check "the image's default Claude plugins are fabriek from cbundy/dev-system, and plugins.sh is baked in" bash -c "
   docker image inspect -f '{{json .Config.Env}}' '$IMAGE' | jq -e 'any(.[]; test(\"^DEV_DEFAULT_PLUGINS=fabriek@callum=cbundy/dev-system#v[0-9][^ ]*$\"))' &&
   docker run --rm --entrypoint '' '$IMAGE' test -f /usr/local/share/dev-system/plugins.sh"
 plugin_check "no repo: dev-init installs the default plugin, and dev-doctor finds it" "$DEFAULT_PLUGINS"'
@@ -192,7 +195,7 @@ plugin_check "DEV_DEFAULT_PLUGIN_REFS_WIN=1: a missing default plugin is a FAIL,
 # with the fabriek skills installed and enabled - under callum-flow@callum while
 # the image's pinned release predates the rename (plugins.sh falls back to the old name),
 # and never both. command docker keeps the image's DEV_DEFAULT_PLUGINS.
-check "a fresh workspace with no repo gets the real fabriek plugin and its skills" command docker run --rm \
+factory_check "a fresh workspace with no repo gets the real fabriek plugin and its skills" command docker run --rm \
   --entrypoint "" "$IMAGE" bash -c '
   out=$(dev-init 2>&1); rc=$?; echo "$out" | grep -A1 -i plugin
   list=$(cd / && claude plugin list --json); echo "$list"

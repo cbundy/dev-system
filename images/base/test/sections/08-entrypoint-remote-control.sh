@@ -51,7 +51,7 @@ check "piped stdin reaches the command" bash -c "
   out=\$(echo 'echo hi' | docker run -i --rm '$IMAGE' bash 2>/dev/null)
   echo \"stdout=\$out\"
   [ \"\$out\" = hi ]"
-# A --final that hangs is cut off after 10s, and its stdout never reaches the container's stdout.
+# A stop drop-in (stop.d) that hangs is cut off after 10s, and its stdout never reaches the container's stdout.
 # The stub timestamps its own start and its TERM (only the entrypoint's `timeout 10` sends it: tini forwards the stop
 # signal to the entrypoint alone), so the check measures the cut-off itself and not the wall time of `docker stop`,
 # which also holds container teardown on a busy runner. The 15000ms bound is the 10s cut-off plus 5s of scheduling
@@ -66,8 +66,8 @@ trap 'echo "STUB-FINAL-TERM $(date +%s%N)"; exit 143' TERM
 sleep 60 & wait
 STUB
 chmod 755 "$WORKDIR/hang-final"
-c=$(run_bg -v "$WORKDIR/hang-final:/usr/local/share/dev-system/heartbeat-loop:ro" "$IMAGE" bash -c 'sleep infinity')
-check "a hanging heartbeat-loop --final is cut off by its 10s timeout (container exits itself, not killed), its stdout kept off the command's" bash -c "
+c=$(run_bg -v "$WORKDIR/hang-final:/usr/local/share/dev-system/stop.d/90-hang:ro" "$IMAGE" bash -c 'sleep infinity')
+check "a hanging stop drop-in is cut off by its 10s timeout (container exits itself, not killed), its stdout kept off the command's" bash -c "
   for _ in \$(seq 60); do docker exec '$c' pgrep -x sleep >/dev/null 2>&1 && break; sleep 1; done
   $(declare -f stop_status)
   read -r rc ms < <(stop_status '$c')

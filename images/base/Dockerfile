@@ -1,18 +1,29 @@
 # syntax=docker/dockerfile:1
 #
-# dev-system base image: ghcr.io/cbundy/dev-system/base
+# Two images from one file (cbundy/dev-system#1391):
 #
-# A prebuilt agent dev environment - Node LTS, Claude Code, codex,
-# treehouse, uv, agentsview, gh and git - plus a fixed persistence contract under
-# /persist and a /shared mount point for NAS file sharing.
+#   agent    ghcr.io/cbundy/dev-system/agent - the agent base. A prebuilt agent dev
+#            environment - Node LTS, Claude Code, codex, uv, agentsview, gh and git -
+#            plus a fixed persistence contract under /persist, a /shared mount point
+#            for NAS file sharing and the start-up that brings up Remote Control.
+#            Nothing of the factory is in it.
+#   factory  ghcr.io/cbundy/dev-system/base - the agent base plus the factory: the
+#            fabriek-* commands, the factory database tooling, the event push, the
+#            worker heartbeat, treehouse, psql and the fabriek plugin. The default
+#            target, and what every repo on the factory builds on.
+#
 # See images/base/README.md for the contract, the tag policy and how to extend
-# this image. Build context is the repo root, so the image can reuse the
+# these images. Build context is the repo root, so the factory image can reuse the
 # callum-tools feature scripts instead of forking them:
 #
-#   docker build -f images/base/Dockerfile .
+#   docker build -f images/base/Dockerfile .                  # the factory image
+#   docker build -f images/base/Dockerfile --target agent .   # the agent base
+#
+# Which stage a file belongs to is decided here and nowhere else: the agent stage's
+# COPY lists are the agent base, the factory stage's the factory.
 
 ARG BASE_IMAGE=mcr.microsoft.com/devcontainers/javascript-node:24-trixie
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS agent
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -22,7 +33,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG CACHE_BUST=static
 
 # OS packages: security updates on top of the base image, the GitHub CLI from
-# its official apt repo, the few utilities the agent flow uses, and tini as
+# its official apt repo, the few utilities an agent uses, and tini as
 # PID 1 (signal forwarding to dev-entrypoint, which forwards to the command,
 # and zombie reaping).
 RUN echo "cache bust: ${CACHE_BUST}" \
@@ -34,7 +45,7 @@ RUN echo "cache bust: ${CACHE_BUST}" \
     > /etc/apt/sources.list.d/github-cli.list \
   && apt-get update \
   && apt-get upgrade -y \
-  && apt-get install -y --no-install-recommends gh jq less openssh-client postgresql-client ripgrep shellcheck tini tmux \
+  && apt-get install -y --no-install-recommends gh jq less openssh-client ripgrep shellcheck tini tmux \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/*
 
@@ -47,8 +58,9 @@ RUN echo "cache bust: ${CACHE_BUST}" \
 # install below, the dev.cbundy.persist label and /usr/local/share/dev-system/
 # persist-dirs, which dev-init and dev-doctor read (persist.sh). A new
 # /persist/<tool> is a one-word change here; dev-init then creates it on
-# existing volumes at the next start.
-ARG PERSIST_DIRS="/persist/claude,/persist/claude-auth,/persist/codex,/persist/gh,/persist/agentsview,/persist/events,/persist/dev-restart-self"
+# existing volumes at the next start. An image built on this one adds its own
+# through persist-dirs.d (persist.sh), as the factory stage does for /persist/events.
+ARG PERSIST_DIRS="/persist/claude,/persist/claude-auth,/persist/codex,/persist/gh,/persist/agentsview,/persist/dev-restart-self"
 RUN install -d -m 0755 /persist /usr/local/share/dev-system \
   && echo "$PERSIST_DIRS" | tr ',' '\n' > /usr/local/share/dev-system/persist-dirs \
   && chmod 0644 /usr/local/share/dev-system/persist-dirs \
@@ -102,14 +114,6 @@ RUN mkdir -p /home/node/.local/bin \
 RUN npm install -g @openai/codex \
   && codex --version \
   && find "$(npm prefix -g)/lib/node_modules/@openai/codex" -name codex-code-mode-host -type f -perm -u+x | grep -q .
-
-# treehouse uses the repo's own installer, not its upstream one: that one asks
-# api.github.com for the latest tag, and the anonymous rate limit (403) made
-# image builds flake (#356). This one reads the releases/latest redirect.
-COPY --chown=node:node --chmod=0755 features/src/callum-tools/install-treehouse.sh /tmp/install-treehouse.sh
-RUN /tmp/install-treehouse.sh /home/node/.local/bin \
-  && rm -f /tmp/install-treehouse.sh \
-  && treehouse --version
 
 # uv (cbundy/dev-system#149): the Python bootstrapper, so a Python repo runs
 # its gates with `uv run --with ...` / `uvx` and needs no per-repo image just
@@ -174,17 +178,9 @@ RUN arch=$(dpkg --print-architecture) \
   && rm -rf "$tmp" \
   && coder version
 
-# Shared scripts from the callum-tools feature, staged at the same path the
-# feature uses (the callum-flow skills call the watchers and usage-check.sh
-# there). usage-check.sh is image-only: the deprecated feature does not ship it.
-COPY --chmod=0755 \
-  features/src/callum-tools/check-pr-linkage.sh \
-  features/src/callum-tools/queue-watch.sh \
-  features/src/callum-tools/usage-check.sh \
-  /usr/local/share/callum-tools/
-
-# systemctl replaces the base image's shim of the same name, which reports
-# success without systemd (see the script, cbundy/dev-system#101).
+# The agent base's own scripts. systemctl replaces the base image's shim of the
+# same name, which reports success without systemd (see the script,
+# cbundy/dev-system#101).
 COPY --chmod=0755 \
   images/base/dev-init \
   images/base/dev-doctor \
@@ -194,67 +190,21 @@ COPY --chmod=0755 \
   images/base/dev-restart-self \
   images/base/dev-remote-sessions \
   images/base/dev-version \
-  images/base/dev-query \
   images/base/dev-login \
   images/base/dev-claude-api-key \
-  images/base/fabriek-event \
-  images/base/callum-flow-event \
-  images/base/fabriek-dual-write-check \
-  images/base/callum-flow-dual-write-check \
-  images/base/fabriek-merge-guard \
-  images/base/callum-flow-merge-guard \
-  images/base/fabriek-patch-id \
-  images/base/callum-flow-patch-id \
-  images/base/fabriek-test-weakening \
-  images/base/callum-flow-test-weakening \
-  images/base/fabriek-rollout \
-  images/base/callum-flow-rollout \
-  images/base/fabriek-merge \
-  images/base/callum-flow-merge \
-  images/base/fabriek-claim \
-  images/base/callum-flow-claim \
-  images/base/fabriek-milestone \
-  images/base/callum-flow-milestone \
-  images/base/fabriek-released \
-  images/base/callum-flow-released \
-  images/base/fabriek-implementer-route \
-  images/base/callum-flow-implementer-route \
-  images/base/fabriek-designer-route \
-  images/base/callum-flow-designer-route \
-  images/base/fabriek-issue-read \
-  images/base/callum-flow-issue-read \
-  images/base/fabriek-sweep \
-  images/base/callum-flow-sweep \
-  images/base/fabriek-evaluate \
-  images/base/callum-flow-evaluate \
-  images/base/fabriek-factory-state \
-  images/base/callum-flow-factory-state \
-  images/base/factory-db-bootstrap \
-  images/base/factory-db-migrate \
   images/base/systemctl \
-  images/base/fabriek-evidence-upload \
-  images/base/callum-flow-evidence-upload \
-  images/base/fabriek-capture \
-  images/base/callum-flow-capture \
   /usr/local/bin/
-COPY --chmod=0755 images/base/agentsview-push-loop images/base/transcript-push-loop images/base/event-push-loop images/base/factory-event-push-loop images/base/heartbeat-loop images/base/heartbeat-state /usr/local/share/dev-system/
-# The migrations factory-db-bootstrap applies (cbundy/dev-system#646); it finds them here.
-COPY --chmod=0644 images/base/factory-db/migrations/*.sql /usr/local/share/dev-system/factory-db/migrations/
-# Drop-ins: the start-up steps dev-init sources (init.d) and the health checks dev-doctor sources
-# (doctor.d). The factory's are the first; an image built on this one adds its own beside them
-# (images/base/README.md, "Start-up steps and health checks of your own").
-COPY --chmod=0644 images/base/init.d/*.sh /usr/local/share/dev-system/init.d/
-COPY --chmod=0644 images/base/doctor.d/*.sh /usr/local/share/dev-system/doctor.d/
-# COPY --chmod gives the directories it creates the files' mode, so node could not traverse them (cbundy/dev-system#797).
-RUN chmod 0755 /usr/local/share/dev-system/factory-db /usr/local/share/dev-system/factory-db/migrations \
-    /usr/local/share/dev-system/init.d /usr/local/share/dev-system/doctor.d
-# The claim rule fabriek-claim and fabriek-sweep share (cbundy/dev-system#660), and fabriek-env.sh / fabriek-env.js,
-# the FABRIEK_ settings' fallback to the old CALLUM_FLOW_ names every factory command loads.
-COPY --chmod=0644 images/base/claim-events.sh images/base/fabriek-env.sh images/base/fabriek-env.js /usr/local/share/dev-system/
-COPY --chmod=0644 images/base/dev-login-page.js images/base/workspace.sh images/base/claude-config.sh images/base/agentsview.sh images/base/transcripts.sh images/base/factory-db.sh images/base/mem-pressure.sh images/base/github-health.sh \
-  images/base/factory-event-translate.js images/base/factory-source.js images/base/evaluate-new-events.js images/base/factory-event-write.js images/base/release-contents.js images/base/factory-event-shapes.json images/base/telemetry.sh images/base/codex-otel.sh \
-  images/base/gh.sh images/base/claude-auth.sh images/base/exec-hint.sh images/base/plugins.sh images/base/persist.sh images/base/trusted-authors.sh \
+COPY --chmod=0755 images/base/agentsview-push-loop images/base/transcript-push-loop /usr/local/share/dev-system/
+COPY --chmod=0644 images/base/dev-login-page.js images/base/workspace.sh images/base/claude-config.sh images/base/agentsview.sh images/base/transcripts.sh images/base/mem-pressure.sh \
+  images/base/telemetry.sh images/base/codex-otel.sh \
+  images/base/gh.sh images/base/claude-auth.sh images/base/exec-hint.sh images/base/plugins.sh images/base/persist.sh \
   /usr/local/share/dev-system/
+# Drop-in points, empty here: the start-up steps dev-init sources (init.d), the health checks
+# dev-doctor sources (doctor.d), the commands dev-entrypoint runs when the container stops (stop.d)
+# and the extra persistence directories (persist-dirs.d). An image built on this one adds its own
+# (images/base/README.md, "Start-up steps and health checks of your own").
+RUN install -d -m 0755 /usr/local/share/dev-system/init.d /usr/local/share/dev-system/doctor.d \
+    /usr/local/share/dev-system/stop.d /usr/local/share/dev-system/persist-dirs.d
 
 # Opt-in OpenTelemetry export (cbundy/dev-system#68): telemetry.sh turns
 # Claude Code's export on only when the runtime sets
@@ -292,22 +242,13 @@ ENV CLAUDE_CONFIG_DIR=/persist/claude \
   DEV_SHARED_DIR=/shared \
   DEV_SECRETS_DIR=/run/secrets/dev-system
 
-# The Claude plugins every workspace gets (cbundy/dev-system#148): dev-init
-# installs each one on every start, with or without a repo, so the fabriek
-# skills (onboard, update-dev and the rest) are in
-# every first Claude session. fabriek was named callum-flow: plugins.sh treats
-# callum-flow@callum as its twin and keeps exactly one of the two installed. A whitespace-separated list of
-# <plugin>@<marketplace>=<marketplace source> entries (see plugins.sh). A
-# per-repo image (ENV DEV_DEFAULT_PLUGINS=...) or the runtime's environment
-# can change it; empty installs none. The default is pinned to the plugin
-# release current at image build (DEV_PLUGIN_REF, a tag such as v0.10.0, set by
-# publish-base-image.yml, which fails without one), so a repo with no
-# settings file gets a release, not main. A repo's committed .claude/settings.json
-# that declares a ref wins over this pin (cbundy/dev-system#215); one that
-# declares the marketplace with no ref takes this pin (#373).
-# The empty default is only for ad-hoc local builds; published images always set it.
-ARG DEV_PLUGIN_REF=
-ENV DEV_DEFAULT_PLUGINS=fabriek@callum=cbundy/dev-system${DEV_PLUGIN_REF:+#$DEV_PLUGIN_REF}
+# The Claude plugins every workspace gets (DEV_DEFAULT_PLUGINS, cbundy/dev-system#148):
+# none in the agent base. A whitespace-separated list of
+# <plugin>@<marketplace>=<marketplace source> entries (see plugins.sh), which
+# dev-init installs on every start. An image built on this one
+# (ENV DEV_DEFAULT_PLUGINS=...), or the runtime's environment, sets it; the
+# factory stage below sets the fabriek plugin.
+ENV DEV_DEFAULT_PLUGINS=
 
 # Headless runs (docker run, Kubernetes, Coder) start Claude with Remote
 # Control by default: dev-entrypoint runs dev-init, then the command, which
@@ -351,11 +292,10 @@ ARG CREATED=unknown
 USER root
 RUN mkdir -p /usr/local/share/dev-system \
   && printf '%s\n' \
-    "IMAGE=ghcr.io/cbundy/dev-system/base" \
+    "IMAGE=ghcr.io/cbundy/dev-system/agent" \
     "VERSION=${VERSION}" \
     "REVISION=${REVISION}" \
     "CREATED=${CREATED}" \
-    "DEV_PLUGIN_REF=${DEV_PLUGIN_REF}" \
     "AGENTSVIEW_VERSION=${AGENTSVIEW_VERSION}" \
     "CODER_VERSION=${CODER_VERSION}" \
     > /usr/local/share/dev-system/image-release \
@@ -365,9 +305,156 @@ LABEL org.opencontainers.image.source="https://github.com/cbundy/dev-system" \
   org.opencontainers.image.revision="${REVISION}" \
   org.opencontainers.image.version="${VERSION}" \
   org.opencontainers.image.created="${CREATED}" \
-  org.opencontainers.image.title="dev-system base" \
-  org.opencontainers.image.description="Prebuilt agent dev environment: Node LTS, Claude Code, codex, treehouse, uv, agentsview, gh, git, with tool state persisted under /persist. Tags are mutable; pin by digest if you need reproducibility." \
+  org.opencontainers.image.title="dev-system agent base" \
+  org.opencontainers.image.description="Prebuilt agent dev environment: Node LTS, Claude Code, codex, uv, agentsview, gh, git, with tool state persisted under /persist. Tags are mutable; pin by digest if you need reproducibility." \
   dev.cbundy.persist="${PERSIST_DIRS}" \
   dev.cbundy.shared="/shared" \
   dev.cbundy.secrets="/run/secrets/dev-system" \
   devcontainer.metadata="[{\"remoteUser\":\"node\",\"updateRemoteUserUID\":false,\"containerEnv\":{\"CLAUDE_CONFIG_DIR\":\"/persist/claude\",\"CODEX_HOME\":\"/persist/codex\",\"GH_CONFIG_DIR\":\"/persist/gh\",\"DEV_SHARED_DIR\":\"/shared\",\"DEV_SECRETS_DIR\":\"/run/secrets/dev-system\",\"DEV_REMOTE_CONTROL\":\"0\",\"DEV_DESKTOP\":\"1\",\"AGENTSVIEW_DATA_DIR\":\"/persist/agentsview\",\"AGENTSVIEW_TELEMETRY_ENABLED\":\"0\",\"AGENTSVIEW_DISABLE_UPDATE_CHECK\":\"1\"},\"postStartCommand\":\"dev-init && dev-remote-control --post-start\",\"mounts\":[{\"type\":\"volume\",\"source\":\"dev-system-gh\",\"target\":\"/persist/gh\"},\"type=volume,source=dev-system-secrets,target=/run/secrets/dev-system,readonly\"]}]"
+
+# ---------------------------------------------------------------------------
+# The factory image: ghcr.io/cbundy/dev-system/base. The agent base above plus
+# everything the factory needs. It keeps the agent base's ENTRYPOINT, CMD, user,
+# /persist contract and devcontainer metadata.
+FROM agent AS factory
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+USER root
+
+# psql: the factory event push, the worker heartbeat, dev-query and the factory
+# database tooling all talk to PostgreSQL with it.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends postgresql-client \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
+
+# The factory event log's directory joins the persistence contract through
+# persist-dirs.d (persist.sh): CALLUM_EVENTS_DIR relocates it.
+RUN install -d -o 1000 -g 1000 -m 0700 /persist/events \
+  && echo "/persist/events CALLUM_EVENTS_DIR" > /usr/local/share/dev-system/persist-dirs.d/50-fabriek \
+  && chmod 0644 /usr/local/share/dev-system/persist-dirs.d/50-fabriek
+
+USER node
+
+# treehouse uses the repo's own installer, not its upstream one: that one asks
+# api.github.com for the latest tag, and the anonymous rate limit (403) made
+# image builds flake (#356). This one reads the releases/latest redirect.
+COPY --chown=node:node --chmod=0755 features/src/callum-tools/install-treehouse.sh /tmp/install-treehouse.sh
+RUN /tmp/install-treehouse.sh /home/node/.local/bin \
+  && rm -f /tmp/install-treehouse.sh \
+  && treehouse --version
+
+# Scripts come after the tool install, so editing one does not download
+# treehouse again on the next build.
+USER root
+
+# Shared scripts from the callum-tools feature, staged at the same path the
+# feature uses (the callum-flow skills call the watchers and usage-check.sh
+# there). usage-check.sh is image-only: the deprecated feature does not ship it.
+COPY --chmod=0755 \
+  features/src/callum-tools/check-pr-linkage.sh \
+  features/src/callum-tools/queue-watch.sh \
+  features/src/callum-tools/usage-check.sh \
+  /usr/local/share/callum-tools/
+
+COPY --chmod=0755 \
+  images/base/dev-query \
+  images/base/fabriek-event \
+  images/base/callum-flow-event \
+  images/base/fabriek-dual-write-check \
+  images/base/callum-flow-dual-write-check \
+  images/base/fabriek-merge-guard \
+  images/base/callum-flow-merge-guard \
+  images/base/fabriek-patch-id \
+  images/base/callum-flow-patch-id \
+  images/base/fabriek-test-weakening \
+  images/base/callum-flow-test-weakening \
+  images/base/fabriek-rollout \
+  images/base/callum-flow-rollout \
+  images/base/fabriek-merge \
+  images/base/callum-flow-merge \
+  images/base/fabriek-claim \
+  images/base/callum-flow-claim \
+  images/base/fabriek-milestone \
+  images/base/callum-flow-milestone \
+  images/base/fabriek-released \
+  images/base/callum-flow-released \
+  images/base/fabriek-implementer-route \
+  images/base/callum-flow-implementer-route \
+  images/base/fabriek-designer-route \
+  images/base/callum-flow-designer-route \
+  images/base/fabriek-issue-read \
+  images/base/callum-flow-issue-read \
+  images/base/fabriek-sweep \
+  images/base/callum-flow-sweep \
+  images/base/fabriek-evaluate \
+  images/base/callum-flow-evaluate \
+  images/base/fabriek-factory-state \
+  images/base/callum-flow-factory-state \
+  images/base/factory-db-bootstrap \
+  images/base/factory-db-migrate \
+  images/base/fabriek-evidence-upload \
+  images/base/callum-flow-evidence-upload \
+  images/base/fabriek-capture \
+  images/base/callum-flow-capture \
+  /usr/local/bin/
+COPY --chmod=0755 images/base/event-push-loop images/base/factory-event-push-loop images/base/heartbeat-loop images/base/heartbeat-state /usr/local/share/dev-system/
+# The migrations factory-db-bootstrap applies (cbundy/dev-system#646); it finds them here.
+COPY --chmod=0644 images/base/factory-db/migrations/*.sql /usr/local/share/dev-system/factory-db/migrations/
+# The claim rule fabriek-claim and fabriek-sweep share (cbundy/dev-system#660), and fabriek-env.sh / fabriek-env.js,
+# the FABRIEK_ settings' fallback to the old CALLUM_FLOW_ names every factory command loads.
+COPY --chmod=0644 images/base/claim-events.sh images/base/fabriek-env.sh images/base/fabriek-env.js /usr/local/share/dev-system/
+COPY --chmod=0644 images/base/factory-db.sh images/base/github-health.sh \
+  images/base/factory-event-translate.js images/base/factory-source.js images/base/evaluate-new-events.js images/base/factory-event-write.js images/base/release-contents.js images/base/factory-event-shapes.json \
+  images/base/trusted-authors.sh \
+  /usr/local/share/dev-system/
+# The factory's drop-ins: its start-up steps (schema migrate, event push, heartbeat), its health
+# checks, and the heartbeat's final beat when the container stops.
+COPY --chmod=0644 images/base/init.d/50-fabriek.sh /usr/local/share/dev-system/init.d/
+COPY --chmod=0644 images/base/doctor.d/50-fabriek.sh /usr/local/share/dev-system/doctor.d/
+COPY --chmod=0755 images/base/stop.d/50-fabriek /usr/local/share/dev-system/stop.d/
+# COPY --chmod gives the directories it creates the files' mode, so node could not traverse them (cbundy/dev-system#797).
+RUN chmod 0755 /usr/local/share/dev-system/factory-db /usr/local/share/dev-system/factory-db/migrations
+
+USER node
+
+# The Claude plugins every factory workspace gets (cbundy/dev-system#148): dev-init
+# installs each one on every start, with or without a repo, so the fabriek
+# skills (onboard, update-dev and the rest) are in
+# every first Claude session. fabriek was named callum-flow: plugins.sh treats
+# callum-flow@callum as its twin and keeps exactly one of the two installed. A whitespace-separated list of
+# <plugin>@<marketplace>=<marketplace source> entries (see plugins.sh). A
+# per-repo image (ENV DEV_DEFAULT_PLUGINS=...) or the runtime's environment
+# can change it; empty installs none. The default is pinned to the plugin
+# release current at image build (DEV_PLUGIN_REF, a tag such as v0.10.0, set by
+# publish-base-image.yml, which fails without one), so a repo with no
+# settings file gets a release, not main. A repo's committed .claude/settings.json
+# that declares a ref wins over this pin (cbundy/dev-system#215); one that
+# declares the marketplace with no ref takes this pin (#373).
+# The empty default is only for ad-hoc local builds; published images always set it.
+ARG DEV_PLUGIN_REF=
+ENV DEV_DEFAULT_PLUGINS=fabriek@callum=cbundy/dev-system${DEV_PLUGIN_REF:+#$DEV_PLUGIN_REF}
+
+# The factory image's release stamp replaces the agent base's (cbundy/dev-system#271): dev-version
+# and the fleet read image-release as "the base image", which for a factory container is this one.
+# Version, revision and date are the agent base's (one build makes both); AGENT_IMAGE records what
+# it was built on.
+ARG VERSION=0.0.0-dev
+ARG REVISION=unknown
+ARG CREATED=unknown
+USER root
+RUN f=/usr/local/share/dev-system/image-release \
+  && agent_image=$(sed -n 's/^IMAGE=//p' "$f") \
+  && { echo "IMAGE=ghcr.io/cbundy/dev-system/base"; grep -v '^IMAGE=' "$f"; \
+       echo "DEV_PLUGIN_REF=${DEV_PLUGIN_REF}"; echo "AGENT_IMAGE=${agent_image}"; } > "$f.new" \
+  && mv "$f.new" "$f" \
+  && chmod 0644 "$f"
+USER node
+LABEL org.opencontainers.image.source="https://github.com/cbundy/dev-system" \
+  org.opencontainers.image.revision="${REVISION}" \
+  org.opencontainers.image.version="${VERSION}" \
+  org.opencontainers.image.created="${CREATED}" \
+  org.opencontainers.image.title="dev-system base" \
+  org.opencontainers.image.description="The dev-system agent base plus the factory: fabriek commands, factory database tooling, event push, worker heartbeat, treehouse and psql. Tags are mutable; pin by digest if you need reproducibility." \
+  dev.cbundy.persist="/persist/claude,/persist/claude-auth,/persist/codex,/persist/gh,/persist/agentsview,/persist/dev-restart-self,/persist/events"

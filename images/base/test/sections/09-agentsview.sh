@@ -44,10 +44,11 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 # The default-user bootstrap path (cbundy/dev-system#797): no --user, no FACTORY_DB_MIGRATIONS_DIR.
-expected_schema=$(in_image '. /usr/local/share/dev-system/factory-db.sh; factory_db_expected_version' --entrypoint "")
+expected_schema=""
+[ "$IMAGE_KIND" != factory ] || expected_schema=$(in_image '. /usr/local/share/dev-system/factory-db.sh; factory_db_expected_version' --entrypoint "")
 # The reader role's password lets fabriek-factory-state (#1293) read this database below.
 FIC_RPW="fic-reader-$RUN_ID"
-check "factory-db-bootstrap runs as the default user against the baked migrations" bash -c '
+factory_check "factory-db-bootstrap runs as the default user against the baked migrations" bash -c '
   out=$(docker run --rm --network "$1" --entrypoint factory-db-bootstrap \
     -e FACTORY_DB_ADMIN_URL="postgres://av:$2@$3-pg:5432/postgres?sslmode=require" -e FACTORY_DB_READER_PASSWORD="$6" "$4" --db factory_image_check 2>&1) || exit 1
   echo "$out" | grep -q " ready " && echo "$out" | grep -q "schema version $5\$" &&
@@ -139,7 +140,7 @@ SQL
     for (const [n, [state, why]] of Object.entries(want)) if (!by[n] || by[n].state !== state || (why !== null && by[n].why !== why) || "stage" in by[n]) process.exit(1);
     if (!r.repos[0].recent.some((i) => i.issue === 42) || by[52].question !== "Which schema?" || by[51].holder !== "nm-metrics") process.exit(1);'
 }
-check "fabriek-factory-state reads factory.issue_state_at through dev-query --factory and places the issues" factory_state_query
+factory_check "fabriek-factory-state reads factory.issue_state_at through dev-query --factory and places the issues" factory_state_query
 # Event identity survives losing the file (#229). The table starts as the old one (primary
 # key (device, repo, seq)) with three old-format rows; the real event-push-loop (container b)
 # migrates it, then a wiped log (with and without its marker) must still land every event.
@@ -187,7 +188,7 @@ SQL
   [ "$(psql_av "select count(*) from factory.events")" = 11 ] || { echo "repeat pushed duplicates"; return 1; }
   printf '%s\n%s\n' "$ddl" "$ddl" | psql_file >/dev/null
 }
-check "factory.events migrates in place and keeps every event after the log file is wiped or replaced" event_identity
+factory_check "factory.events migrates in place and keeps every event after the log file is wiped or replaced" event_identity
 # dev-query (#292): container b has AGENTSVIEW_PG_URL.
 dev_query_readonly() {
   local before after err
@@ -202,7 +203,7 @@ dev_query_readonly() {
   after=$(psql_av "select count(*) from factory.events")
   [ "$before" = "$after" ]
 }
-check "dev-query returns a count and rejects a write as read-only without leaking the password" dev_query_readonly
+factory_check "dev-query returns a count and rejects a write as read-only without leaking the password" dev_query_readonly
 check "dev-doctor fails with a hint when the database is unreachable" bash -c "
   out=\$(docker run --rm --entrypoint '' -e AGENTSVIEW_PG_URL='postgres://av:$SECRET@no-such-host.invalid:5432/agentsview?sslmode=require' '$IMAGE' dev-doctor 2>&1)
   echo \"\$out\"
@@ -287,7 +288,7 @@ SQL
   done
   rm -f "$l"
 }
-check "factory.events migrates to the version columns idempotently, an old-image insert still works, and a LISTEN session is notified" ver_events_notify
+factory_check "factory.events migrates to the version columns idempotently, an old-image insert still works, and a LISTEN session is notified" ver_events_notify
 
 # The worker heartbeat (#466): the DDL, read from heartbeat-loop, applied twice to a fresh database
 # is a no-op; the view marks a row stale after three intervals; a LISTEN session hears an insert and
@@ -322,7 +323,7 @@ ver_workers() {
   docker exec -e DEV_MACHINE_NAME=hb-beat "$RUN_ID-b" /usr/local/share/dev-system/heartbeat-loop --once || return 1
   [ "$(psql_av "select count(*) from factory.workers where device = 'hb-beat'")" = 1 ] || { echo "a second beat must update, not insert"; return 1; }
 }
-check "factory.workers: the DDL is idempotent, the view marks stale, LISTEN hears insert and update, a real beat lands" ver_workers
+factory_check "factory.workers: the DDL is idempotent, the view marks stale, LISTEN hears insert and update, a real beat lands" ver_workers
 
 # A clean docker stop leaves the stopped row (dev-entrypoint runs heartbeat-loop --final once the command exits),
 # and no later beat overwrites it.
@@ -347,4 +348,4 @@ ver_stopped_row() {
   sleep 3
   [ "$(psql_av "select state from factory.workers where device = 'hb-stop'")" = stopped ] || { echo "a later beat overwrote the stopped row"; return 1; }
 }
-check "factory.workers: a clean docker stop leaves state stopped, and no later beat follows it" ver_stopped_row
+factory_check "factory.workers: a clean docker stop leaves state stopped, and no later beat follows it" ver_stopped_row

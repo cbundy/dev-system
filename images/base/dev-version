@@ -265,8 +265,16 @@ if [ -d "$STAMP_DIR" ]; then
     [ -f "$f" ] && jobs_list="$jobs_list layer:${f##*/}"
   done
 fi
-jobs_list="$jobs_list plugin claude codex treehouse agentsview coder"
-[ -z "$JSON" ] || jobs_list="$jobs_list extra:gh extra:node extra:psql extra:jq extra:tmux"
+# treehouse and psql are the factory image's: reported where they are installed, left out of
+# the agent base, which has neither.
+jobs_list="$jobs_list plugin claude codex"
+! command -v treehouse >/dev/null 2>&1 || jobs_list="$jobs_list treehouse"
+jobs_list="$jobs_list agentsview coder"
+if [ -n "$JSON" ]; then
+  jobs_list="$jobs_list extra:gh extra:node"
+  ! command -v psql >/dev/null 2>&1 || jobs_list="$jobs_list extra:psql"
+  jobs_list="$jobs_list extra:jq extra:tmux"
+fi
 
 pids=""
 for j in $jobs_list; do

@@ -8,7 +8,7 @@ echo "== 1. user"
 check "default user is node with uid 1000 / gid 1000" in_image '
   [ "$(id -un)" = node ] && [ "$(id -u)" = 1000 ] && [ "$(id -g)" = 1000 ] &&
   [ "$(id -u node)" = 1000 ] && [ "$(id -g node)" = 1000 ]'
-check "the baked factory migrations are traversable and readable by node (cbundy/dev-system#797)" in_image '
+factory_check "the baked factory migrations are traversable and readable by node (cbundy/dev-system#797)" in_image '
   d=/usr/local/share/dev-system/factory-db
   [ "$(stat -c %a $d)" = 755 ] && [ "$(stat -c %a $d/migrations)" = 755 ] &&
   [ "$(stat -c %U $d $d/migrations | sort -u)" = root ] &&

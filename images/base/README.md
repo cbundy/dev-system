@@ -12,6 +12,23 @@ It replaces the `callum-tools` Dev Container Feature, which is deprecated
 still builds from the feature's scripts (`features/src/callum-tools/`) rather than forking
 them, so those scripts stay maintained.
 
+## Two images
+
+One Dockerfile builds two images (cbundy/dev-system#1391):
+
+| Image | What it is | Build on it when |
+|---|---|---|
+| `ghcr.io/cbundy/dev-system/agent` | The agent base: Node LTS, Claude Code, codex, uv, gh, the agentsview and transcript pushes, telemetry, the Coder CLI, logins, Remote Control, the persistence contract and the start-up scripts (`dev-init`, `dev-doctor`, `dev-entrypoint`). No default Claude plugin. | The repo wants an agent environment and does not run the factory. |
+| `ghcr.io/cbundy/dev-system/base` | The factory image: the agent base plus the `fabriek-*` commands, `dev-query`, the factory database tooling, the factory event push, the worker heartbeat, treehouse, `psql`, `/persist/events` and the fabriek plugin as the default plugin. | The repo runs the factory, or already builds on this image. Nothing changes for it. |
+
+Both carry the same version and tags, and one build makes both, so the factory image is always built on
+the agent base of the same commit. Everything below describes the factory image; a part that
+the agent base does not have says so. The agent base's start-up and health check know nothing of
+the factory: the factory image adds its steps and checks as drop-ins (see
+[Start-up steps and health checks of your own](#start-up-steps-and-health-checks-of-your-own)).
+For now the sources of both live side by side in `images/base/`; the Dockerfile's two `COPY` lists
+decide which image a file is in.
+
 ## What the image owns
 
 1. A non-root user, `node` (UID/GID 1000), with passwordless sudo, home `/home/node` and
@@ -23,7 +40,7 @@ them, so those scripts stay maintained.
    | Node LTS + npm | base image (`mcr.microsoft.com/devcontainers/javascript-node:24-trixie`) | image rebuild |
    | Claude Code | Anthropic's native installer, as `node` | **auto-updates in the running container** |
    | codex | `npm i -g @openai/codex`, as `node` (npm prefix is node-owned) | `npm i -g` as `node`, or image rebuild |
-   | treehouse | shared repo [`install-treehouse.sh`](../../features/src/callum-tools/install-treehouse.sh), as `node`, into `/home/node/.local/bin`; latest tag from GitHub's `releases/latest` redirect, without the REST API | image rebuild |
+   | treehouse (factory image only) | shared repo [`install-treehouse.sh`](../../features/src/callum-tools/install-treehouse.sh), as `node`, into `/home/node/.local/bin`; latest tag from GitHub's `releases/latest` redirect, without the REST API | image rebuild |
    | uv (and `uvx`) | its install script, as `node` | `uv self update`, or image rebuild |
    | gh | official GitHub CLI apt repo | image rebuild |
    | agentsview | pinned release tarball, checksum-verified | bump `AGENTSVIEW_VERSION` in the Dockerfile |
@@ -1527,18 +1544,20 @@ Image 1.x's metadata mounted the shared `dev-system-claude`, `-codex`, `-no-mist
 ### Start-up steps and health checks of your own
 
 An image built on this one can add to what `dev-init` does at start-up and to what
-`dev-doctor` checks, without replacing either. It copies files into three places under
+`dev-doctor` checks, without replacing either. It copies files into four places under
 `/usr/local/share/dev-system/`:
 
 | Place | Read by | What a file is |
 |---|---|---|
 | `init.d/*.sh` | `dev-init`, in name order, after the repo is cloned and the agentsview and transcript pushes have started, before the plugins | A bash file that is sourced in a subshell. It reports with `log <message>`. One that exits non-zero is logged and stops neither the next one nor the start. `dev-init --repo` and `--plugins` skip them. |
 | `doctor.d/*.sh` | `dev-doctor`, in name order, after its agentsview and transcript checks | A bash file that is sourced in `dev-doctor`'s own shell, so it must never exit. It reports with `ok`, `info`, `warn <message> <fix>` and `fail <message> <fix>`, and can read `$workspace` and `$av_rc` (0 when an agentsview URL is configured). A `fail` counts towards the exit status. |
+| `stop.d/*` | `dev-entrypoint`, in name order, once the container's command has exited on a stop | An executable. It runs as `node`, bounded by 10 seconds, with its output on stderr. Not run under Coder or in a desktop dev container, which replace the entrypoint. |
 | `persist-dirs.d/*` | `dev-init` and `dev-doctor`, after the image's own list | Extra persistence directories, one per line, optionally followed by the environment variable that relocates it (`/persist/thing THING_DIR`). The image creates them itself, owned by 1000:1000 with mode 0700. |
 
-In all three, `$DEV_SYSTEM_SHARE` is `/usr/local/share/dev-system`. The factory's own start-up
-steps (schema migrate, event push, heartbeat) and checks are the first users:
-`init.d/50-fabriek.sh` and `doctor.d/50-fabriek.sh`.
+In the first two, `$DEV_SYSTEM_SHARE` is `/usr/local/share/dev-system`. The agent base ships all
+four empty. The factory image is the first user: `init.d/50-fabriek.sh` (schema migrate, event
+push, heartbeat), `doctor.d/50-fabriek.sh` (its checks), `stop.d/50-fabriek` (the heartbeat's final
+beat) and `persist-dirs.d/50-fabriek` (`/persist/events`).
 
 ```dockerfile
 USER root

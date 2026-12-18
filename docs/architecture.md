@@ -10,7 +10,7 @@ dev-system has three layers. Each one is distributed and pinned on its own.
 | Layer | Source here | Distributed as | Consumer pins | Consumer updates with |
 |---|---|---|---|---|
 | Agent behaviour and optional HUD | `plugins/fabriek/`, `plugins/factory-hud/` | Claude Code plugins in the `callum` marketplace (`.claude-plugin/marketplace.json`) | Release-tag marketplace `ref` in `.claude/settings.json` | Refresh templates with `npm update @callum/dev-system && npx callum-dev update`, then run `dev-init` |
-| Environment | `images/base/` | Image `ghcr.io/cbundy/dev-system/base` on GHCR | Image tag (`:2`) or digest | Rebuild or re-pull. Tags are mutable: they are rebuilt weekly. |
+| Environment | `images/base/` | Images `ghcr.io/cbundy/dev-system/base` (the factory image) and `ghcr.io/cbundy/dev-system/agent` (the agent base it is built on, for repos that do not run the factory) on GHCR; see [Two images](../images/base/README.md#two-images) | Image tag (`:2`) or digest | Rebuild or re-pull. Tags are mutable: they are rebuilt weekly. |
 | Repo config | `templates/`, `bin/callum-dev.js` | npm git dependency `github:cbundy/dev-system#semver:0.x` | `.callum-dev.json` stamp | `npm update @callum/dev-system && npx callum-dev update` |
 
 Two more surfaces build on the layers:
