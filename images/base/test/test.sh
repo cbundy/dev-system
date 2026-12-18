@@ -10,6 +10,10 @@
 # Usage: images/base/test/test.sh <image> [group|section number ...]
 #        images/base/test/test.sh --list-groups
 #
+# The image is either of the two this repo builds (cbundy/dev-system#1391): the factory image
+# (ghcr.io/cbundy/dev-system/base) or the agent base it is built on. The sections are the same for
+# both: a check that needs the factory is a factory_check, skipped on the agent base (lib.sh).
+#
 # With no group it runs every section, in order: the single entrypoint for a Docker host.
 # A group name (see GROUPS_TABLE below) or a section number runs just that part. publish-base-image.yml
 # runs one group per parallel job against the same built image (cbundy/dev-system#199). The
@@ -88,11 +92,12 @@ else
   done
 fi
 
+image_kind
 for n in $wanted; do
   # shellcheck source=/dev/null
   . "$(section_file "$n")"
 done
 
 echo
-echo "$PASSES passed, $FAILURES failed"
+echo "$PASSES passed, $FAILURES failed, $SKIPS skipped ($IMAGE_KIND image)"
 [ "$FAILURES" -eq 0 ]
