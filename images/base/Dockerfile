@@ -240,8 +240,14 @@ COPY --chmod=0755 \
 COPY --chmod=0755 images/base/agentsview-push-loop images/base/transcript-push-loop images/base/event-push-loop images/base/factory-event-push-loop images/base/heartbeat-loop images/base/heartbeat-state /usr/local/share/dev-system/
 # The migrations factory-db-bootstrap applies (cbundy/dev-system#646); it finds them here.
 COPY --chmod=0644 images/base/factory-db/migrations/*.sql /usr/local/share/dev-system/factory-db/migrations/
+# Drop-ins: the start-up steps dev-init sources (init.d) and the health checks dev-doctor sources
+# (doctor.d). The factory's are the first; an image built on this one adds its own beside them
+# (images/base/README.md, "Start-up steps and health checks of your own").
+COPY --chmod=0644 images/base/init.d/*.sh /usr/local/share/dev-system/init.d/
+COPY --chmod=0644 images/base/doctor.d/*.sh /usr/local/share/dev-system/doctor.d/
 # COPY --chmod gives the directories it creates the files' mode, so node could not traverse them (cbundy/dev-system#797).
-RUN chmod 0755 /usr/local/share/dev-system/factory-db /usr/local/share/dev-system/factory-db/migrations
+RUN chmod 0755 /usr/local/share/dev-system/factory-db /usr/local/share/dev-system/factory-db/migrations \
+    /usr/local/share/dev-system/init.d /usr/local/share/dev-system/doctor.d
 # The claim rule fabriek-claim and fabriek-sweep share (cbundy/dev-system#660), and fabriek-env.sh / fabriek-env.js,
 # the FABRIEK_ settings' fallback to the old CALLUM_FLOW_ names every factory command loads.
 COPY --chmod=0644 images/base/claim-events.sh images/base/fabriek-env.sh images/base/fabriek-env.js /usr/local/share/dev-system/

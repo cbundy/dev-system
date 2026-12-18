@@ -197,3 +197,18 @@ check "dev-doctor OKs the Coder credentials, naming env, when a token and URL ar
 check "dev-doctor prints no Coder credentials line outside a Coder workspace" in_image '
   out=$(env -u CODER_WORKSPACE_ID dev-doctor --warn-only 2>&1); echo "$out"
   ! echo "$out" | grep -q "coder credentials"' --entrypoint ""
+
+# Health check drop-ins (doctor.d): an image built on this one adds checks of its own. One added by
+# hand stands in for it: its FAIL counts and its lines carry dev-doctor's prefix. The factory's own
+# drop-in is installed.
+check "dev-doctor runs a doctor.d drop-in: its lines are reported and its FAIL counts" in_image '
+  test -r /usr/local/share/dev-system/doctor.d/50-fabriek.sh || exit 1
+  before=$(dev-doctor --warn-only 2>&1 | sed -n "s/^dev-doctor: \([0-9]*\) check(s) failed$/\1/p")
+  printf "%s\n" "info \"drop-in sees \$workspace\"" "fail \"drop-in check failed\" \"drop-in fix\"" |
+    sudo -n tee /usr/local/share/dev-system/doctor.d/90-test.sh >/dev/null
+  out=$(dev-doctor --warn-only 2>&1); echo "$out"
+  after=$(echo "$out" | sed -n "s/^dev-doctor: \([0-9]*\) check(s) failed$/\1/p")
+  echo "$out" | grep -q "^dev-doctor: INFO drop-in sees /" &&
+  echo "$out" | grep -qF "dev-doctor: FAIL drop-in check failed" &&
+  echo "$out" | grep -qF "dev-doctor:        fix: drop-in fix" &&
+  [ "$after" -eq "$((${before:-0} + 1))" ]' --entrypoint ""

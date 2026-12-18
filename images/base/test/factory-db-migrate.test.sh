@@ -201,8 +201,11 @@ for url in 'postgres://fdb_writer:pw@db:5432' 'postgres://fdb_writer:pw@db:5432/
   case "$(jq_status error)" in *"no database"*) ;; *) fail "6 '$url': error: $(cat "$status")" ;; esac
 done
 
-# 7. dev-init's order: after sync_repo, before the event push, the plugins and dev-doctor.
-order=$(sed -n '/^check_persist_dirs$/,$p' "$BASE/dev-init" | grep -E '^(sync_repo|run_factory_db_migrate|start_factory_event_push|install_plugins|dev-doctor )' | sed 's/ .*//' | tr '\n' ' ')
-[ "$order" = "sync_repo run_factory_db_migrate start_factory_event_push install_plugins dev-doctor " ] || fail "7: step order: $order"
+# 7. The order: dev-init runs its drop-ins after sync_repo and before the plugins and dev-doctor, and
+#    the factory's drop-in migrates before it starts the event push and the heartbeat.
+order=$(sed -n '/^check_persist_dirs$/,$p' "$BASE/dev-init" | grep -E '^(sync_repo|run_init_dropins|install_plugins|dev-doctor )' | sed 's/ .*//' | tr '\n' ' ')
+[ "$order" = "sync_repo run_init_dropins install_plugins dev-doctor " ] || fail "7: dev-init step order: $order"
+order=$(grep -E '^(run_factory_db_migrate|start_factory_event_push|start_heartbeat)$' "$BASE/init.d/50-fabriek.sh" | tr '\n' ' ')
+[ "$order" = "run_factory_db_migrate start_factory_event_push start_heartbeat " ] || fail "7: drop-in step order: $order"
 
 echo "factory-db-migrate.test.sh: all checks passed"

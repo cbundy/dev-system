@@ -10,7 +10,8 @@
 # sets one, re-points git at gh's credentials, clones the workspace repo
 # (DEV_REPO_URL) on first start, starts
 # the agentsview session push and the raw transcript archive push when they
-# are configured, checks the optional
+# are configured, runs the start-up drop-ins of the images built on this one
+# (init.d), checks the optional
 # /shared mount, starts the login page when DEV_LOGIN_PORT asks for it and,
 # last, installs the Claude plugins: the image's default ones
 # (DEV_DEFAULT_PLUGINS) and the ones the repo enables.
@@ -39,6 +40,8 @@ set -u
 . /usr/local/share/dev-system/gh.sh
 # shellcheck source=claude-auth.sh
 . /usr/local/share/dev-system/claude-auth.sh
+# Where the drop-ins (run_init_dropins) are, and where they find the files beside them.
+DEV_SYSTEM_SHARE=${DEV_SYSTEM_SHARE:-/usr/local/share/dev-system}
 
 log() {
   echo "dev-init: $*" >&2
@@ -58,10 +61,6 @@ AGENTSVIEW_PUSH_LOCK=/tmp/dev-agentsview-push.lock
 AGENTSVIEW_PUSH_LOG=/tmp/dev-agentsview-push.log
 TRANSCRIPT_PUSH_LOCK=/tmp/dev-transcript-push.lock
 TRANSCRIPT_PUSH_LOG=/tmp/dev-transcript-push.log
-FACTORY_EVENT_PUSH_LOCK=/tmp/dev-factory-event-push.lock
-FACTORY_EVENT_PUSH_LOG=/tmp/dev-factory-event-push.log
-HEARTBEAT_LOCK=/tmp/dev-heartbeat.lock
-HEARTBEAT_LOG=/tmp/dev-heartbeat.log
 LOGIN_PAGE_LOCK=/tmp/dev-login-page.lock
 LOGIN_PAGE_LOG=/tmp/dev-login-page.log
 
@@ -530,45 +529,21 @@ start_transcript_push() {
   log "started transcript archive push to $transcripts_url (log: $TRANSCRIPT_PUSH_LOG)"
 }
 
-# 8b. The factory event log push (cbundy/dev-system#740): with the writer
-#      secret of the factory database, keep factory-event-push-loop running so
-#      the lines callum-flow-event appends to <events dir>/factory reach
-#      factory.event_store. The old event-push-loop is no longer started: callum-flow-event
-#      writes no old log lines (cbundy/dev-system#1143), so factory.events gets no new rows.
-start_factory_event_push() {
-  local rc=0
-  # shellcheck source=factory-db.sh
-  . /usr/local/share/dev-system/factory-db.sh
-  factory_db_url writer >/dev/null || rc=$?
-  case "$rc" in
-    0) ;;
-    1) return 0 ;;
-    *) log "WARNING: $(factory_db_url_file writer) is empty or not readable - factory event push (new log) not started."; return 0 ;;
-  esac
-  command -v psql >/dev/null 2>&1 || { log "WARNING: psql is not on PATH - factory event push (new log) not started. This image is older than the base image that ships postgresql-client: rebuild the container (dev-restart-self, or Rebuild Container); do not install it by hand."; return 0; }
-  [ -w "${CALLUM_EVENTS_DIR:-/persist/events}" ] || { log "WARNING: ${CALLUM_EVENTS_DIR:-/persist/events} is not writable - factory event push (new log) not started."; return 0; }
-  flock -n "$FACTORY_EVENT_PUSH_LOCK" true 2>/dev/null || return 0
-  : > "$FACTORY_EVENT_PUSH_LOG"
-  setsid nohup flock -n "$FACTORY_EVENT_PUSH_LOCK" /usr/local/share/dev-system/factory-event-push-loop \
-    >> "$FACTORY_EVENT_PUSH_LOG" 2>&1 < /dev/null &
-  log "started factory event push (new log) (log: $FACTORY_EVENT_PUSH_LOG)"
-}
-
-# 8d. The worker heartbeat (cbundy/dev-system#339): with either the agentsview
-#     PostgreSQL URL or the factory database writer URL, keep heartbeat-loop
-#     running so this device's factory.workers row (in each configured database)
-#     says it is alive, what it runs and whether it is busy.
-start_heartbeat() {
-  # shellcheck source=factory-db.sh
-  . /usr/local/share/dev-system/factory-db.sh
-  # off, or unreadable counts as not configured (steps 8 and 8c already warned)
-  if ! agentsview_pg_url >/dev/null 2>&1 && ! factory_db_url writer >/dev/null 2>&1; then return 0; fi
-  command -v psql >/dev/null 2>&1 || { log "WARNING: psql is not on PATH - worker heartbeat not started. This image is older than the base image that ships postgresql-client: rebuild the container (dev-restart-self, or Rebuild Container); do not install it by hand."; return 0; }
-  flock -n "$HEARTBEAT_LOCK" true 2>/dev/null || return 0
-  : > "$HEARTBEAT_LOG"
-  setsid nohup flock -n "$HEARTBEAT_LOCK" /usr/local/share/dev-system/heartbeat-loop \
-    >> "$HEARTBEAT_LOG" 2>&1 < /dev/null &
-  log "started worker heartbeat (log: $HEARTBEAT_LOG)"
+# 8e. Drop-in steps (init.d). An image built on this one adds start-up steps of
+#     its own as /usr/local/share/dev-system/init.d/*.sh. Each is sourced here, in
+#     name order, once the repo is there and this image's own pushes have
+#     started, so it can use log and everything this script has sourced. Each runs
+#     in a subshell: a drop-in that exits or fails is logged and never stops the
+#     start or the drop-ins after it. Not run by --repo or --plugins.
+run_init_dropins() {
+  local f rc
+  for f in "$DEV_SYSTEM_SHARE"/init.d/*.sh; do
+    [ -r "$f" ] || continue
+    rc=0
+    # shellcheck source=/dev/null
+    (. "$f") || rc=$?
+    [ "$rc" -eq 0 ] || log "WARNING: start-up drop-in $f exited $rc - carrying on"
+  done
 }
 
 # 9. The shared files mount (DEV_SHARED_DIR) is optional, so an unmounted one
@@ -629,23 +604,6 @@ write_versions() {
   dev-version --snapshot > /dev/null 2>&1 || log "WARNING: could not write the version snapshot"
 }
 
-# run_factory_db_migrate: bring the factory database's schema up to this image's version before
-# the loop starts (cbundy/dev-system#888). factory-db-migrate does nothing without the migrator's
-# secret, bounds itself (DEV_FACTORY_DB_MIGRATE_TIMEOUT, default 120s), records its outcome in
-# ${DEV_FACTORY_DB_MIGRATE_STATUS:-/tmp/dev-factory-db-migrate.json}, which the loop's schema rail
-# reads, and always exits 0 here. An image without the command is skipped.
-run_factory_db_migrate() {
-  local out line
-  if ! command -v factory-db-migrate > /dev/null 2>&1; then
-    log "factory-db-migrate is not in this image, skipping the schema migrate"
-    return 0
-  fi
-  out=$(factory-db-migrate 2>&1) || log "WARNING: factory-db-migrate exited $?"
-  while IFS= read -r line; do
-    [ -z "$line" ] || log "$line"
-  done <<< "$out"
-}
-
 if [ "${1:-}" = --repo ]; then
   setup_gh_token
   setup_git_credentials
@@ -671,12 +629,10 @@ setup_claude_api_key
 setup_gh_token
 setup_git_credentials
 sync_repo
-run_factory_db_migrate
 write_versions
 start_agentsview_push
 start_transcript_push
-start_factory_event_push
-start_heartbeat
+run_init_dropins
 check_shared_dir
 start_login_page
 install_plugins
