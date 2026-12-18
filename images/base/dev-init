@@ -9,7 +9,8 @@
 # points codex's telemetry at OTEL_EXPORTER_OTLP_ENDPOINT when the runtime
 # sets one, re-points git at gh's credentials, clones the workspace repo
 # (DEV_REPO_URL) on first start, starts
-# the agentsview session push when one is configured, checks the optional
+# the agentsview session push and the raw transcript archive push when they
+# are configured, checks the optional
 # /shared mount, starts the login page when DEV_LOGIN_PORT asks for it and,
 # last, installs the Claude plugins: the image's default ones
 # (DEV_DEFAULT_PLUGINS) and the ones the repo enables.
@@ -55,6 +56,8 @@ esac
 # start_agentsview_push). dev-doctor reads the same path.
 AGENTSVIEW_PUSH_LOCK=/tmp/dev-agentsview-push.lock
 AGENTSVIEW_PUSH_LOG=/tmp/dev-agentsview-push.log
+TRANSCRIPT_PUSH_LOCK=/tmp/dev-transcript-push.lock
+TRANSCRIPT_PUSH_LOG=/tmp/dev-transcript-push.log
 FACTORY_EVENT_PUSH_LOCK=/tmp/dev-factory-event-push.lock
 FACTORY_EVENT_PUSH_LOG=/tmp/dev-factory-event-push.log
 HEARTBEAT_LOCK=/tmp/dev-heartbeat.lock
@@ -503,6 +506,30 @@ start_agentsview_push() {
   log "started agentsview session push (log: $AGENTSVIEW_PUSH_LOG, $data/pg-watch.log)"
 }
 
+# 8a. The raw session archive push (transcripts.sh): with the archive's URL
+#     and token configured (transcripts-url and transcripts-token in
+#     DEV_SECRETS_DIR, or TRANSCRIPTS_URL and TRANSCRIPTS_TOKEN), keep
+#     transcript-push-loop running so this machine's Claude and codex session
+#     files reach the archive byte for byte. Neither configured: off, quietly.
+#     Only one, or one unreadable: a warning, and nothing starts.
+start_transcript_push() {
+  local rc=0
+  # shellcheck source=transcripts.sh
+  . /usr/local/share/dev-system/transcripts.sh
+  transcripts_config || rc=$?
+  unset transcripts_token
+  [ "$rc" -eq 1 ] && return 0
+  if [ "$rc" -ne 0 ]; then
+    log "WARNING: transcript archive push not started: $transcripts_problem (dev-doctor has the fix)."
+    return 0
+  fi
+  flock -n "$TRANSCRIPT_PUSH_LOCK" true 2>/dev/null || return 0
+  : > "$TRANSCRIPT_PUSH_LOG"
+  setsid nohup flock -n "$TRANSCRIPT_PUSH_LOCK" /usr/local/share/dev-system/transcript-push-loop \
+    >> "$TRANSCRIPT_PUSH_LOG" 2>&1 < /dev/null &
+  log "started transcript archive push to $transcripts_url (log: $TRANSCRIPT_PUSH_LOG)"
+}
+
 # 8b. The factory event log push (cbundy/dev-system#740): with the writer
 #      secret of the factory database, keep factory-event-push-loop running so
 #      the lines callum-flow-event appends to <events dir>/factory reach
@@ -647,6 +674,7 @@ sync_repo
 run_factory_db_migrate
 write_versions
 start_agentsview_push
+start_transcript_push
 start_factory_event_push
 start_heartbeat
 check_shared_dir
