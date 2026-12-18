@@ -452,6 +452,29 @@ if [ -r "$mem_cg/memory.events" ] || [ -r "$mem_cg/memory.pressure" ]; then
   unset mem_cg mem_cur mem_max mem_used_txt mem_lim_txt mem_rate mem_rate_txt mem_line mem_hot
 fi
 
+# Hindsight memory (hindsight.sh, cbundy/dev-system#1394) is configured by the runtime, so this
+# line is only information, never a failure: off with no HINDSIGHT_API_URL and no config file,
+# else the server address and whether a TCP connection to it opens within 2s. A broken client
+# install is a failure: the hooks in Claude's machine-wide settings would fail on every prompt.
+# shellcheck source=hindsight.sh
+. /usr/local/share/dev-system/hindsight.sh
+if [ ! -f "$HINDSIGHT_CLIENT_DIR/dist/claude-hook.js" ] || [ ! -f /etc/claude-code/managed-settings.json ]; then
+  fail "the Hindsight client or its Claude hooks are missing ($HINDSIGHT_CLIENT_DIR, /etc/claude-code/managed-settings.json)" \
+    "the image is broken - pull a fresh $image_name"
+elif ! hindsight_configured; then
+  info "Hindsight memory is off (HINDSIGHT_API_URL is not set and there is no $(hindsight_config_file))"
+else
+  hs_url=$(hindsight_api_url)
+  if [ -z "$hs_url" ]; then
+    info "Hindsight memory is on: $(hindsight_config_file) names no apiUrl, so the client's default server is used"
+  elif [ "$(curl -s -o /dev/null --connect-timeout 2 -m 2 -w '%{num_connects}' "$hs_url" 2>/dev/null)" -gt 0 ] 2>/dev/null; then
+    info "Hindsight memory is on: $(printf '%s' "$hs_url" | mask_secrets), reachable"
+  else
+    info "Hindsight memory is on: $(printf '%s' "$hs_url" | mask_secrets), NOT reachable (no connection within 2s)"
+  fi
+  unset hs_url
+fi
+
 # Telemetry export (cbundy/dev-system#68) is opt-in, so this line is only
 # information, never a failure: off without OTEL_EXPORTER_OTLP_ENDPOINT, else
 # the endpoint, the protocol Claude uses (telemetry.sh) and whether a TCP

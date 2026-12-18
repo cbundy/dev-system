@@ -202,3 +202,20 @@ check "dev-init runs the init.d drop-ins in name order, and one that fails stops
 factory_check "the factory's start-up, health check and stop drop-ins are installed" in_image '
   s=/usr/local/share/dev-system
   test -r $s/init.d/50-fabriek.sh && test -r $s/doctor.d/50-fabriek.sh && test -x $s/stop.d/50-fabriek' --entrypoint ""
+
+# Hindsight's MCP server (cbundy/dev-system#1394): registered for the user in .claude.json while the
+# runtime configures Hindsight, taken out again when it does not, and a second run is quiet.
+check "dev-init registers the Hindsight MCP server while HINDSIGHT_API_URL is set, once, and removes it when it is not" in_image '
+  f=$CLAUDE_CONFIG_DIR/.claude.json
+  out=$(HINDSIGHT_API_URL=http://127.0.0.1:1 dev-init 2>&1); echo "$out" | grep -i hindsight
+  echo "$out" | grep -qF "dev-init: registered the Hindsight MCP server for Claude in $f" &&
+  [ "$(jq -c .mcpServers.hindsight "$f")" = "{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"/opt/hindsight/coding-agents/dist/mcp-server.js\"],\"env\":{\"HINDSIGHT_MCP_HARNESS\":\"claude-code\"}}" ] &&
+  [ "$(jq -r .installMethod "$f")" = native ] || exit 1
+  out=$(HINDSIGHT_API_URL=http://127.0.0.1:1 dev-init 2>&1)
+  ! echo "$out" | grep -q "Hindsight MCP server" || { echo "second run: $out"; exit 1; }
+  out=$(env -u HINDSIGHT_API_URL dev-init 2>&1)
+  echo "$out" | grep -qF "dev-init: removed the Hindsight MCP server from $f" &&
+  [ "$(jq -c ".mcpServers.hindsight // null" "$f")" = null ]' --entrypoint ""
+check "dev-init registers no Hindsight MCP server when Hindsight is not configured" in_image '
+  out=$(env -u HINDSIGHT_API_URL dev-init 2>&1)
+  ! echo "$out" | grep -q "Hindsight MCP server" && [ "$(jq -c ".mcpServers // null" "$CLAUDE_CONFIG_DIR/.claude.json")" = null ]' --entrypoint ""

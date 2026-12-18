@@ -5,6 +5,7 @@
 # Wires up the state that cannot be baked into the image: it checks the
 # /persist volumes, logs the coder CLI in from DEV_CODER_TOKEN_FILE when the
 # workspace opts in, seeds tool config that must exist before first use,
+# registers the Hindsight MCP server while Hindsight is configured,
 # moves an older Claude login into a shared Claude login directory,
 # points codex's telemetry at OTEL_EXPORTER_OTLP_ENDPOINT when the runtime
 # sets one, re-points git at gh's credentials, clones the workspace repo
@@ -40,6 +41,8 @@ set -u
 . /usr/local/share/dev-system/gh.sh
 # shellcheck source=claude-auth.sh
 . /usr/local/share/dev-system/claude-auth.sh
+# shellcheck source=hindsight.sh
+. /usr/local/share/dev-system/hindsight.sh
 # Where the drop-ins (run_init_dropins) are, and where they find the files beside them.
 DEV_SYSTEM_SHARE=${DEV_SYSTEM_SHARE:-/usr/local/share/dev-system}
 
@@ -136,6 +139,14 @@ seed_claude_config() {
     log "WARNING: $cfg is not valid JSON - left untouched"
   fi
   rm -f "$tmp"
+}
+
+# 2a. Hindsight memory (hindsight.sh, cbundy/dev-system#1394): while the runtime configures the
+#     client (HINDSIGHT_API_URL, or a config file), its MCP server is registered for the user in
+#     .claude.json, so Claude has the hindsight_* tools; when it does not, the entry is taken out
+#     again. After step 2, which makes sure the file exists.
+seed_hindsight_mcp() {
+  hindsight_seed_mcp "${CLAUDE_CONFIG_DIR:-/persist/claude}/.claude.json"
 }
 
 # 2b. A runtime that opts in to a shared Claude login sets
@@ -622,6 +633,7 @@ check_persist_dirs
 setup_coder_login
 resume_restart_self
 seed_claude_config
+seed_hindsight_mcp
 adopt_claude_login
 seed_codex_config
 configure_codex_otel

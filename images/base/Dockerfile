@@ -66,6 +66,11 @@ RUN install -d -m 0755 /persist /usr/local/share/dev-system \
   && chmod 0644 /usr/local/share/dev-system/persist-dirs \
   && install -d -o 1000 -g 1000 -m 0700 $(tr '\n' ' ' < /usr/local/share/dev-system/persist-dirs)
 
+# Hindsight memory (cbundy/dev-system#1394): where the client is installed below, owned by node
+# so the install runs without root, and the directory of Claude Code's machine-wide settings.
+RUN install -d -o 1000 -g 1000 -m 0755 /opt/hindsight \
+  && install -d -m 0755 /etc/claude-code
+
 # Shared files: an empty mount point for a NAS share (NFS) beside the code -
 # build artifacts and exchange files, never repo checkouts or tool state. The
 # image has no default mount (the NAS is site-specific; the runtime supplies
@@ -127,9 +132,29 @@ RUN curl -LsSf https://astral.sh/uv/install.sh \
   && uv --version \
   && uvx --version
 
+# The Hindsight memory client (cbundy/dev-system#1394; images/base/hindsight.sh): the hooks and
+# the MCP server that give Claude a memory of each repo's past sessions. Pinned by version, at a
+# fixed path that Claude's machine-wide settings (below) and a repo's own .mcp.json can name. A
+# real directory, not a symlink into node_modules: the MCP server does not start through one.
+# The image carries no server address; with none set at run time the hooks do nothing.
+ARG HINDSIGHT_AGENTS_VERSION=0.9.1
+RUN npm install --prefix /opt/hindsight --no-audit --no-fund "@vectorize-io/hindsight-coding-agents@${HINDSIGHT_AGENTS_VERSION}" \
+  && mv /opt/hindsight/node_modules/@vectorize-io/hindsight-coding-agents /opt/hindsight/coding-agents \
+  && rm -rf /opt/hindsight/node_modules /opt/hindsight/package.json /opt/hindsight/package-lock.json \
+  && test -f /opt/hindsight/coding-agents/dist/mcp-server.js \
+  && test -f /opt/hindsight/coding-agents/dist/claude-hook.js \
+  && npm cache clean --force
+
 # Scripts come after the tool installs, so editing one (or bumping the
 # feature version) does not re-download every tool on the next build.
 USER root
+
+# Claude Code's machine-wide settings: the three Hindsight hooks. Here and not in a repo's
+# .claude/settings.json because a Remote Control session runs in a worktree of its own, on a branch
+# that may not have that file. The hook paths are the client's, so they change with its version
+# above. An image built on this one that needs machine-wide settings of its own replaces this file
+# and keeps the hooks in its copy.
+COPY --chmod=0644 images/base/claude-managed-settings.json /etc/claude-code/managed-settings.json
 
 # agentsview: pushes this machine's Claude and codex sessions to a central
 # PostgreSQL that one `agentsview pg serve` reads (see images/base/README.md).
@@ -196,7 +221,7 @@ COPY --chmod=0755 \
   /usr/local/bin/
 COPY --chmod=0755 images/base/agentsview-push-loop images/base/transcript-push-loop /usr/local/share/dev-system/
 COPY --chmod=0644 images/base/dev-login-page.js images/base/workspace.sh images/base/claude-config.sh images/base/agentsview.sh images/base/transcripts.sh images/base/mem-pressure.sh \
-  images/base/telemetry.sh images/base/codex-otel.sh \
+  images/base/telemetry.sh images/base/codex-otel.sh images/base/hindsight.sh \
   images/base/gh.sh images/base/claude-auth.sh images/base/exec-hint.sh images/base/plugins.sh images/base/persist.sh \
   /usr/local/share/dev-system/
 # Drop-in points, empty here: the start-up steps dev-init sources (init.d), the health checks
@@ -223,6 +248,9 @@ USER node
 # installer writes into /persist at build time - the directories ship empty.
 # agentsview's anonymous telemetry ping and update check are off: the image
 # pins its version, and these containers report nothing they were not asked to.
+# HINDSIGHT_AUTO_INJECT=pages: once Hindsight is configured, a session's first prompt gets the
+# repo's memory pages, not a server-side reflect call (the client's default); a config file's
+# own autoInject wins.
 # DEV_SHARED_DIR names the shared files mount point, so scripts and agents
 # never hard-code /shared; DEV_SECRETS_DIR names the runtime secrets mount
 # point the same way.
@@ -239,6 +267,7 @@ ENV CLAUDE_CONFIG_DIR=/persist/claude \
   AGENTSVIEW_DATA_DIR=/persist/agentsview \
   AGENTSVIEW_TELEMETRY_ENABLED=0 \
   AGENTSVIEW_DISABLE_UPDATE_CHECK=1 \
+  HINDSIGHT_AUTO_INJECT=pages \
   DEV_SHARED_DIR=/shared \
   DEV_SECRETS_DIR=/run/secrets/dev-system
 
@@ -298,6 +327,7 @@ RUN mkdir -p /usr/local/share/dev-system \
     "CREATED=${CREATED}" \
     "AGENTSVIEW_VERSION=${AGENTSVIEW_VERSION}" \
     "CODER_VERSION=${CODER_VERSION}" \
+    "HINDSIGHT_AGENTS_VERSION=${HINDSIGHT_AGENTS_VERSION}" \
     > /usr/local/share/dev-system/image-release \
   && chmod 0644 /usr/local/share/dev-system/image-release
 USER node

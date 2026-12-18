@@ -121,6 +121,25 @@ factory_check "each callum-flow-* alias is on PATH, runs its fabriek-* command (
   [ -r /usr/local/share/dev-system/fabriek-env.sh ] && [ -r /usr/local/share/dev-system/fabriek-env.js ] &&
   [ "$(CALLUM_FLOW_REPO=o/r CALLUM_EVENTS_DIR=/tmp/x fabriek-event --path)" = "/tmp/x/o__r.jsonl" ] &&
   [ "$(FABRIEK_REPO=a/b CALLUM_FLOW_REPO=o/r CALLUM_EVENTS_DIR=/tmp/x fabriek-event --path)" = "/tmp/x/a__b.jsonl" ]'
+# Hindsight memory (cbundy/dev-system#1394): the client is baked in at the Dockerfile's pin, Claude's
+# machine-wide settings run its three hooks, and with no server address configured they do nothing.
+hindsight_pin=$(sed -n 's/^ARG HINDSIGHT_AGENTS_VERSION=//p' "$(dirname "${BASH_SOURCE[0]}")/../../Dockerfile")
+check "the Hindsight client is installed at the Dockerfile's pin ($hindsight_pin), owned by node, and Claude's machine-wide settings name three hooks that exist" in_image "
+  [ -n '$hindsight_pin' ] &&
+  [ \"\$(jq -r .version /opt/hindsight/coding-agents/package.json)\" = '$hindsight_pin' ] &&
+  [ \"\$(stat -c %U /opt/hindsight/coding-agents)\" = node ] && [ ! -L /opt/hindsight/coding-agents ] &&
+  [ -f /opt/hindsight/coding-agents/dist/mcp-server.js ] && [ -r /usr/local/share/dev-system/hindsight.sh ] &&
+  f=/etc/claude-code/managed-settings.json && [ \"\$(stat -c %a \$f)\" = 644 ] &&
+  [ \"\$(jq -c '.hooks | keys' \$f)\" = '[\"SessionStart\",\"Stop\",\"UserPromptSubmit\"]' ] &&
+  jq -r '.hooks[][].hooks[].command' \$f | sed 's/^node \"\\(.*\\)\"\$/\\1/' | while read -r p; do [ -f \"\$p\" ] || { echo \"missing \$p\"; exit 1; }; done &&
+  [ \"\$HINDSIGHT_AUTO_INJECT\" = pages ] && [ -z \"\${HINDSIGHT_API_URL:-}\" ]" --entrypoint ""
+check "with Hindsight not configured its three hooks exit 0 and print nothing" in_image '
+  d=$(mktemp -d) && git init -q "$d" && cd "$d" || exit 1
+  for h in claude-sessionstart-hook claude-hook claude-stop-hook; do
+    out=$(printf "%s" "{\"session_id\":\"11111111-1111-4111-8111-111111111111\",\"transcript_path\":\"/nonexistent.jsonl\",\"cwd\":\"$d\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"hello\",\"source\":\"startup\"}" |
+      env -u HINDSIGHT_API_URL -u HINDSIGHT_CONFIG timeout 20 node /opt/hindsight/coding-agents/dist/$h.js 2>&1); rc=$?
+    [ "$rc" = 0 ] && [ -z "$out" ] || { echo "$h: rc=$rc out=$out"; exit 1; }
+  done' --entrypoint ""
 check "dev-prune-worktrees is installed and runs a dry run in a repo with no bridge worktrees" in_image '
   git init -q /tmp/prune-r && dev-prune-worktrees --workspace /tmp/prune-r | grep -q "no bridge worktrees"'
 check "codex helper binaries are installed (codex-code-mode-host)" in_image '
