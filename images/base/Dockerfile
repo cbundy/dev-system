@@ -132,9 +132,9 @@ USER root
 # Pinned by version and checksum rather than tracking latest: the pushers and
 # the central server share a database schema, so an upgrade is a deliberate
 # bump here, made together with the server.
-ARG AGENTSVIEW_VERSION=0.44.0
-ARG AGENTSVIEW_SHA256_AMD64=037ea7a46d52e06b20363b4aa7cd7f28e32f31d8215803d6e9a0c96bac5818e3
-ARG AGENTSVIEW_SHA256_ARM64=6f3c76ebe119826a2def1ae226c3573b214d396a3ed7c477ef282b1063345b87
+ARG AGENTSVIEW_VERSION=0.52.0
+ARG AGENTSVIEW_SHA256_AMD64=2435b7ef4029297aeeee9dd3c36cfd9a0b77f83562d8fe763849d97c18c38489
+ARG AGENTSVIEW_SHA256_ARM64=215795f34084ec63c41e08c45a23310608be72bf710757d75a14187f17fdf741
 RUN arch=$(dpkg --print-architecture) \
   && case "$arch" in \
     amd64) sha256="$AGENTSVIEW_SHA256_AMD64" ;; \
