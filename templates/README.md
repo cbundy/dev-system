@@ -165,7 +165,8 @@ it, and the fix is `callum-dev update --devcontainer base-image`.
 
 ### `base-image` (default): `.devcontainer/devcontainer.base-image.json`
 
-Built on the dev-system base image (`images/base/README.md`), whose own metadata supplies
+Built on the dev-system base image (`images/base/README.md`), whose own metadata (that of
+the agent-stack base it is built on) supplies
 `remoteUser`, the `/persist` environment, `dev-init` at post-start and the volumes shared
 by every repo on the host: gh, and `dev-system-secrets` (read-only at
 `/run/secrets/dev-system`, from image 2.2.0), which carries the agentsview URL. That URL is

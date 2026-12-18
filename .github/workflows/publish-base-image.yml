@@ -1,11 +1,11 @@
 name: Publish base image
 
-# Builds and tests the two images of images/base/Dockerfile (cbundy/dev-system#1391) -
-# ghcr.io/cbundy/dev-system/agent, the agent base (its `agent` stage), and
-# ghcr.io/cbundy/dev-system/base, the factory image built on it - and pushes both
-# on a deliberate release or the weekly refresh. One build job, then the container
-# test sections as parallel matrix jobs against each of those same images (handed over as one
-# zstd docker-save artifact), then the push job, which needs every test job, and a
+# Builds and tests ghcr.io/cbundy/dev-system/base (images/base/), the factory image built on
+# cbundy/agent-stack's base image, and pushes it on a deliberate release or the weekly refresh.
+# One build job, then the container tests as parallel matrix jobs against that same image
+# (handed over as a zstd docker-save artifact) - the base's own suite, from cbundy/agent-stack
+# at the pinned release, and the factory's sections - then the push job, which needs every
+# test job, and a
 # summary job, "Base image result", that is the one name a branch-protection rule
 # could require:
 #
@@ -26,7 +26,9 @@ on:
       - ".github/workflows/publish-base-image.yml"
   workflow_dispatch:
   schedule:
-    - cron: "17 5 * * 1"
+    # Two hours after cbundy/agent-stack's own weekly rebuild (Mondays 05:17 UTC), so this
+    # build pulls the base of the same week, and two before the dev image's (09:17).
+    - cron: "17 7 * * 1"
 
 permissions:
   contents: read
@@ -37,7 +39,6 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/cbundy/dev-system/base
-  AGENT_IMAGE: ghcr.io/cbundy/dev-system/agent
 
 jobs:
   build:
@@ -51,7 +52,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tags: ${{ steps.meta.outputs.tags }}
-      agent_tags: ${{ steps.meta.outputs.agent_tags }}
+      agent_stack: ${{ steps.meta.outputs.agent_stack }}
       push: ${{ steps.push.outputs.push }}
     steps:
       - name: Checkout
@@ -80,12 +81,8 @@ jobs:
               echo "$IMAGE:$tag"
             done
             echo "EOF"
-            # The agent base carries the same version and tags: one build makes both.
-            echo "agent_tags<<EOF"
-            for tag in "$major" "$major.$minor" "$version" "$version-$today" "sha-$short_sha"; do
-              echo "$AGENT_IMAGE:$tag"
-            done
-            echo "EOF"
+            # The cbundy/agent-stack release the image is built on: the test jobs check it out.
+            echo "agent_stack=$(sed -n 's/^ARG AGENT_STACK_VERSION=//p' images/base/Dockerfile | sed -n 1p)"
           } >> "$GITHUB_OUTPUT"
 
       # Before the push decision, so the schedule's "already released?" check
@@ -162,28 +159,11 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Each built once with the final tags and loaded into the local daemon, then
-      # saved as an artifact: every test job runs against these images and the
-      # push job pushes these same images, so nothing untested is ever published.
-      # The agent base is the Dockerfile's `agent` stage; the factory image, built
-      # second with the same arguments, reuses its layers from the build cache.
-      - name: Build the agent base
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: images/base/Dockerfile
-          target: agent
-          platforms: linux/amd64
-          pull: true
-          load: true
-          tags: ${{ steps.meta.outputs.agent_tags }}
-          build-args: |
-            CACHE_BUST=${{ steps.meta.outputs.cache_bust }}
-            VERSION=${{ steps.meta.outputs.version }}
-            REVISION=${{ github.sha }}
-            CREATED=${{ steps.meta.outputs.created }}
-          cache-from: type=gha,scope=base-image
-
+      # Built once with the final tags and loaded into the local daemon, then
+      # saved as an artifact: every test job runs against this image and the
+      # push job pushes this same image, so nothing untested is ever published.
+      # pull: true takes the current image of the pinned cbundy/agent-stack
+      # release, which that repo rebuilds weekly with fresh OS packages.
       - name: Build image
         uses: docker/build-push-action@v6
         with:
@@ -205,14 +185,12 @@ jobs:
       # zstd -3 of the docker-save stream; the artifact itself is not compressed
       # again. Measured against a GHCR PR tag and a rebuild from the GHA cache in
       # cbundy/dev-system#199.
-      - name: Save images
+      - name: Save image
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
-          AGENT_TAGS: ${{ steps.meta.outputs.agent_tags }}
         run: |
           mapfile -t tags <<< "$TAGS"
-          mapfile -t agent_tags <<< "$AGENT_TAGS"
-          docker save "${tags[@]}" "${agent_tags[@]}" | zstd -T0 -3 -o "$RUNNER_TEMP/image.tar.zst"
+          docker save "${tags[@]}" | zstd -T0 -3 -o "$RUNNER_TEMP/image.tar.zst"
 
       - name: Upload image
         uses: actions/upload-artifact@v4
@@ -222,13 +200,14 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  # One job per image and group of sections in images/base/test/test.sh (--list-groups
-  # prints the groups; groups.test.sh keeps this list in step). Each loads the images
-  # the build job saved and runs only its group against its image: the factory image
-  # runs every check, the agent base every check that does not need the factory
-  # (test.sh skips and counts the others). Needs are per group: the
-  # devcontainer CLI for section 7, a postgres container for section 9 (pulled
-  # from Docker Hub by the test), the network for sections 2 and 13.
+  # One job per group of images/base/test/test.sh (--list-groups prints them;
+  # groups.test.sh keeps this list in step). Each loads the image the build job
+  # saved and runs only its group: the first six are cbundy/agent-stack's own
+  # suite, checked out at the release the Dockerfile pins and run against this
+  # image as one built on the base; the last two are the factory's sections.
+  # Needs are per group: the devcontainer CLI for devcontainer-telemetry, a
+  # postgres container for agentsview-repo and factory-database, the network
+  # for basics and factory.
   test:
     needs: build
     runs-on: ubuntu-latest
@@ -238,11 +217,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [basics, init-plugins, devcontainer-telemetry, entrypoint, agentsview-repo, logins]
-        kind: [factory, agent]
+        group: [basics, init-plugins, devcontainer-telemetry, entrypoint, agentsview-repo, logins, factory, factory-database]
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      # The base image's own tests, at the release the image is built on.
+      - name: Checkout cbundy/agent-stack
+        uses: actions/checkout@v5
+        with:
+          repository: cbundy/agent-stack
+          ref: v${{ needs.build.outputs.agent_stack }}
+          path: .agent-stack
 
       - name: Download image
         uses: actions/download-artifact@v4
@@ -267,15 +253,12 @@ jobs:
         if: matrix.group == 'devcontainer-telemetry'
         run: npm install -g @devcontainers/cli
 
-      - name: Test the ${{ matrix.kind }} image (${{ matrix.group }})
+      - name: Test image (${{ matrix.group }})
         env:
           VERSION: ${{ needs.build.outputs.version }}
           GROUP: ${{ matrix.group }}
-          IMAGE_KIND: ${{ matrix.kind }}
-        run: |
-          image=$IMAGE
-          [ "$IMAGE_KIND" != agent ] || image=$AGENT_IMAGE
-          images/base/test/test.sh "$image:$VERSION" "$GROUP"
+          AGENT_STACK_DIR: ${{ github.workspace }}/.agent-stack
+        run: images/base/test/test.sh "$IMAGE:$VERSION" "$GROUP"
 
   # Dispatch and schedule only, and only once every test job passed.
   push:
@@ -302,24 +285,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The agent base first: the factory image is built on it.
-      - name: Push images
+      - name: Push image
         env:
           TAGS: ${{ needs.build.outputs.tags }}
-          AGENT_TAGS: ${{ needs.build.outputs.agent_tags }}
         run: |
-          for list in "$AGENT_TAGS" "$TAGS"; do
-            while read -r tag; do
-              docker push "$tag"
-            done <<< "$list"
-            {
-              echo "### Pushed"
-              echo '```'
-              echo "$list"
-              echo "digest: $(docker image inspect -f '{{index .RepoDigests 0}}' "$(head -n 1 <<< "$list")")"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          done
+          while read -r tag; do
+            docker push "$tag"
+          done <<< "$TAGS"
+          {
+            echo "### Pushed"
+            echo '```'
+            echo "$TAGS"
+            echo "digest: $(docker image inspect -f '{{index .RepoDigests 0}}' "$(head -n 1 <<< "$TAGS")")"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # The one stable name for the whole workflow: green only when the build and
   # every test job succeeded, and the push job succeeded or was intentionally

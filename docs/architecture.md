@@ -10,7 +10,7 @@ dev-system has three layers. Each one is distributed and pinned on its own.
 | Layer | Source here | Distributed as | Consumer pins | Consumer updates with |
 |---|---|---|---|---|
 | Agent behaviour and optional HUD | `plugins/fabriek/`, `plugins/factory-hud/` | Claude Code plugins in the `callum` marketplace (`.claude-plugin/marketplace.json`) | Release-tag marketplace `ref` in `.claude/settings.json` | Refresh templates with `npm update @callum/dev-system && npx callum-dev update`, then run `dev-init` |
-| Environment | `images/base/` | Images `ghcr.io/cbundy/dev-system/base` (the factory image) and `ghcr.io/cbundy/dev-system/agent` (the agent base it is built on, for repos that do not run the factory) on GHCR; see [Two images](../images/base/README.md#two-images) | Image tag (`:2`) or digest | Rebuild or re-pull. Tags are mutable: they are rebuilt weekly. |
+| Environment | `images/base/` | Image `ghcr.io/cbundy/dev-system/base` on GHCR: the factory image, built on the agent-stack base, `ghcr.io/cbundy/agent-stack/base` (repo cbundy/agent-stack; the image for repos that do not run the factory); see [`images/base/README.md`](../images/base/README.md) | Image tag (`:2`) or digest | Rebuild or re-pull. Tags are mutable: they are rebuilt weekly. |
 | Repo config | `templates/`, `bin/callum-dev.js` | npm git dependency `github:cbundy/dev-system#semver:0.x` | `.callum-dev.json` stamp | `npm update @callum/dev-system && npx callum-dev update` |
 
 Two more surfaces build on the layers:
@@ -44,7 +44,9 @@ instructing them. The owner and the factory share one trusted identity, so every
 .claude-plugin/marketplace.json   plugin marketplace catalog ("callum")
 plugins/fabriek/                skills (update-dev, onboard, evaluate-sessions, query-factory-data, factory-state, backlog-triage, dependency-chain), hooks (forbid-git-stash, forbid-tmux-kill, forbid-broad-kill, forbid-coder-self, forbid-raw-gh-read, forbid-main-checkout-write, stale-image, fresh-worktree)
 plugins/factory-hud/              opt-in mod; reference and setup in its README.md
-images/base/                      base image: Dockerfile, dev-* scripts, tests, VERSION
+images/base/                      base image (the factory image, FROM cbundy/agent-stack's base): Dockerfile, the factory's
+                                  scripts and drop-ins, tests, VERSION, and copies of the agent-stack base's scripts
+                                  (AGENT_STACK_FILES; never edited here)
 coder/dev-system/                 Coder template (Terraform) on the base image
 .devcontainer/                    this repo's dev container and dev image (base + terraform + PostgreSQL 17 server + TypeScript)
 templates/                        repo config templates synced by callum-dev
@@ -57,6 +59,7 @@ scripts/lint-file.sh              checks one file (shellcheck, sh/bash -n or nod
 scripts/test.sh                   test entrypoint (npm test); see Test runner below
 scripts/test-reporter.js          node:test reporter: failing test, file:line and assertion only
 scripts/build-skills.js           generates doc-backed skills, e.g. onboard (npm run build:skills)
+scripts/agent-stack-sync.sh       copies the agent-stack base's files from the release the Dockerfile pins; --check runs in lint
 scripts/release-bump.js           sets the release version everywhere and refreshes the stamp
 scripts/release-notes.js          validates release-notes/vX.Y.Z.md and builds the release body
 scripts/claude-code-canary-issue.sh  raises one bug issue per Claude Code version the canary fails on
@@ -74,7 +77,12 @@ Claims: GitHub is the claim store. `fabriek-claim` posts a lease comment on the 
 
 `npm test` discovers tests by glob: all `tests/*.test.js` form one Node job, each
 `*.test.sh` under `features/test/callum-tools/`, `coder/test/` and `images/base/test/`
-forms a shell job, and each mod's validation and tests form a job. See
+forms a shell job, and each mod's validation and tests form a job. The suites in
+`images/base/test/` are those of the factory's scripts; the suites of the agent-stack base's
+scripts (`dev-init`, `dev-login` and the rest) are in cbundy/agent-stack. The image's container
+tests (`images/base/test/test.sh` and `images/base/test/factory/`) are not part of `npm test`:
+`publish-base-image.yml` runs them (see
+[Building, testing and publishing](../images/base/README.md#building-testing-and-publishing)). See
 [mod testing](../plugins/factory-hud/README.md#develop-it) for Claude Code requirements.
 CI's Claude Code release is pinned in `.github/claude-code-version`; how to bump it is in the comment
 above the install step in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). A daily canary
@@ -177,7 +185,7 @@ and the workflow checks and commands.
 | What | Version lives in | Released by | Reaches consumers when |
 |---|---|---|---|
 | Plugin, skills, CLI, templates | `package.json`, `plugin.json`, each `SKILL.md` (all set by `scripts/release-bump.js` in the bump PR) | `Release` workflow: tag `vX.Y.Z`, GitHub Release | CLI and templates: npm resolves `semver:0.x` against git tags. Plugin: the refreshed template advances the marketplace `ref`; `dev-init` migrates the installation. |
-| Base image | `images/base/VERSION` | `Publish base image` workflow, plus a weekly rebuild of the current version | The next pull of the tag. Pin by digest if you need the exact image. |
+| Base image | `images/base/VERSION`. The agent-stack base it is built on is pinned by `ARG AGENT_STACK_VERSION` in `images/base/Dockerfile` and released from cbundy/agent-stack | `Publish base image` workflow, plus a weekly rebuild of the current version | The next pull of the tag. Pin by digest if you need the exact image. |
 | Dev image (this repo only) | none: follows main | `Publish dev image` workflow, after every successful base image publish, on every change to `.devcontainer/` on main, plus a weekly rebuild | Not a consumer layer. Workspaces for this repo pull `latest`. |
 | Feature (deprecated) | `features/src/callum-tools/devcontainer-feature.json` | `Publish features` workflow | The next rebuild of a container pinned to `callum-tools:1` |
 
@@ -202,9 +210,11 @@ change in this repo ──PR──▶ main ──release──▶ tag / image / 
 ```
 
 Commit the updated `.claude/settings.json` from `callum-dev update`, then restart the
-container or run `dev-init --plugins` in it to migrate the installation. See the base
-image's [Claude plugins reference](../images/base/README.md#workspace-and-repo) for
-ref inheritance, marketplace migration, plugin restoration and project-install cleanup.
+container or run `dev-init --plugins` in it to migrate the installation. See "Claude plugins"
+in the agent-stack base's
+[Workspace and repo](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#workspace-and-repo) for
+ref inheritance, marketplace migration, plugin restoration and project-install cleanup, and
+[The default plugin](../images/base/README.md#the-default-plugin) for the base image's pin.
 
 The flow also runs in reverse. `/update-dev <request>` in any consumer repo opens a PR here
 with the motivating context. Shared behaviour is never patched in the consumer repo.
@@ -218,7 +228,7 @@ steps.
 |---|---|---|
 | `CLAUDE.md` | 3-way merge | Synced: global agent rules, ephemeral-container rules. Repo owns: canonical commands, sub-agent isolation. |
 | `.claude/settings.json` | key-path merge | Claude Code project settings; see the [settings reference](../templates/README.md#claudesettingsjson---claudesettingsjson) for contents, ownership and merge rules. |
-| `.devcontainer/devcontainer.json` | 3-way merge | Repo owns: name, image or build, env, extra mounts. Synced: the five per-repo `/persist` volumes. |
+| `.devcontainer/devcontainer.json` | 3-way merge | Repo owns: name, image or build, env, extra mounts. Synced: the four per-repo `/persist` volumes. |
 | `.gitignore` | 3-way merge | Synced block on top, repo-owned block at the bottom (last match wins) |
 | `treehouse.toml` | init only | Fully repo-owned |
 | `.claude/factory-loop.json` | init only | Fully repo-owned: `gateCommands`, the factory loop's stop gate (lint, then test) |
@@ -251,7 +261,9 @@ so the baseline is committed.
 
 ## Runtime map
 
-Where to look inside a running container. Full detail is in
+Where to look inside a running container. Full detail is in the agent-stack base's
+[README](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md) (start-up,
+logins, Remote Control, persistence) and, for the factory's parts, in
 [`images/base/README.md`](../images/base/README.md).
 
 **Start-up order**
@@ -266,7 +278,7 @@ Where to look inside a running container. Full detail is in
 
 | Path | What |
 |---|---|
-| `/persist/{claude,claude-auth,codex,gh,agentsview,events,dev-restart-self}` | Tool state, logins (a shared Claude login in `claude-auth`, where a runtime opts in), the factory event log and dev-restart-self's saved state. Directories added later reach existing volumes through `dev-init`. Mount layout depends on the runtime; see the [image persistence contract](../images/base/README.md#how-runtimes-should-mount-it). |
+| `/persist/{claude,claude-auth,codex,gh,agentsview,events,dev-restart-self}` | Tool state, logins (a shared Claude login in `claude-auth`, where a runtime opts in), the factory event log and dev-restart-self's saved state. Directories added later reach existing volumes through `dev-init`. Mount layout depends on the runtime; see the [image persistence contract](../images/base/README.md#persistence-contract). |
 | `/workspaces/<repo>` | The checkout (`DEV_WORKSPACE`). Cloned from `DEV_REPO_URL` on the first start. |
 | `/run/secrets/dev-system/` | Secrets mounted read-only by the runtime, e.g. `agentsview-pg-url`, and per-repo evidence storage under `evidence/<owner>/<repo>/` ([setup](evidence-storage.md)) |
 | `/shared` | Optional NAS share for files exchanged with the PC. Not for checkouts or state. |
@@ -286,8 +298,9 @@ Where to look inside a running container. Full detail is in
 | tmux `login-claude`, `login-codex`, `login-gh` | Logins in progress |
 
 **First commands when debugging:** `dev-doctor`, then `dev-login status`, then the logs
-above. `dev-init` is safe to re-run. For its `--repo` and `--plugins` modes, see
-[Workspace and repo](../images/base/README.md#workspace-and-repo).
+above. `dev-init` is safe to re-run. For its `--repo` and `--plugins` modes, see the
+agent-stack base's
+[Workspace and repo](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#workspace-and-repo).
 
 ## Renamed from callum-flow
 

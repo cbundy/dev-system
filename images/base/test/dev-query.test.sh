@@ -2,7 +2,7 @@
 #
 # Plain-shell tests for images/base/dev-query (cbundy/dev-system#292) with a stub
 # psql and a hermetic PATH. The real-Postgres cases live in
-# images/base/test/sections/09-agentsview.sh.
+# images/base/test/factory/04-database.sh.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)

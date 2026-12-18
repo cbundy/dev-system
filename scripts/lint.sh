@@ -87,6 +87,14 @@ if ! node scripts/build-event-docs.js --check > /dev/null; then
   fail "factory event docs out of date or schemas invalid (see above; run npm run build:events)"
 fi
 
+# The copies of the agent-stack base image's files (images/base/AGENT_STACK_FILES) must be those
+# of the release the Dockerfile pins (scripts/agent-stack-sync.sh --check; cbundy/dev-system#1401).
+# It fetches that release: with no network it prints a note and passes, unless AGENT_STACK_REQUIRE=1 (CI).
+checked=$((checked + 1))
+if ! sh scripts/agent-stack-sync.sh --check; then
+  fail "a copy of an agent-stack file differs from the pinned release (see above; never edit one here: sh scripts/agent-stack-sync.sh)"
+fi
+
 # Factory database migrations must be expand-only (scripts/migration-lint.js); its hits print
 # on stderr as <file>:<line>: <what>.
 checked=$((checked + 1))

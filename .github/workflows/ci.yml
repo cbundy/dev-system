@@ -87,6 +87,8 @@ jobs:
       - name: Lint
         env:
           LINT_REQUIRE_TERRAFORM: "1"
+          # The copies of cbundy/agent-stack's files must be checked, never skipped.
+          AGENT_STACK_REQUIRE: "1"
         run: npm run lint
 
   test:

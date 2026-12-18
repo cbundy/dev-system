@@ -45,7 +45,7 @@ pushed it and from which branch.
 
 Telemetry goes to the `otlp_endpoint` in `terraform.tfvars` (what is collected and the
 privacy defaults are in
-[the image's Telemetry section](../../images/base/README.md#telemetry-opentelemetry-export)).
+[the image's Telemetry section](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#telemetry-opentelemetry-export)).
 
 ### Template variables
 
@@ -112,7 +112,7 @@ coder create my-ws --template dev-system   # Enter accepts each default
 ```
 
 The base image's `dev-init` installs `fabriek` by default on every start, including
-workspaces without a repo. See [Claude plugins](../../images/base/README.md#workspace-and-repo)
+workspaces without a repo. See [Claude plugins](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#workspace-and-repo)
 for repo plugins, opt-outs and recovery when an install fails.
 
 ### Parameters
@@ -166,7 +166,7 @@ does not help, and neither does `use_classic_parameter_flow`. Do not rely on the
   example `dev-restart-self --parameter remote_control_resume=false` or
   `dev-restart-self --parameter image=ghcr.io/cbundy/dev-system/dev:latest`. It reads the
   build's parameters back and exits non-zero if a value did not take. See
-  [`dev-restart-self`](../../images/base/README.md#dev-restart-self). For one fresh Claude
+  [`dev-restart-self`](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#dev-restart-self). For one fresh Claude
   conversation without touching `remote_control_resume`, use `dev-restart-self --fresh`.
 - **From outside**: a start build with `rich_parameter_values`. The token is read from a
   file and goes to `curl` through a config on stdin, never on its command line:
@@ -347,7 +347,7 @@ workspace ([First-run logins](#first-run-logins)).
 - **Logins metadata.** A row on the workspace page, e.g.
   `claude: in, codex: out (optional), gh: out`, refreshed every 300 seconds using
   `dev-login status --json --cached`. Older images that reject `--cached` fall back to
-  `dev-login status --json`. See the [GitHub API budget](../../images/base/README.md#first-run-logins).
+  `dev-login status --json`. See the [GitHub API budget](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#first-run-logins).
 
 ## Central session history (agentsview)
 
@@ -504,7 +504,7 @@ its settings:
   `claude_budget_usd` and `claude_budget_reset_day` parameters (passed as `DEV_CLAUDE_BUDGET_USD`
   and `DEV_CLAUDE_BUDGET_RESET_DAY`): with no budget it starts no new work. The loop counts only
   its own session's spend, not other Claude sessions on the same key.
-  Details: the base image's [Claude API-key mode](../../images/base/README.md#claude-api-key-mode).
+  Details: the base image's [Claude API-key mode](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#claude-api-key-mode).
 
 The shared choice exists when `claude_auth_volume_name` is set in `terraform.tfvars` (the
 homelab's is `dev-system-claude-auth`). A workspace that predates it gets the default on

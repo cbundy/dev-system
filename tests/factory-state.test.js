@@ -3,7 +3,7 @@
 // throwaway PostgreSQL database (tests/lib/factory-db.js) loaded from event rows as the writer role.
 // tests/fixtures/factory-state/*.input.json are those rows (with the GitHub answers and the reviewed
 // output beside each as *.expected.json). The pure rendering, argument and docs checks need no
-// database. images/base/test/sections/09-agentsview.sh runs the tool in the image.
+// database. images/base/test/factory/04-database.sh runs the tool in the image.
 "use strict";
 
 const assert = require("node:assert/strict");

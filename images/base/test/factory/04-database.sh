@@ -1,29 +1,11 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016,SC2154
 #
-# Section 9 of the base image container tests. Sourced by test.sh after lib.sh, which
-# provides IMAGE, RUN_ID, SECRET, check, in_image and the rest; never run directly.
+# The factory against a real PostgreSQL: the factory database, the old event table and the worker
+# heartbeat. Sourced by test.sh after cbundy/agent-stack's lib.sh, which provides IMAGE, RUN_ID,
+# SECRET, check, in_image and the rest; never run directly.
 
-echo "== 9. agentsview session push"
-check "agentsview telemetry and update check are off" in_image '
-  [ "$AGENTSVIEW_TELEMETRY_ENABLED" = 0 ] && [ "$AGENTSVIEW_DISABLE_UPDATE_CHECK" = 1 ]'
-check "with no URL (no secret file, no AGENTSVIEW_PG_URL), dev-init starts no push and dev-doctor warns how to turn it on" in_image '
-  out=$(dev-init 2>&1; dev-doctor --warn-only); echo "$out"
-  ! pgrep -x agentsview-push >/dev/null &&
-  [ ! -e /persist/agentsview/config.toml ] &&
-  echo "$out" | grep -q "WARN agentsview session push is off: no /run/secrets/dev-system/agentsview-pg-url and no AGENTSVIEW_PG_URL" &&
-  echo "$out" | grep -q "fix: put the PostgreSQL URL in /run/secrets/dev-system/agentsview-pg-url once per Docker host or cluster" &&
-  ! echo "$out" | grep -q "FAIL agentsview"'
-unreadable=$(docker volume create --label "$RUN_ID")
-put_secret "$unreadable" "postgres://av:$SECRET@nowhere.invalid/agentsview"
-docker run --rm --user root --entrypoint "" -v "$unreadable:/run/secrets/dev-system" "$IMAGE" \
-  chown 0:0 /run/secrets/dev-system/agentsview-pg-url
-check "an unreadable secret file: dev-init warns, starts no push, and dev-doctor fails with the fix" bash -c "
-  out=\$(docker run --rm --entrypoint '' -v '$unreadable:/run/secrets/dev-system:ro' '$IMAGE' bash -c 'dev-init; pgrep -x agentsview-push && echo PUSHING; dev-doctor --warn-only' 2>&1)
-  echo \"\$out\"
-  echo \"\$out\" | grep -q 'dev-init: WARNING: /run/secrets/dev-system/agentsview-pg-url is empty or not readable by node' &&
-  echo \"\$out\" | grep -q 'FAIL agentsview session push is off: /run/secrets/dev-system/agentsview-pg-url is empty or not readable by node' &&
-  ! echo \"\$out\" | grep -q PUSHING"
+echo "== factory 4. database"
 
 # A TLS PostgreSQL (agentsview refuses plaintext to a non-local host) on a
 # private network, plus one shared data volume and one shared Claude volume:
@@ -44,11 +26,10 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 # The default-user bootstrap path (cbundy/dev-system#797): no --user, no FACTORY_DB_MIGRATIONS_DIR.
-expected_schema=""
-[ "$IMAGE_KIND" != factory ] || expected_schema=$(in_image '. /usr/local/share/dev-system/factory-db.sh; factory_db_expected_version' --entrypoint "")
+expected_schema=$(in_image '. /usr/local/share/dev-system/factory-db.sh; factory_db_expected_version' --entrypoint "")
 # The reader role's password lets fabriek-factory-state (#1293) read this database below.
 FIC_RPW="fic-reader-$RUN_ID"
-factory_check "factory-db-bootstrap runs as the default user against the baked migrations" bash -c '
+check "factory-db-bootstrap runs as the default user against the baked migrations" bash -c '
   out=$(docker run --rm --network "$1" --entrypoint factory-db-bootstrap \
     -e FACTORY_DB_ADMIN_URL="postgres://av:$2@$3-pg:5432/postgres?sslmode=require" -e FACTORY_DB_READER_PASSWORD="$6" "$4" --db factory_image_check 2>&1) || exit 1
   echo "$out" | grep -q " ready " && echo "$out" | grep -q "schema version $5\$" &&
@@ -72,7 +53,6 @@ wait_for_session() {
   done
   return 1
 }
-write_session "$avclaude" 11111111-1111-4111-8111-111111111111
 # pusher <name> [machine name]: a headless container (image ENTRYPOINT, so dev-init runs at
 # start) with the push configured
 pusher() {
@@ -82,31 +62,9 @@ pusher() {
     -v "$avdata:/persist/agentsview" -v "$avclaude:/persist/claude" \
     "$IMAGE" sleep infinity >/dev/null
 }
-pusher a
-check "dev-init starts the push and a session reaches PostgreSQL" wait_for_session 11111111-1111-4111-8111-111111111111
-check "the machine label comes from DEV_MACHINE_NAME (quotes escaped)" bash -c "
-  [ \"\$(docker exec '$RUN_ID-pg' psql -U av -d agentsview -tAc \"select value from agentsview.sync_metadata where key like 'machine_label:%'\")\" = 'test \"host\"' ]"
-check "dev-init seeds a non-8080 daemon port and keeps config.toml at 0600" docker exec "$RUN_ID-a" bash -c '
-  grep -qx "port = 47180" /persist/agentsview/config.toml &&
-  [ "$(stat -c %a /persist/agentsview/config.toml)" = 600 ] &&
-  ! grep -q "127.0.0.1:8080" /persist/agentsview/daemon.*.json'
-check "dev-doctor reports the database reachable and the push running" docker exec "$RUN_ID-a" bash -c '
-  out=$(dev-doctor --warn-only); echo "$out"
-  echo "$out" | grep -q "OK   agentsview: central PostgreSQL is reachable" &&
-  echo "$out" | grep -q "OK   agentsview session push is running"'
-check "a second dev-init in the same container starts no second push loop" docker exec "$RUN_ID-a" bash -c '
-  dev-init >/dev/null 2>&1; [ "$(pgrep -xc agentsview-push)" = 1 ]'
+# One headless container with the agentsview URL: the factory checks below run their tools in it.
 pusher b
 sleep 6
-check "a second container on the same data volume waits on the lock and reports the push running" docker exec "$RUN_ID-b" bash -c '
-  out=$(dev-doctor --warn-only); echo "$out"; cat /tmp/dev-agentsview-push.log
-  grep -q "already locked" /tmp/dev-agentsview-push.log &&
-  echo "$out" | grep -q "OK   agentsview session push is running"'
-docker stop -t 10 "$RUN_ID-a" >/dev/null
-write_session "$avclaude" 22222222-2222-4222-8222-222222222222
-check "the second container takes over when the first stops" wait_for_session 22222222-2222-4222-8222-222222222222
-check "both containers pushed as one machine" bash -c "
-  [ \"\$(docker exec '$RUN_ID-pg' psql -U av -d agentsview -tAc 'select count(distinct machine) from agentsview.sessions')\" = 1 ]"
 # The saved queries of docs/metrics.md read the factory database and are checked against a throwaway
 # one by tests/metrics-queries.test.js (#652), not here. fabriek-evaluate no longer reads
 # no-mistakes data (#1316), so no check here feeds it a mirror or an export.
@@ -140,7 +98,7 @@ SQL
     for (const [n, [state, why]] of Object.entries(want)) if (!by[n] || by[n].state !== state || (why !== null && by[n].why !== why) || "stage" in by[n]) process.exit(1);
     if (!r.repos[0].recent.some((i) => i.issue === 42) || by[52].question !== "Which schema?" || by[51].holder !== "nm-metrics") process.exit(1);'
 }
-factory_check "fabriek-factory-state reads factory.issue_state_at through dev-query --factory and places the issues" factory_state_query
+check "fabriek-factory-state reads factory.issue_state_at through dev-query --factory and places the issues" factory_state_query
 # Event identity survives losing the file (#229). The table starts as the old one (primary
 # key (device, repo, seq)) with three old-format rows; the real event-push-loop (container b)
 # migrates it, then a wiped log (with and without its marker) must still land every event.
@@ -188,7 +146,7 @@ SQL
   [ "$(psql_av "select count(*) from factory.events")" = 11 ] || { echo "repeat pushed duplicates"; return 1; }
   printf '%s\n%s\n' "$ddl" "$ddl" | psql_file >/dev/null
 }
-factory_check "factory.events migrates in place and keeps every event after the log file is wiped or replaced" event_identity
+check "factory.events migrates in place and keeps every event after the log file is wiped or replaced" event_identity
 # dev-query (#292): container b has AGENTSVIEW_PG_URL.
 dev_query_readonly() {
   local before after err
@@ -203,51 +161,7 @@ dev_query_readonly() {
   after=$(psql_av "select count(*) from factory.events")
   [ "$before" = "$after" ]
 }
-factory_check "dev-query returns a count and rejects a write as read-only without leaking the password" dev_query_readonly
-check "dev-doctor fails with a hint when the database is unreachable" bash -c "
-  out=\$(docker run --rm --entrypoint '' -e AGENTSVIEW_PG_URL='postgres://av:$SECRET@no-such-host.invalid:5432/agentsview?sslmode=require' '$IMAGE' dev-doctor 2>&1)
-  echo \"\$out\"
-  echo \"\$out\" | grep -q 'FAIL agentsview cannot reach the central PostgreSQL (URL from AGENTSVIEW_PG_URL' &&
-  echo \"\$out\" | grep -q 'FAIL agentsview session push is not running' &&
-  ! echo \"\$out\" | grep -qF '$SECRET'"
-check "mask_secrets hides URL and keyword passwords" in_image '
-  . /usr/local/share/dev-system/agentsview.sh
-  [ "$(echo "dial postgres://av:p4ss@h:5432/db?sslmode=require failed" | mask_secrets)" = "dial postgres://***@h:5432/db?sslmode=require failed" ] &&
-  [ "$(echo "host=h password=p4ss user=av" | mask_secrets)" = "host=h password=*** user=av" ]' --entrypoint ""
-
-# The secret file, as every runtime delivers it (#103): a volume (Docker) or
-# directory (Coder) mounted read-only at /run/secrets/dev-system, here a named
-# volume written with the README's command. A container that starts before
-# the secret is there is off; once it arrives, dev-init (or a restart) starts
-# the push, with the URL in no env, log, argument list or docker inspect.
-secrets=$(docker volume create --label "$RUN_ID")
-fdata=$(docker volume create --label "$RUN_ID")
-fclaude=$(docker volume create --label "$RUN_ID")
-write_session "$fclaude" 33333333-3333-4333-8333-333333333333
-docker run -d --label "$RUN_ID" --name "$RUN_ID-f" --network "$net" \
-  -e DEV_MACHINE_NAME=file-host -e DEV_AGENTSVIEW_RETRY_SECONDS=2 \
-  -v "$secrets:/run/secrets/dev-system:ro" -v "$fdata:/persist/agentsview" -v "$fclaude:/persist/claude" \
-  "$IMAGE" sleep infinity >/dev/null
-sleep 3
-check "before the secret arrives: no push, and dev-doctor warns that it is off" docker exec "$RUN_ID-f" bash -c '
-  out=$(dev-doctor --warn-only); echo "$out"
-  ! pgrep -x agentsview-push >/dev/null &&
-  echo "$out" | grep -q "WARN agentsview session push is off"'
-put_secret "$secrets" "postgres://av:$SECRET@$RUN_ID-pg:5432/agentsview?sslmode=require"
-docker exec "$RUN_ID-f" dev-init >/dev/null 2>&1
-check "once the secret file arrives, dev-init starts the push and a session reaches PostgreSQL" wait_for_session 33333333-3333-4333-8333-333333333333
-check "dev-doctor reports the database reachable (URL from the file) and the push running" docker exec "$RUN_ID-f" bash -c '
-  out=$(dev-doctor --warn-only); echo "$out"
-  echo "$out" | grep -q "OK   agentsview: central PostgreSQL is reachable (URL from /run/secrets/dev-system/agentsview-pg-url" &&
-  echo "$out" | grep -q "OK   agentsview session push is running"'
-check "the file's URL is not in the container's env, logs, process arguments, dev-doctor or docker inspect" bash -c "
-  ! docker inspect '$RUN_ID-f' | grep -qF '$SECRET' &&
-  ! docker logs '$RUN_ID-f' 2>&1 | grep -qF '$SECRET' &&
-  ! docker exec '$RUN_ID-f' bash -c 'env; ps -eo args; dev-doctor --warn-only; cat /tmp/*.log /persist/agentsview/*.log 2>/dev/null' | grep -qF '$SECRET'"
-check "AGENTSVIEW_PG_URL overrides the file" bash -c "
-  out=\$(docker run --rm --entrypoint '' -e AGENTSVIEW_PG_URL='postgres://av:x@no-such-host.invalid/agentsview' -v '$secrets:/run/secrets/dev-system:ro' '$IMAGE' dev-doctor 2>&1)
-  echo \"\$out\"
-  echo \"\$out\" | grep -q 'cannot reach the central PostgreSQL (URL from AGENTSVIEW_PG_URL'"
+check "dev-query returns a count and rejects a write as read-only without leaking the password" dev_query_readonly
 # Version columns and the change notification (#316), on a fresh database holding factory.events in
 # the old shape (no event_id, no version columns, the original primary key). The DDL, read from
 # event-push-loop, must migrate it, run a second time with no error, leave old rows null, accept an
@@ -288,7 +202,7 @@ SQL
   done
   rm -f "$l"
 }
-factory_check "factory.events migrates to the version columns idempotently, an old-image insert still works, and a LISTEN session is notified" ver_events_notify
+check "factory.events migrates to the version columns idempotently, an old-image insert still works, and a LISTEN session is notified" ver_events_notify
 
 # The worker heartbeat (#466): the DDL, read from heartbeat-loop, applied twice to a fresh database
 # is a no-op; the view marks a row stale after three intervals; a LISTEN session hears an insert and
@@ -323,7 +237,7 @@ ver_workers() {
   docker exec -e DEV_MACHINE_NAME=hb-beat "$RUN_ID-b" /usr/local/share/dev-system/heartbeat-loop --once || return 1
   [ "$(psql_av "select count(*) from factory.workers where device = 'hb-beat'")" = 1 ] || { echo "a second beat must update, not insert"; return 1; }
 }
-factory_check "factory.workers: the DDL is idempotent, the view marks stale, LISTEN hears insert and update, a real beat lands" ver_workers
+check "factory.workers: the DDL is idempotent, the view marks stale, LISTEN hears insert and update, a real beat lands" ver_workers
 
 # A clean docker stop leaves the stopped row (dev-entrypoint runs heartbeat-loop --final once the command exits),
 # and no later beat overwrites it.
@@ -348,4 +262,4 @@ ver_stopped_row() {
   sleep 3
   [ "$(psql_av "select state from factory.workers where device = 'hb-stop'")" = stopped ] || { echo "a later beat overwrote the stopped row"; return 1; }
 }
-factory_check "factory.workers: a clean docker stop leaves state stopped, and no later beat follows it" ver_stopped_row
+check "factory.workers: a clean docker stop leaves state stopped, and no later beat follows it" ver_stopped_row
