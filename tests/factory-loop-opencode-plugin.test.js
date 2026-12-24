@@ -191,16 +191,11 @@ const noteIn = (home) => fs.readFileSync(path.join(home, ".config", "opencode", 
 // isLocked: a loop holds the lock of this checkout.
 const isLocked = (main) => spawnSync("flock", ["--nonblock", path.join(main, ".git", "factory-loop.lock"), "true"]).status !== 0;
 
-// handshake: what the slot rules write in the session that they guard (plugins/factory-loop/hooks/v2/workspace.ts).
-function handshake(server, session) {
-  const stat = fs.readFileSync(`/proc/${server.pid}/stat`, "utf8");
-  const start = stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[19];
-  const file = path.join(server.home, ".config", "opencode", "factory-loop", "workspace", `${session}.json`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ v: 1, session, process: `${server.pid}:${start}`, version: "test", at: new Date().toISOString() }));
-}
+// handshakeOf: the file in which the slot rules say that they guard a session
+// (plugins/factory-loop/hooks/v2/workspace.ts).
+const handshakeOf = (home, session) => path.join(home, ".config", "opencode", "factory-loop", "workspace", `${session}.json`);
 
-test("on a real server: every folder has the agents and the tools, one loop runs, and no agent starts without the slot rules or while the owner has stopped it", { timeout: 240_000 }, async (t) => {
+test("on a real server: every folder has the agents and the tools, one loop runs, and no agent starts while the slot rules are silent or the owner has stopped it", { timeout: 240_000 }, async (t) => {
   const { MODELS, missing, sleep, withOpenCode } = await harness;
   const { worldIn } = await world;
   const why = await missing();
@@ -259,16 +254,20 @@ test("on a real server: every folder has the agents and the tools, one loop runs
     for (const tool of ["factory_answer", "factory_control", "skill", "subagent"]) assert.ok(offered.get("main").includes(tool), `${tool} is not in ${offered.get("main")}`);
     assert.deepEqual(offered.get("main").filter((name) => /^opencode_|^question$|^websearch$/.test(name)), []);
 
-    // the slot rules are not there: the loop plans the issue's design and holds it
+    // the slot rules are not heard from: the loop plans the issue's design and holds it. They say every minute that
+    // they are there, so what they say is taken away again and again
+    const handshake = handshakeOf(a.home, main.id);
+    const heard = fs.readFileSync(handshake);
+    const silent = (look) => () => (fs.rmSync(handshake, { force: true }), look());
     const waits = (home) => passes(home).filter((p) => (p.skipped ?? []).some((s) => s.issue === 5 && s.why.includes("companion")));
-    const held = await until("a step that waits for the slot rules", () => waits(a.home).at(-1));
+    const held = await until("a step that waits for the slot rules", silent(() => waits(a.home).at(-1)));
     assert.match(JSON.stringify(held.skipped), /the slot rules\) is not loaded in this session .* agent steps are held/);
     assert.equal((await sessions()).length, 1);
 
-    // the owner stops the main conversation, and then the rules come: still nothing starts, until the owner types
+    // the owner stops the main conversation, and then the rules are heard: still nothing starts, until the owner types
     await a.api("POST", `/api/session/${main.id}/interrupt`);
-    await until("the end of the main conversation's work", async () => (await a.session(main.id)).outcome === "interrupted");
-    handshake(a, main.id);
+    await until("the end of the main conversation's work", silent(async () => (await a.session(main.id)).outcome === "interrupted"));
+    fs.writeFileSync(handshake, heard);
     const stopped = (p) => (p.outcomes ?? []).some((o) => o.summary === "held: session stopped");
     await until("two passes that hold the step", () => passes(a.home).filter(stopped).length >= 2);
     assert.equal((await sessions()).length, 1);
