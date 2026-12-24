@@ -1,7 +1,6 @@
 // What a pass leaves behind: its trace record (v2 SPEC 13.12.1), the action summaries of its decision-log
 // line, the update drain's end (rule H4) and the owner's word that passes keep throwing (v2 SPEC 13.10 item 9).
-import type { EngineInterface } from 'claude-code'
-
+import type { Host } from './host'
 import { passErrorTell, sendNotice } from './act'
 import { readControl, writeControl } from './control'
 import type { Runtime } from './observe'
@@ -23,7 +22,7 @@ export function starvedOf(result: PlanResult, state: State): { since: string; mi
 
 // tellError: three passes in a row threw; the owner hears of it once (v2 SPEC 13.10 item 9), from a session
 // that may act: a role the rails refuse tells nothing, as checkRails does.
-export async function tellError($: EngineInterface, rt: Runtime, now: Ms, error: string): Promise<boolean> {
+export async function tellError($: Host, rt: Runtime, now: Ms, error: string): Promise<boolean> {
   try {
     const problems: string[] = []
     if (roleProblem(await $.env.get('DEV_ROLE'), rt.config) !== null || (await killed($))) return false
@@ -41,7 +40,7 @@ export async function tellError($: EngineInterface, rt: Runtime, now: Ms, error:
 // pass the cap. A cut stays for the day across reloads: the first write of a load reads whether
 // today's file already ends with the cut line (v2 SPEC 13.12.1). A trace that cannot be written never
 // fails the pass.
-export async function writeTrace($: EngineInterface, rt: Runtime, record: Record<string, unknown>) {
+export async function writeTrace($: Host, rt: Runtime, record: Record<string, unknown>) {
   const at = String(record.at)
   const day = at.slice(0, 10)
   const cap = rt.config.traceMaxBytes
@@ -67,7 +66,7 @@ export async function writeTrace($: EngineInterface, rt: Runtime, record: Record
 
 // endsCut: the trace file's last line is the cut line of this cap. Only its tail is read, since
 // the file may be far larger than $.fs.read takes; the cut line fits in CUT_ROOM bytes.
-export async function endsCut($: EngineInterface, path: string, cap: number): Promise<boolean> {
+export async function endsCut($: Host, path: string, cap: number): Promise<boolean> {
   const r = await $.process.run(['tail', '-c', String(CUT_ROOM), '--', path], { timeoutMs: 10_000 })
   return r.exitCode === 0 && isCutLine(r.stdout.trimEnd().split('\n').pop() ?? '', cap)
 }
@@ -90,7 +89,7 @@ export function summaryOf(a: Action) {
 
 // clearUpdate: control.json without updateDue, once the restart for it ran (rule H4). Its line
 // is appended outside the owner's op queue, which holds only file reads and writes (#558).
-export async function clearUpdate($: EngineInterface, rt: Runtime, at: Ms | null): Promise<boolean> {
+export async function clearUpdate($: Host, rt: Runtime, at: Ms | null): Promise<boolean> {
   if (at === null) return false
   const run = S.ops.then(async () => {
     const fio = notingIo(fileIo($), noteWritten(liveV2, v2StoreIo($), rt))
@@ -108,7 +107,7 @@ export async function clearUpdate($: EngineInterface, rt: Runtime, at: Ms | null
 // failUpdate: the restart for the update at `at` failed (rule R2): control.json without updateDue and with
 // updateFailed, so the update is no longer due and the owner's notice lasts until `update <reason>` or
 // `update off`. Nothing is written when the owner changed updateDue meanwhile. Returns what it wrote.
-export async function failUpdate($: EngineInterface, rt: Runtime, at: Ms | null, failedAt: Ms, summary: string): Promise<Control['updateFailed']> {
+export async function failUpdate($: Host, rt: Runtime, at: Ms | null, failedAt: Ms, summary: string): Promise<Control['updateFailed']> {
   if (at === null) return null
   const error = summary.slice(0, 300)
   const run = S.ops.then(async () => {

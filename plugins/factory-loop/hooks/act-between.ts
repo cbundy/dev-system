@@ -169,7 +169,7 @@ export async function wakeEnded(env: ActEnv, turn: TurnEnd): Promise<{ moved: bo
   return { moved: out.updates.length > 0, prompts: out.prompts, problems: out.problems }
 }
 
-// wakeAnswered: mcp__factory-loop__answer, checked as the ANSWER block is (wake.ts answerTool)
+// wakeAnswered: the answer tool, checked as the ANSWER block is (wake.ts answerTool)
 // and recorded in the live ledger at once, with no await between the check and the change, as an
 // agent's tool was (#558); `moved` asks for keep, once the call has its answer. claim: asked
 // just before the ledger changes.

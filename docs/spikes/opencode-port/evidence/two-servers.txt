@@ -1,0 +1,22 @@
+
+===== the factory runs as opencode serve
+12:11:00.154 model: call 1 for the one agent, last message: Build issue 1
+12:11:02.239 model: call 2 for the one agent, last message: The server restarted while you were working. Continue from where you left off without repeating completed work
+12:11:08.183 servers running for this home: 2 (the factory's is one of them)
+12:11:08.184 ANSWER NO  plain: typing "opencode" joins the factory's own server
+12:11:08.184 ANSWER NO  plain: the agent that was at work is left alone | model calls for it: 2
+12:11:08.693 servers left: 0
+
+===== the factory runs as opencode serve --service
+12:11:10.259 model: call 1 for the one agent, last message: Build issue 1
+12:11:17.172 servers running for this home: 1 (the factory's is one of them)
+12:11:17.172 ANSWER YES managed: typing "opencode" joins the factory's own server
+12:11:17.172 ANSWER YES managed: the agent that was at work is left alone | model calls for it: 1
+12:11:17.329 servers left: 0
+
+RESULT
+NO  plain: typing "opencode" joins the factory's own server
+NO  plain: the agent that was at work is left alone | model calls for it: 2
+YES managed: typing "opencode" joins the factory's own server
+YES managed: the agent that was at work is left alone | model calls for it: 1
+exit 0

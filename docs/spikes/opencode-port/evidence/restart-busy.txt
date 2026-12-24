@@ -1,0 +1,36 @@
+One case of restart.ts from another run, while the machine was busy. In restart.txt OpenCode got to the agents first, and here the loop did.
+
+===== service SIGKILL woken at once
+14:32:40.641 before: factory, build #1, build #2 | agents running: 2 | command running: true
+14:32:40.700 SIGKILL: server gone after 59 ms
+14:32:41.729 ANSWER YES service SIGKILL woken at once: the running command stops with the server
+14:32:41.729 ANSWER NO  service SIGKILL woken at once: a command the agent detached (setsid) stops too
+14:32:43.529 server up again, main checkout woken at once
+14:32:48.641 model: agent 1 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
+14:32:48.641 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted: shell"},"content":[]}
+14:32:50.229 model: agent 2 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
+14:32:54.145 plugin: setup ./work/restart-5/main | ledger from storage: 2 agents
+14:32:54.145 plugin: setup ./work/restart-5/slot1 | ledger from storage: 2 agents
+14:32:54.145 plugin: main session known from storage
+14:32:54.145 plugin: ledger agent 1 | outcome: none | last run ended: false
+14:32:54.145 plugin: ledger agent 2 | outcome: none | last run ended: false
+14:32:54.145 plugin: ledger agent 1 | wait returned at once | outcome: none | last run ended: false
+14:32:54.145 plugin: loop sends 1 a message to carry on
+14:32:54.145 plugin: ledger agent 2 | wait returned at once | outcome: none | last run ended: false
+14:32:54.145 plugin: loop sends 2 a message to carry on
+14:32:54.145 plugin: setup ./work/restart-5/slot2 | ledger from storage: 2 agents
+14:32:54.145 plugin: tool hook in ./work/restart-5/slot1 | builder write
+14:32:54.145 plugin: tick 10
+14:32:54.145 plugin: tool hook in ./work/restart-5/slot2 | builder write
+14:32:54.145 plugin: idle hook in ./work/restart-5/slot1 | build #1
+14:32:54.145 plugin: ledger agent 1 | after the message, outcome: succeeded
+14:32:54.145 plugin: idle hook in ./work/restart-5/slot2 | build #2
+14:32:54.145 plugin: ledger agent 2 | after the message, outcome: succeeded
+14:32:54.145 plugin: tick 20
+14:32:54.145 ANSWER YES service SIGKILL woken at once: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+14:32:54.145 ANSWER YES service SIGKILL woken at once: the loop sees each agent to its end, with wait or with one message | with wait: 0, with a message: 2
+14:32:54.163 ANSWER YES service SIGKILL woken at once: both agents reach their end in their own sessions, keeping their history
+14:32:54.163 ANSWER YES service SIGKILL woken at once: no second session is started for the same work | new sessions: 0
+14:32:54.163 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] synthetic user assistant[write:completed] assistant[text] idle:succeeded
+14:32:54.163 build #2 history: user assistant[write:completed] synthetic user assistant[write:completed] assistant[text] idle:succeeded
+14:32:54.163 shell.log: start

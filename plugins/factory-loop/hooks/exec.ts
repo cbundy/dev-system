@@ -1,5 +1,5 @@
 // The act half's contract (v2 SPEC 13.6, 13.7, 13.8): what an executor is given and what it reports.
-// register.ts builds ActIo over $ (the only module that holds $); every executor module
+// driver-io.ts builds ActIo over the Host the loop runs on (host.ts); every executor module
 // (act-cli.ts, act-merge.ts, wake.ts and v2's) takes an ExecCtx and returns an Exec, and the
 // driver records the result in the ledger (ledger.ts). Executors decide nothing: plan already
 // did. They turn one action into commands, an agent spawn or a wake, and say what happened.
@@ -22,6 +22,10 @@ export type SpawnInput = {
   cwd?: string
 }
 
+// STOP_NAME: what the trace and a stop that timed out have always called stopping an agent. The name is
+// Claude Code's, kept so those records read as they did; the call itself is the adapter's (claude.ts).
+export const STOP_NAME = 'TaskStop'
+
 // ActIo: the engine calls the act half makes. Commands always go through ExecCtx.cmd, which
 // adds the repo, the mode's environment (v2 SPEC 13.11.1) and the decision log's command list.
 export type ActIo = {
@@ -29,13 +33,13 @@ export type ActIo = {
   run: (argv: string[], init: RunInit & { cwd: string; env: Record<string, string> }) => Promise<RunResult>
   // $.agent.spawn: resolves once the agent started; its answer arrives as its turn.complete
   spawnAgent: (input: SpawnInput) => Promise<{ agentId?: string; deny?: string }>
-  // TaskStop through $.tool.call, for one of the loop's own agents only (v2 SPEC 13.6.1, 13.13)
+  // $.agent.stop, for one of the loop's own agents only (v2 SPEC 13.6.1, 13.13)
   stopAgent: (agentId: string) => Promise<{ stopped: boolean; error?: string }>
   // $.prompt.submit: a turn of its own once the session is idle (v2 SPEC 13.8.1)
   // resolves 'queued' when the prompt is only queued after the grace window (it may still be dropped),
   // else once it is confirmed delivered or throws when refused or dropped
   submit: (text: string) => Promise<'queued' | void>
-  // $.command.run rename (v2 SPEC 13.9.1)
+  // $.session.rename (v2 SPEC 13.9.1)
   rename: (title: string) => Promise<void>
   // $.session.usage().rateLimits as percentages, for the pre-check before a token-spending
   // action (v2 SPEC 13.10 item 7); null where the session has no reading

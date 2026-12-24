@@ -1,7 +1,7 @@
 // The pass scheduler (v2 SPEC 13.2, D-39) and one pass (v2 SPEC 13.2): one at a time, 5 s apart, pings first,
 // each reading the factory, planning and, in act mode, running plan's actions, then logging.
-import type { EngineInterface } from 'claude-code'
-
+import type { Host } from './host'
+import type { PassSummary } from '../types'
 import { actPass, commandOf, logLoop, loggedOf, planPass, sendNotice, updateDone } from './act'
 import type { ActEnv, ActReport } from './act'
 import { takeNotices } from './tool-name.mjs'
@@ -37,14 +37,10 @@ import { clearUpdate, failUpdate, starvedOf, summaryOf, tellError, writeTrace } 
 import { ASKED_MAX, ERROR_PASSES, S, STATES_PER_DAY, STATE_KEEP_BYTES, between, cache, delivered, live, liveV2, reportedWakes } from './driver-state'
 import type { AgentRow } from './driver-state'
 
-// the last pass's summary (types/index.d.ts): the engine's validator reads a state reference only
-// when it is a literal const of the file that uses it, so driver-controls.ts spells the same one
-const lastPassRef = { plugin: 'factory-loop', key: 'lastPass' } as const
-
 // request: a timer tick or a ping asks for a pass; the scheduler decides when it starts. The
 // pass runs with the $ of whoever asked (a timer's closure, a hook's own). `why` names the asker
 // for the pass's trigger; a ping the breaker ignores asks for nothing.
-export async function request($: EngineInterface, source: PassSource, why: string) {
+export async function request($: Host, source: PassSource, why: string) {
   if (S.headless) return
   const now = await $.clock.now()
   if (!(source === 'ping' && pingsIgnored(S.sched, now)) && !S.asked.includes(why) && S.asked.length < ASKED_MAX) S.asked.push(why)
@@ -52,7 +48,7 @@ export async function request($: EngineInterface, source: PassSource, why: strin
   await step($)
 }
 
-export async function step($: EngineInterface) {
+export async function step($: Host) {
   const now = await $.clock.now()
   const r = nextPass(S.sched, now)
   S.sched = r.scheduler
@@ -74,7 +70,7 @@ export async function step($: EngineInterface) {
   }
 }
 
-export function rearm($: EngineInterface, ms: Ms) {
+export function rearm($: Host, ms: Ms) {
   if (S.timer?.ms === ms) return
   S.timer?.cancel()
   const t = $.clock.every(ms, () => void request($, 'timer', 'timer').catch(() => undefined))
@@ -82,7 +78,7 @@ export function rearm($: EngineInterface, ms: Ms) {
 }
 
 // listAgents: one agent list per pass. Only a successful read may mark agents lost.
-export async function listAgents($: EngineInterface): Promise<{ ok: boolean; agents: AgentRow[] }> {
+export async function listAgents($: Host): Promise<{ ok: boolean; agents: AgentRow[] }> {
   try {
     return { ok: true, agents: (await $.agent.list()).map(a => ({ id: a.id, type: a.type, status: a.status })) }
   } catch {
@@ -90,7 +86,7 @@ export async function listAgents($: EngineInterface): Promise<{ ok: boolean; age
   }
 }
 
-export async function railEnv($: EngineInterface): Promise<RailEnv> {
+export async function railEnv($: Host): Promise<RailEnv> {
   return {
     DEV_ROLE: await $.env.get('DEV_ROLE'),
     DEV_CODER_WORKSPACE: await $.env.get('DEV_CODER_WORKSPACE'),
@@ -101,7 +97,7 @@ export async function railEnv($: EngineInterface): Promise<RailEnv> {
   }
 }
 
-export async function runPass($: EngineInterface, breaker: BreakerNotice | null, trigger: string) {
+export async function runPass($: Host, breaker: BreakerNotice | null, trigger: string) {
   // the pass's time runs from here, for the decision log and the trace (#552)
   const t0 = performance.now()
   let rt: Runtime | undefined
@@ -136,7 +132,7 @@ export async function runPass($: EngineInterface, breaker: BreakerNotice | null,
   }
 }
 
-export async function pass($: EngineInterface, rt: Runtime, breaker: BreakerNotice | null, trigger: string, t0: number) {
+export async function pass($: Host, rt: Runtime, breaker: BreakerNotice | null, trigger: string, t0: number) {
   const now = await $.clock.now()
   // trace mode (#552): the pass's phases, every engine call it makes and its totals; null when off
   const tr = rt.config.trace ? newTracer(() => performance.now(), t0, now) : null
@@ -462,7 +458,7 @@ export async function pass($: EngineInterface, rt: Runtime, breaker: BreakerNoti
     S.prunedDay = day
     for (const argv of pruneArgvs(rt.loopDir, LOOP_FILES_KEEP_DAYS)) await $.process.run(argv, { timeoutMs: 60_000 }).catch(() => undefined)
   }
-  await $.state.set(lastPassRef, {
+  const summary: PassSummary = {
     pass: S.passNo, at: state.now,
     mode: rt.mode, executed: act,
     rails: railReasons,
@@ -471,7 +467,8 @@ export async function pass($: EngineInterface, rt: Runtime, breaker: BreakerNoti
     actions: line.actions.length,
     owner: result.owner,
     held: S.held === null ? null : { since: S.held.since },
-  })
+  }
+  await $.state.set('lastPass', summary)
   if (act) settleResumed(holdSeen)
   const ledger = act ? live.ledger : state.ledger
   const offPass = S.offFinished.splice(0)

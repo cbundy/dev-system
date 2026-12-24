@@ -1,7 +1,6 @@
 // The driver's store: the ledger (v2 SPEC 13.7) loaded from and saved to $.store, the backoff, the queue's
 // known list, rail memory and notices, and the environment an act step runs in outside a pass.
-import type { EngineInterface } from 'claude-code'
-
+import type { Host } from './host'
 import { logLoop, loggedOf, transition } from './act'
 import type { ActEnv } from './act'
 import { EMPTY_CONTROL } from './config'
@@ -34,7 +33,7 @@ export const keysOf = (repo: string) => ({
 
 // mayLoad: no other session holds a live act lease, so this one may load the store's ledger, which
 // is then fresh. The act lock is the one writer's lease (v2 SPEC 13.11.2).
-export async function mayLoad($: EngineInterface, rt: Runtime): Promise<{ ok: boolean; basis: string | null }> {
+export async function mayLoad($: Host, rt: Runtime): Promise<{ ok: boolean; basis: string | null }> {
   try {
     const basis = await text($, actLockPath(rt.loopDir))
     return { ok: decideLock(basis, await $.session.id(), await $.clock.now(), leaseMsOf(rt.config)).hold, basis }
@@ -47,7 +46,7 @@ export async function mayLoad($: EngineInterface, rt: Runtime): Promise<{ ok: bo
 // when this session takes the act lock over from another), with every running command entry
 // marked lost (v2 SPEC 13.7.5). A store that cannot be read leaves it unloaded: falling back to the
 // event log would overwrite the real ledger at the next save.
-export async function ensureLedger($: EngineInterface, rt: Runtime, problems: string[]): Promise<boolean> {
+export async function ensureLedger($: Host, rt: Runtime, problems: string[]): Promise<boolean> {
   if (live.loaded && live.repo === rt.repo) return true
   // a pass and a hook that both need it load it once
   S.loading ??= loadLedger($, rt, problems).finally(() => {
@@ -56,7 +55,7 @@ export async function ensureLedger($: EngineInterface, rt: Runtime, problems: st
   return S.loading
 }
 
-export async function loadLedger($: EngineInterface, rt: Runtime, problems: string[]): Promise<boolean> {
+export async function loadLedger($: Host, rt: Runtime, problems: string[]): Promise<boolean> {
   const may = await mayLoad($, rt)
   if (!may.ok) return false
   let stored: LedgerEntry[] | null
@@ -96,7 +95,7 @@ export function closeOrphans(session: string, now: Ms): LedgerEntry[] {
 // the memory takes what was written unless a transition came in meanwhile (the next save prunes
 // that). A store that refuses the write is kept in saveProblem until a save succeeds: the pass
 // reports it, and nothing starts while the ledger cannot be saved (act.ts actOne).
-export function persist($: EngineInterface, rt: Runtime): Promise<boolean> {
+export function persist($: Host, rt: Runtime): Promise<boolean> {
   const run = S.saving.then(async (): Promise<boolean> => {
     if (!live.loaded) return false
     if (!(await mayWrite($, rt))) {
@@ -123,11 +122,11 @@ export function persist($: EngineInterface, rt: Runtime): Promise<boolean> {
 }
 
 // storeIo: ledger.ts's StoreIo over $.store.
-export function storeIo($: EngineInterface): StoreIo {
+export function storeIo($: Host): StoreIo {
   return { get: key => $.store.get(key), set: (key, value) => $.store.set(key, value) }
 }
 
-export async function storeGet($: EngineInterface, key: string): Promise<unknown> {
+export async function storeGet($: Host, key: string): Promise<unknown> {
   try {
     return await $.store.get(key)
   } catch {
@@ -135,7 +134,7 @@ export async function storeGet($: EngineInterface, key: string): Promise<unknown
   }
 }
 
-export async function storeSet($: EngineInterface, key: string, value: unknown, problems: string[]) {
+export async function storeSet($: Host, key: string, value: unknown, problems: string[]) {
   try {
     await $.store.set(key, value)
   } catch (err) {
@@ -143,7 +142,7 @@ export async function storeSet($: EngineInterface, key: string, value: unknown, 
   }
 }
 
-export async function storeDelete($: EngineInterface, key: string, problems: string[]) {
+export async function storeDelete($: Host, key: string, problems: string[]) {
   try {
     await $.store.delete(key)
   } catch (err) {
@@ -195,7 +194,7 @@ export function stale(n: Notice, memory: RailMemory | null, now: Ms): boolean {
 }
 
 // hookEnv: an act step's environment outside a pass (a hook, a notice): real events.
-export function hookEnv($: EngineInterface, rt: Runtime, now: Ms, session = ''): ActEnv {
+export function hookEnv($: Host, rt: Runtime, now: Ms, session = ''): ActEnv {
   return {
     io: actIo($),
     rt: acting(rt),
@@ -241,7 +240,7 @@ export function bareState(rt: Runtime, now: Ms): State {
 // one may have landed while the pass ran.
 export async function keepSettings(
   keep: (key: string, value: unknown) => Promise<unknown>,
-  $: EngineInterface,
+  $: Host,
   keys: ReturnType<typeof keysOf>,
   snap: Snapshot,
   before: Snapshot | null,
@@ -256,7 +255,7 @@ export async function keepSettings(
 }
 
 // noteConfigOp: a config op that landed, `{key, by, at}` in the store, for the next pass's rule N1 to name who changed the setting
-export async function noteConfigOp($: EngineInterface, repo: string, key: string, by: 'person' | 'judge', at: Ms) {
+export async function noteConfigOp($: Host, repo: string, key: string, by: 'person' | 'judge', at: Ms) {
   const k = keysOf(repo).settingsOps
   const problems: string[] = []
   await storeSet($, k, [...opsFrom(await storeGet($, k)), { key, by, at }], problems)

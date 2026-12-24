@@ -1,0 +1,39 @@
+10:40:58.833 creating host
+10:40:58.998 host up
+10:40:59.063 factory session up
+10:40:59.183 agents listed
+10:40:59.694 setup ./repo2
+10:41:00.285 created 1
+10:41:00.292 created 4
+10:41:00.304 created 2
+10:41:00.307 created 5
+10:41:00.311 created 6
+10:41:00.314 created 3
+10:41:01.407 setup ./slots/4
+10:41:01.409 setup ./slots/1
+10:41:01.527 setup ./slots/3
+10:41:01.529 setup ./slots/2
+10:41:01.532 setup ./slots/6
+10:41:01.564 setup ./slots/5
+10:41:02.663 model call 2 user
+10:41:02.664 model call 2 user
+10:41:02.664 model call 2 user
+10:41:02.664 model call 2 user
+10:41:02.664 model call 2 user
+10:41:02.664 model call 2 user
+10:41:03.238 model call 4 tool
+10:41:03.238 model sees: "{\"error\":{\"type\":\"tool.execution\",\"message\":\"Invalid arguments for tool \\\"verdict\\\":\\n- decision: Expected \\\"approve\\\" | \\\"changes\\\"\\n\\nArguments provided:\\n{\\n  \\\"issue\\\": 1,\\n  \\\"decision\\\": \\\"maybe\\\"\\n}\\n\\nUpdate t
+10:41:03.238 model call 4 tool
+10:41:03.239 model call 4 tool
+10:41:03.274 model call 4 tool
+10:41:03.274 model call 4 tool
+10:41:03.304 model call 4 tool
+10:41:03.783 model call 6 tool
+10:41:03.784 model call 6 tool
+10:41:03.802 model call 6 tool
+10:41:03.818 model call 6 tool
+10:41:03.818 model call 6 tool
+10:41:03.853 model call 6 tool
+10:41:03.904 RESULT answers recorded: 6 | all valid: true | from separate sessions: 6 | peak parallel model calls: 6
+10:41:03.904 RESULT plugin set up once per folder: ./repo2 ./slots/1 ./slots/2 ./slots/3 ./slots/4 ./slots/5 ./slots/6 | RSS MB: 474
+exit 0

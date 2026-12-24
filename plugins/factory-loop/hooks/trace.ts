@@ -7,6 +7,7 @@
 // register.ts holds the clock and the files; a Tracer only times the calls it is handed, and the
 // rest here is pure.
 import type { ActOutcome } from './act'
+import { STOP_NAME } from './exec'
 import type { ActIo, RunResult } from './exec'
 import type { Io } from './observe'
 import type { ObserveSplit } from './observe-clock'
@@ -174,7 +175,7 @@ export function tracedActIo(tr: Tracer, io: ActIo): ActIo {
       return argv[0] === 'fabriek-event' || argv[0] === 'callum-flow-event' ? spent(tr, 'eventsMs', call) : call()
     },
     spawnAgent: input => timed(tr, `agent.spawn ${input.name ?? input.subagentType}`, () => io.spawnAgent(input), refused),
-    stopAgent: agentId => timed(tr, `TaskStop ${agentId}`, () => io.stopAgent(agentId), refused),
+    stopAgent: agentId => timed(tr, `${STOP_NAME} ${agentId}`, () => io.stopAgent(agentId), refused),
     submit: text => timed(tr, `prompt.submit ${text.split('\n', 1)[0] ?? ''}`, () => io.submit(text)),
     rename: title => timed(tr, 'rename', // the launch only: the rename itself runs off the pass
        () => io.rename(title)),
