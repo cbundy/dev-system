@@ -13,7 +13,7 @@ import { conversationOf } from './conversation'
 import { holdLock } from './lock'
 import { nameOf, openCodeModels } from './models'
 import type { ListedModel, OpenCodeModels } from './models'
-import { noteBackground, noteCalls, readsOf, works } from './sessions'
+import { noteCalls, noteLeft, readsOf, works } from './sessions'
 import type { Ctx as SessionCtx } from './sessions'
 import { mainSession, messageOf, note, scoped, shared } from './shared'
 import { costOf, spentOn } from './spent'
@@ -286,22 +286,32 @@ function lockOf(main: string): string {
 export async function attach(ctx: Ctx, events: LoopEvents): Promise<() => Promise<void>> {
   events.loaded(ctx.options)
   const served = servedAt(String(ctx.options.main))
-  await noteBackground(ctx)
+  await noteLeft(ctx)
   await noteCalls(ctx)
   const withdraw = await offer(ctx, served)
   if (ctx.location.directory !== ctx.options.main) return async () => withdraw()
 
   let stop = async () => {}
   let stopped = Promise.resolve()
+  // which time it is that this copy has the lock; a new one while it does not
+  let turn = Symbol()
   const release = holdLock(lockOf(ctx.location.directory), {
-    held: () => void stopped.then(() => (stop = run(ctx, events, served))),
+    held: () => {
+      const own = turn
+      // the lock may be gone again, or this copy, by the time that the loop from before has stopped
+      void stopped.then(() => {
+        if (own === turn) stop = run(ctx, events, served)
+      })
+    },
     lost: () => {
       void note('the loop lost its lock, and stops until it has it again')
+      turn = Symbol()
       stopped = stop()
     },
     waits: why => void note(`the loop waits: ${why}`),
   })
   return async () => {
+    turn = Symbol()
     withdraw()
     await stop()
     await release()

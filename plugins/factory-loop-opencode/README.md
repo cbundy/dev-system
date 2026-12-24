@@ -37,7 +37,7 @@ curl -u "opencode:$PASSWORD" "http://127.0.0.1:4096/api/agent?location%5Bdirecto
 - **`location_idle_timeout: false`**: OpenCode unloads a folder that has had nothing to do for a while, and the loop
   with it.
 - **`--service`**: after a restart OpenCode takes the work of its sessions up again by itself. Without it the loop
-  tells each one to carry on.
+  tells each one to carry on, and that whatever it had running is gone.
 - **The request** makes OpenCode open the main checkout, which starts the loop. The server opens nothing by itself.
 
 What goes wrong in the adapter itself is in `~/.config/opencode/factory-loop/opencode.log`.
@@ -64,6 +64,12 @@ waits for the lock. A server that is killed lets go of it at once.
 before OpenCode is asked for them, under an id that we choose, and OpenCode makes one session, or one message, of an
 id that it is given twice. So after a restart whatever is not known to have happened is asked for again. An agent's
 end is written down as told once the loop has taken it, and the loop drops one that it is told a second time.
+
+**An agent is done when nothing it left running can wake it.** A helper or a command in the background runs on after
+its agent's turn, also after one that failed or was cut off, and OpenCode wakes the agent when it ends. The loop
+hears of the agent's end after that, so the next attempt does not start beside it. Only an agent that the loop
+itself stops has ended at once: it is stopped again whenever something wakes it. A command that it left in the
+background runs on, since a plugin cannot stop that.
 
 ## The pinned OpenCode
 

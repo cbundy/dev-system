@@ -20,9 +20,10 @@ type Start = { title: string; agent: string; model?: ModelRef; key?: string }
 
 // Worker: an agent's record. answerFile: where the loop reads its answer (answer.ts). start: how to make its
 // session, until that is made. message: the last one to it, its prompt included; isSent: OpenCode has it. nudges:
-// how often it had to be told to carry on since the loop's own last message. told: when the last end was that the
-// loop was told of, by OpenCode's clock, and how it ended. usd: what it had cost when that was last read, and
-// paidAt: the end that this counts up to.
+// how often it had to be told to carry on since the loop's own last message; goneAt: when that was last, and it heard
+// that whatever it had running is gone. told: when the last end was that the loop was told of, by OpenCode's clock,
+// and how it ended. usd: what it had cost when that was last read; paidAt: the end that this counts up to, once it
+// has no work left.
 export type Worker = {
   id: string
   type: string
@@ -32,6 +33,7 @@ export type Worker = {
   start?: Start
   message: { id: string; text: string; at: number; isSent: boolean }
   nudges: number
+  goneAt?: number
   told: number
   how?: Outcome
   stoppedAt?: number
@@ -52,7 +54,7 @@ export type Workers = {
 
 type Needs = {
   ctx: Ctx
-  workOf: (s: Session) => Promise<Work>
+  workOf: (s: Session, toldGone?: number) => Promise<Work>
   refOf: (model: string) => Promise<ModelRef>
   // why no agent may start now; null: one may
   held: () => string | null
@@ -61,9 +63,10 @@ type Needs = {
 
 export const workerKey = (ctx: Pick<Ctx, 'options'>, id: string): string => scoped(ctx, `agent:${id}`)
 
-// how long an agent that was stopped is watched: the end of a helper of its own could wake it
+// how long an agent that was stopped is watched, at least: what it left running, and a message that was on its way,
+// could wake it
 const STOPPED_MS = 10 * 60_000
-// how long an agent that is done stays on the loop's list
+// how long an agent that is done stays on the loop's list, and its cost is looked at
 const LISTED_MS = 7 * 24 * 60 * 60_000
 // how often in a row an agent is told to carry on, before its end is the loop's to deal with
 const NUDGES = 3
@@ -72,12 +75,12 @@ const NUDGES = 3
 const agentOf = (type: string) => type.replace(/^factory-loop:/, '')
 
 const isOpen = (w: Worker) => w.message.at > w.told
-const isWatched = (w: Worker) => isOpen(w) || (w.stoppedAt !== undefined && Date.now() - w.stoppedAt < STOPPED_MS)
 
 export function workersOf({ ctx, workOf, refOf, held, turnEnded }: Needs): Workers {
   const all = new Map<string, Worker>()
   // agents that wait on a helper, or on a command of their own
   const waiting = new Set<string>()
+  const isWatched = (w: Worker) => isOpen(w) || waiting.has(w.id) || (w.stoppedAt !== undefined && Date.now() - w.stoppedAt < STOPPED_MS)
   // the end that the loop is being told of, for each agent that is being looked at
   const telling = new Map<string, number>()
   // when each last message went out
@@ -186,6 +189,7 @@ export function workersOf({ ctx, workOf, refOf, held, turnEnded }: Needs): Worke
 
   const nudge = async (w: Worker, why: string): Promise<void> => {
     await note(`agent ${w.id} is told to carry on: ${why}`)
+    w.goneAt = Date.now()
     await write(w, CARRY_ON, w.nudges + 1)
   }
 
@@ -203,13 +207,19 @@ export function workersOf({ ctx, workOf, refOf, held, turnEnded }: Needs): Worke
   async function lookAt(w: Worker): Promise<void> {
     if (isOpen(w) && !w.message.isSent) return deliver(w)
     const s = await find(ctx, w.id)
-    if (s === null) return isOpen(w) ? tell(w, w.message.at, 'interrupted', 'its session was removed') : undefined
-    const work = await workOf(s)
-    if (w.stoppedAt !== undefined && !isOver(s) && work === 'working') await interrupt(w.id)
-    if (!isOpen(w)) return
+    if (s === null) {
+      waiting.delete(w.id)
+      return isOpen(w) ? tell(w, w.message.at, 'interrupted', 'its session was removed') : undefined
+    }
+    let work = await workOf(s, w.goneAt)
     if (work === 'working' && isOver(s)) waiting.add(w.id)
     else waiting.delete(w.id)
-    if (work === 'working') return
+    if (w.stoppedAt !== undefined) {
+      // it stays stopped, whatever wakes it. A command that it left running cannot be stopped, and holds up nobody
+      if (work === 'working') await interrupt(w.id)
+      if (isOver(s)) work = 'over'
+    }
+    if (!isOpen(w) || work === 'working') return
 
     const canNudge = w.stoppedAt === undefined && w.nudges < NUDGES
     if (work === 'cut') return canNudge ? nudge(w, 'its work was cut off') : tell(w, Math.max(Date.now(), w.message.at), 'failed', 'its work was cut off, and it did not carry on')
@@ -262,14 +272,16 @@ export function workersOf({ ctx, workOf, refOf, held, turnEnded }: Needs): Worke
     },
     all: () => all.values(),
     cost: async (w, read) => {
-      const { told } = w
-      const isFinal = !isWatched(w)
-      if (isFinal && w.usd !== undefined && w.paidAt === told) return w.usd
+      if (w.usd !== undefined && !isWatched(w) && Date.now() - w.told > LISTED_MS) return w.usd
+      const s = await find(ctx, w.id)
       // a session that somebody removed keeps what it had cost: the sum must not go down (host.ts usage)
-      const usd = (await find(ctx, w.id)) === null ? (w.usd ?? 0) : await read()
-      if (usd === w.usd && !isFinal) return usd
-      w.usd = usd
-      if (isFinal) w.paidAt = told
+      if (s === null) return w.usd ?? 0
+      // a person can have one that is done work again
+      const paidAt = isOver(s) && !isWatched(w) ? s.time.idle : undefined
+      if (w.usd !== undefined && paidAt !== undefined && paidAt === w.paidAt) return w.usd
+      const usd = await read()
+      if (usd === w.usd && paidAt === w.paidAt) return usd
+      Object.assign(w, { usd, paidAt })
       await save(w)
       return usd
     },

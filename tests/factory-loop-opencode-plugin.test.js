@@ -103,6 +103,82 @@ function open(pid) {
   }
 }
 
+test("a copy that has to wait before it takes the loop up again starts one, and none once it has been unloaded", async (t) => {
+  const { attach } = await import(path.join(PLUGIN, "loop.ts"));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "opencode-takes-up-")));
+  const before = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = path.join(dir, "config");
+  let detach = async () => {};
+  t.after(async () => {
+    await detach();
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const until = async (what, look) => {
+    for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) {
+      const found = look();
+      if (found) return found;
+    }
+    assert.fail(`it never came: ${what}`);
+  };
+  const main = path.join(dir, "main");
+  spawnSync("git", ["init", "-q", main]);
+
+  // as much of OpenCode as a loop that does nothing asks for
+  const kept = new Map();
+  const nothing = async () => {};
+  const idle = { id: "ses_main", cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { busy: 1, idle: 2 }, outcome: "succeeded" };
+  const ctx = {
+    location: { directory: main },
+    options: { main },
+    storage: { get: async (key) => kept.get(key), set: async (key, value) => void kept.set(key, value), remove: async (key) => void kept.delete(key), scan: async () => ({ entries: [] }) },
+    tool: { transform: nothing, reload: nothing },
+    command: { transform: nothing, reload: nothing },
+    model: { list: async () => ({ data: [{ providerID: "a", id: "b", cost: [] }] }) },
+    agent: { list: async () => ({ data: [] }) },
+    session: { hook: nothing, get: async () => idle, list: async () => ({ data: [], cursor: {} }), context: async () => [], create: async () => idle, prompt: nothing, synthetic: nothing, interrupt: nothing, wait: nothing, update: nothing, switchModel: nothing },
+  };
+  // each loop runs a command that takes its time to end, whoever asks, and so does the loop. It gets no further: one
+  // that should not be there would keep this process alive
+  const loops = [];
+  const events = {
+    loaded: () => {},
+    sessionStarted: ($) => {
+      const loop = { isBusy: true };
+      loops.push(loop);
+      const over = () => (loop.isBusy = false);
+      $.process.run(["sh", "-c", 'trap "" TERM; sleep 6']).then(over, over);
+      return new Promise(() => {});
+    },
+    turnStarted: nothing,
+    turnEnded: nothing,
+  };
+  // the process that has the lock, once it has said so, dies by itself: the copy waits for it again
+  const lock = path.join(main, ".git", "factory-loop.lock");
+  const holder = (not) => fs.readdirSync("/proc").find((p) => /^\d+$/.test(p) && p !== not && open(p).includes(lock) && fs.readFileSync(`/proc/${p}/comm`, "utf8") === "cat\n");
+  const loseLock = async () => {
+    const pid = await until("the lock", () => holder());
+    process.kill(Number(pid), "SIGKILL");
+    await until("the lock, once more", () => holder(pid));
+    await new Promise((r) => setTimeout(r, 200));
+  };
+
+  detach = await attach(ctx, events);
+  await until("the loop", () => loops.length === 1);
+  await loseLock();
+  await loseLock();
+  assert.deepEqual(loops, [{ isBusy: true }], "the next loop waits for what the last one still runs");
+  await until("the next loop", () => loops.length > 1);
+  assert.equal(loops[0].isBusy, false);
+  await loseLock();
+  assert.deepEqual(loops.map((l) => l.isBusy), [false, true], "it had the lock twice, and started two loops");
+  await detach();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(loops.length, 2, "a loop started in a copy that had been unloaded");
+  assert.equal(isLocked(main), false);
+});
+
 // passes: the loop's own log of what it planned and did, in the HOME of one server.
 function passes(home) {
   const dir = path.join(home, ".config", "opencode", "factory-loop", "acme__widgets");
