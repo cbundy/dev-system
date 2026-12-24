@@ -89,7 +89,9 @@ gate.
 `npm test` runs `claude plugin test` on this folder: `tests/rules.test.ts` holds the rules,
 `tests/claude.test.ts` the Claude Code adapter's translation, and `tests/companion.test.ts` drives each
 hook as the engine does for an agent the loop starts. `tests/factory-loop-workspace-engine.test.js` in the
-repo root holds `host.ts` to the loop's copy and Claude Code's names to the adapter.
+repo root holds `host.ts` to the loop's copy and Claude Code's names to the adapter. `tests/engine.test.ts`
+runs [the engine checks](../factory-loop-opencode/README.md#the-engine-checks) for these rules, on a stand-in
+engine and on Claude Code.
 
 Re-run the workspace probe (`docs/factory-loop/probes/workspace-probe/`) on each Claude Code
 upgrade. Its `companion` case runs this plugin for real beside a stand-in loop.
