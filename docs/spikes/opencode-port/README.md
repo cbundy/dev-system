@@ -26,6 +26,18 @@ Two behaviours to design around:
   at startup fixes it. The loop should run only in the main checkout.
 - A permission with no matching rule defaults to `ask`, so every loop agent needs explicit rules.
 
+## The plugin tests without Claude Code
+
+`claude plugin test` runs the 85 test files of `factory-loop` and `factory-loop-workspace`. In 70 of
+them (26,416 lines) `claude-code/testing` is only a test runner. With that import pointed at
+`bun:test`, 1,610 of their 1,615 tests pass on Bun with no Claude Code. Four failures are Bun's
+stricter array matcher and one needs the engine. 14 more files (10,926 lines) use `mock` or `Engine`
+and need a stand-in for the engine. The last file is a helper.
+
+To repeat it, work in a copy of the repo: add a `node_modules/claude-code` package whose `testing`
+export is `export { describe, expect, test, mock } from "bun:test"`, then run `bun test` on the files
+that import neither `mock` nor `Engine`.
+
 ## Not tested
 
 A real model, a real repo, a run lasting days, a restart while agents are working, phone access,
