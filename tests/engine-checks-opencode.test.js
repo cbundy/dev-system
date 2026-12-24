@@ -31,7 +31,14 @@ async function without(t, what) {
   return true;
 }
 
-const isRunning = (pid) => fs.existsSync(`/proc/${pid}`) && !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, "utf8"));
+function isRunning(pid) {
+  try {
+    return !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, "utf8"));
+  } catch {
+    // it is gone, perhaps while it was read
+    return false;
+  }
+}
 async function gone(pids, dir) {
   // a killed process takes a moment to go
   for (let i = 0; i < 100 && pids.some(isRunning); i++) await new Promise((r) => setTimeout(r, 20));
@@ -119,7 +126,8 @@ test("a plugin that does not load is noticed, and a test that fails or hangs lea
   let left;
   let hung;
   const hanging = withOpenCode(async (h) => {
-    hung = [[(await h.serve({ cwd: h.dir, model: await h.model(() => ({ say: "done" })) })).pid], h.dir];
+    hung = [[], h.dir];
+    hung[0].push((await h.serve({ cwd: h.dir, model: await h.model(() => ({ say: "done" })) })).pid);
     await new Promise(() => {});
   }, 5_000);
   const failing = withOpenCode(async (h) => {
