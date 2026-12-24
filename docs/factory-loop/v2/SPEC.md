@@ -2143,7 +2143,7 @@ The companion's `classic.SubagentStop` hook, for a writer whose marker lists `ga
   process that runs a gate before the gate settles, and then nothing on disk says the gate began.
   So when a gated writer's `SubagentStop` begins, before it asks for a turn, the companion appends
   one `gate-start` line (the issue, life, seq, `startedAt`, which its settling line carries too,
-  `slot`, `gitDir` and `process`, the id `pid:start-time` of its process from `/proc/self/stat`).
+  `slot`, `gitDir` and `process`, the id `pid:start-time` of its process from `/proc/<pid>/stat`).
   It is neither an intervention nor a `gate_run`. The stop gate body is one function for the stop and
   the recovery, so the two cannot drift.
   **Recovery.** Only the session that holds the loop dir's `act.lock` (its lease names the session
@@ -2324,7 +2324,9 @@ safeguards remain:
   `<CLAUDE_CONFIG_DIR>/factory-loop/workspace/<session>.json` = `{ v, session, process, version,
   at }`, and again every minute. It is one file per session, so a second session with the
   companion never writes over the loop's. `process` is this process's id, `<pid>:<start time>`
-  from `/proc/self/stat`, which the loop, a plugin of the same process, reads the same way. No
+  from `/proc/<pid>/stat`, which the loop, a plugin of the same process, reads the same way: with a
+  command, whose parent is that process, since Claude Code refuses a plugin's own read of
+  `/proc/self` from 2.1.352 on. No
   other process has it: a child has its own, and a later process given the same pid has another
   start time. When this session's file is missing, names another session or another process, or
   is stale (its `at` more than 3 minutes old), the loop's rails hold every agent step, with the
