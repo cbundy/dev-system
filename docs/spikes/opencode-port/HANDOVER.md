@@ -5,23 +5,28 @@ OpenRouter with no Claude Code. The loop's own code is shared, and each running 
 work is split into ten issues under epic [#1404](https://github.com/cbundy/dev-system/issues/1404). "Issue
 1" below is #1405, "issue 2" is #1406, and so on to "issue 10", #1414.
 
-**Where it stands:** the epic is filed. Issue 1's checks with a scripted model are done and are in the
-[README](README.md). Two of its checks are still open: a real model, and phone access.
+**Where it stands:** the epic is filed and issue 1's checks are done. They are in the [README](README.md),
+including a run on each real model and Happier in a browser. The phone app itself is still untried.
 
 ## Decided by the owner (2026-12-24)
 
 - Build it. The two engines live side by side, and the Claude Code one keeps working throughout.
 - Skip benchmarking and replaying old issues. Kimi-class models are taken as good enough for the price.
 - A fresh session on the owner's own instance does the work, using a dynamic workflow.
+- **Fabriek runs bare.** It needs only a container, GitHub, a model key and a PostgreSQL database. Coder
+  (hosting) and Happier (phone access) plug into it, and nothing in this repo may need them.
+- **The work merges into the branch `opencode-port`,** by the session that builds it, wave after wave. Pull
+  requests into it say `Refs #N`. One last pull request to `main` closes the issues, and the owner merges that.
+- Real models may cost 10 euros in total. More needs the owner's word.
 
 ## Still needed from the owner
 
 | What | When it blocks | Default if not said |
 | --- | --- | --- |
-| An OpenRouter key with a spending cap, set as a workspace secret and never pasted in chat | Issue 1's real-model check | None: that check waits |
-| A throwaway repo for the first live run | Issue 10 | None: ask before creating one |
+| The real repo and issue for the first live run | Issue 10 | Drills run on a throwaway repo until then |
 | Which model does which job | Issue 4 | Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) designs, reviews and triages. DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-1214`) builds, fixes and reads intake. Every role is a setting |
-| Merging each PR | The end of each wave | The owner merges |
+| Merging `opencode-port` to `main`, and any release | After wave 4 | It waits |
+| Trying the phone app | Before relying on it | The browser check stands |
 
 ## Order of work
 
@@ -66,12 +71,13 @@ Run one workflow per wave, not one for everything: each wave starts from what th
 | Refusing prompts on `tool.check` | `ctx.permission.hook("evaluate")`, set `effect` to `deny` | Tested |
 | `$.prompt.submit` (wake the judge) | `session.prompt` on the main session | Tested from a client, not from the plugin |
 | Reading and prompting from a terminal | `opencode`, or `opencode --server <address> --session <id>` | Tested |
-| Reading and prompting from a phone | Happier pointed at the server | **Open** |
-| Any of this with a real model | `probe/real-model.ts` | **Open**, the script is ready |
+| Reading and prompting from a phone | Happier pointed at the server | Tested in a browser, not in the phone app |
+| A builder on a real model | `probe/real-model.ts` | Tested with Kimi K3.1 Pro and DeepSeek V4.1 Flash |
 | `$.clock`, `$.fs`, `$.process`, `$.env` | Plain Node or Bun | Not needed |
 | `agent.offer` (hiding loop agents) | A `subagent` deny rule on the main agent | In the docs |
 
-"Tested" means with OpenCode 2.6.7 and a scripted model. See the [README](README.md).
+"Tested" means with OpenCode 2.6.7, and with a scripted model unless the row says otherwise. See the
+[README](README.md).
 
 ### After a restart
 
@@ -143,10 +149,11 @@ interrupted and may run it again, so pushes, pull requests and merges stay with 
 - **Most tests don't need Claude Code.** 70 of the 85 plugin test files use it only as a test runner.
 - **Safe ways to try it exist:** observe mode, `shadowDevice`, `regime: testbed`, `allowActOutsideOrchestrator`,
   `/factory serial on` and `scripts/factory-loop-replay.js`.
-- **Happier supports OpenCode.** Its docs say version 2 support came after CLI 0.2.12, and the published
-  0.2.28 contains code for it. It can be pointed at a running server with `HAPPIER_OPENCODE_SERVER_URL`. Not
-  tried. It's an alternative to OpenCode's own `opencode pair --remote`, which exposes the server through a
-  public relay, so turning that on is the owner's call.
+- **Happier supports OpenCode 2.** Its command line, 0.2.28, works with a running server given in
+  `HAPPIER_OPENCODE_SERVER_URL` (tested). A session something else started is listed under "Browse provider
+  sessions" and has to be taken over once before you can type in it. It's an alternative to OpenCode's own
+  `opencode pair --remote`, which exposes the server through a public relay, so turning that on is the
+  owner's call.
 
 ## Claude habits outside the fifteen files
 
@@ -163,8 +170,9 @@ This list came from text searches, so treat it as a start.
 
 - **Never label these issues `ready`.** The live factory claims only issues with that label
   (`v2/rules-claim.ts`), so without it the issues are left for this work.
-- **Merged changes reach the live factory with its next release.** Issues 2 to 4 change its code, so they
-  must not change its behaviour. Merge them one at a time and let each run before the next.
+- **What reaches `main` reaches the live factory with its next release.** Issues 2 to 4 change its code, so
+  they must not change its behaviour. They collect on `opencode-port` first, where the live factory never
+  sees them.
 - **Two factories must never act on the same repo.** Keep the OpenCode one in observe mode, or on another repo.
 - **Work in a separate workspace from the live loop,** and in worktrees. The guard hooks refuse a sub-agent's
   write to the main checkout.
@@ -173,7 +181,8 @@ The rest of the rules are in the repo's `CLAUDE.md`, under "the manual path".
 
 ## Prompt for the new session
 
-This is the prompt that started wave 1, kept for the next waves.
+This is the prompt that started wave 1. Since then the owner has let the session merge into `opencode-port`
+and go on to the next waves by itself.
 
 ```text
 Read docs/spikes/opencode-port/HANDOVER.md on the branch claude/determined-ritchie-y11ms0 of

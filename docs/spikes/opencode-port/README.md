@@ -67,8 +67,8 @@ its row.
 | Do `CLAUDE.md` and `.claude/skills` load? | **Yes**, the slot's own copy. Files imported with `@` and `.claude/agents` don't | `instructions.txt` |
 | Does editing a local plugin's files reload it? | **Yes**, within a second, files it imports from another folder included. `OPENCODE_DISABLE_FILEWATCHER=1` turns that off | `reload.txt` |
 | Does a server refuse to run agents when the plugin fails to load? | **No.** It runs them without any guard, and only the plugin list shows the failure | `reload.txt` |
-| Can one builder make a change on a real model? | **Open.** The script is ready and passes against the scripted model | `real-model-check.txt` |
-| Can a phone reach the main session through Happier? | **Open.** Not tried | None |
+| Can one builder make a change on a real model? | **Yes**, on both chosen models. Each was sent back once by the stop gate and answered through the checked tool. DeepSeek V4.1 Flash took 12 seconds and $0.001, Kimi K3.1 Pro 42 seconds and $0.034 | `real-model.txt` |
+| Can a phone reach a session on the server through Happier? | **Yes, in a browser at a phone's size.** The phone app and its notifications weren't tried. A session something else started has to be taken over once before you can type in it | `happier.txt` |
 
 One more thing turned up. An agent allowed everything can start, prompt and stop other sessions, remove
 worktrees and schedule jobs. Denying the script tool alone turns those into ordinary tools instead of
@@ -97,7 +97,7 @@ the key: a small relay in the script adds it, and refuses a call that could pass
 
 ## Not tested
 
-A real model, a real repo, a run lasting days, and phone access. Pi was compared from its docs only.
+A real repo, a run lasting days, and the phone app. Pi was compared from its docs only.
 
 ## Files
 
@@ -113,7 +113,8 @@ A real model, a real repo, a run lasting days, and phone access. Pi was compared
 - `probe/real-model.ts` with `real-plugin/`: the real-model check. `real-model-check.ts` proves it with a
   scripted model.
 - `probe/lib.ts`: the scripted model and the server helpers these share.
-- `evidence/*.txt`: the output of each run, with the run folder's path shortened to `.`.
+- `evidence/*.txt`: the output of each run, with the run folder's path shortened to `.`. `happier.txt` is notes
+  by hand.
 
 ## Run it again
 
