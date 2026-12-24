@@ -54,7 +54,7 @@
 //
 // Exit codes: 0 ok (observe, or every approved action done), 1 a required read or an approved
 // action failed or --act was refused, 2 usage. Environment: DEV_MACHINE_NAME (the device),
-// CLAUDE_CONFIG_DIR (the loop dir), FABRIEK_EVENT_BIN (the event CLI); for tests
+// CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME (the loop dir, configDirOf), FABRIEK_EVENT_BIN (the event CLI); for tests
 // FABRIEK_FACTORY_STATE_BIN, FABRIEK_DEV_QUERY_BIN, FABRIEK_GH_BIN, FABRIEK_ISSUE_READ_BIN,
 // FABRIEK_TREEHOUSE_BIN and FABRIEK_GIT_BIN. Each also reads the old CALLUM_FLOW_<X>_BIN name,
 // FABRIEK_ first; a fabriek-* command the image lacks runs as its callum-flow-* name.
@@ -78,7 +78,8 @@ const USAGE = `usage: ${ME} --repo <owner/name> [--device <name>] [--checkout <d
                        hooks/v2/events.ts and fabriek-event carry v2's events (U4)
   --device <name>      the device whose claims to reconcile (default DEV_MACHINE_NAME, else the hostname)
   --checkout <dir>     the repo's main checkout: its pool and settings (default the current directory)
-  --loop-dir <dir>     where the report and leftovers go (default <CLAUDE_CONFIG_DIR>/factory-loop/<owner>__<repo>)`
+  --loop-dir <dir>     where the report and leftovers go (default the loop's own: <CLAUDE_CONFIG_DIR>/factory-loop/<owner>__<repo>,
+                       or ~/.config/opencode/factory-loop/<owner>__<repo> when it last ran on OpenCode)`
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -902,6 +903,25 @@ function settingsOf(h, checkout, configDir, machine) {
   return { timeouts: config.stateTimeoutMs, readyLabel: config.readyLabel, inDevLabel: IN_DEV, liveStates: h.stateMap.LIVE_STATES, stateOfRow: (row) => h.stateMap.stateOfRow(row), machine }
 }
 
+// lastPassIn: when the repo's loop last logged a pass in an engine's settings folder; 0: never.
+function lastPassIn(h, configDir, repo) {
+  const dir = h.contract.loopDirOf(configDir, repo)
+  try {
+    return Math.max(0, ...fs.readdirSync(dir).filter((f) => f.startsWith('decisions-')).map((f) => fs.statSync(path.join(dir, f)).mtimeMs))
+  } catch {
+    return 0
+  }
+}
+
+// configDirOf: the settings folder of the engine that the repo's loop runs on here: OpenCode's when its last pass
+// was there (../../factory-loop-opencode/shared.ts configDir), else Claude Code's.
+function configDirOf(h, env, repo) {
+  const home = env.HOME || os.homedir()
+  const claude = (env.CLAUDE_CONFIG_DIR || path.join(home, '.claude')).replace(/\/+$/, '')
+  const openCode = path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode')
+  return lastPassIn(h, openCode, repo) > lastPassIn(h, claude, repo) ? openCode : claude
+}
+
 async function main(argv, env = process.env, deps = {}) {
   const o = parseArgs(argv)
   if (o.help) {
@@ -912,7 +932,7 @@ async function main(argv, env = process.env, deps = {}) {
   const h = deps.withHooks ? deps.withHooks(loaded) : loaded
   const machine = env.DEV_MACHINE_NAME || os.hostname()
   const device = o.device || machine
-  const configDir = (env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude')).replace(/\/+$/, '')
+  const configDir = configDirOf(h, env, o.repo)
   const checkout = path.resolve(o.checkout || process.cwd())
   const loopDir = o.loopDir || h.contract.loopDirOf(configDir, o.repo)
   const io = deps.io || realIo(env, h.names)
