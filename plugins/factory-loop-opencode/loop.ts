@@ -259,7 +259,11 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
     if (isClosed) return
     await events.sessionStarted(host, { cwd: main, isInteractive: true })
     if (isClosed) return
-    served.loop = { toolCalled: e => events.toolCalled(host, e), commandRun: args => events.commandRun(host, args), isAgent: id => [...workers.all()].some(w => w.id === id) }
+    const toolCalled = async (e: Parameters<Loop['toolCalled']>[0]) => {
+      if (e.agentId === undefined) await conversation.caughtUp()
+      return events.toolCalled(host, e)
+    }
+    served.loop = { toolCalled, commandRun: args => events.commandRun(host, args), isAgent: id => [...workers.all()].some(w => w.id === id) }
     host.clock.every(LOOK_MS, () => {
       workers.look()
       conversation.look()

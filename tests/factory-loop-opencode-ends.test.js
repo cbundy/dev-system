@@ -148,6 +148,21 @@ test("on a server that takes no work up again, an agent whose helper or command 
   });
 });
 
+test("the loop hears of a turn of the main conversation before it is told of a call that was made in it", { timeout: 150_000 }, async (t) => {
+  // the model calls at once, as a quick one may: the adapter looks for the turn twice a second
+  const NAMES = ["a", "b", "c", "d", "e", "f"];
+  await onServer(t, true, async ({ e, until }) => {
+    const script = e.script({ name: "wakes", moves: NAMES.flatMap((name) => [{ do: "tool", name: "answer", input: { choice: name } }, say("answered")]) });
+    for (const name of NAMES) {
+      assert.equal((await e.host().prompt.submit({ text: `${script}\nTurn ${name}.` })).drop, undefined);
+      await until(`the end of turn ${name}`, () => e.heard.filter((h) => h.kind === "ended").length > NAMES.indexOf(name));
+    }
+    const heard = e.heard.map((h) => (h.kind === "turn" ? `turn ${/Turn (\w)/.exec(h.text)[1]}` : h.kind === "tool" ? `call ${h.input.choice}` : h.kind));
+    assert.deepEqual(heard, NAMES.flatMap((name) => [`turn ${name}`, `call ${name}`, "ended"]));
+    assert.ok(e.heard.every((h) => h.kind !== "tool" || h.ok));
+  });
+});
+
 test("a turn that was seen at work only once does not make the next one count as cut off", async (t) => {
   const { QUIET_MS, works } = await import(path.join(PLUGIN, "sessions.ts"));
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
