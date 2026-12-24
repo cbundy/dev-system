@@ -152,9 +152,10 @@ export type EngineWords = {
   background: string
   // a second temp folder that an agent would write to by itself, as ` and not in <folder>`; '' for none
   otherScratch: string
-  // the companion by name, and what its owner does when it did not load
+  // the companion by name, and what the owner does when it did not load; absent: enables that plugin
+  // (v2/workspace.ts)
   companion: string
-  loadCompanion: string
+  loadCompanion?: string
   answer: {
     // what records an agent's answer: `the answer script`
     by: string

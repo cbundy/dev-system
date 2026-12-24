@@ -8,16 +8,20 @@ import type { ActEnv } from '../hooks/act'
 import { wakeEnded } from '../hooks/act-between'
 import { CLAUDE_WORDS } from '../hooks/claude-words'
 import type { ActIo } from '../hooks/exec'
+import type { EngineWords } from '../hooks/host'
 import { start } from '../hooks/ledger'
 import type { Runtime } from '../hooks/observe'
 import { commandRule, wakePointer } from '../hooks/prompts'
 import type { Action } from '../hooks/types'
 import { lifeOf, prKey, reviewKey, stepKey } from '../hooks/v2/keys'
 import { emptyV2State } from '../hooks/v2/observe'
+import { planV2 } from '../hooks/v2/plan'
 import { readWorkspace } from '../hooks/v2/sources-workspace'
 import { stepAnswered, stepExecutor } from '../hooks/v2/steps'
 import { madeRecord } from '../hooks/v2/table'
 import type { AgentStep, IssueState } from '../hooks/v2/types'
+import { WORKSPACE_GRACE_MS } from '../hooks/v2/workspace'
+import type { WorkspaceRead } from '../hooks/v2/workspace'
 import { answerSpec, wakeExecutors } from '../hooks/wake'
 import { CLAUDE_NAMES, DEVICE, NOW, OTHER_WORDS, PLUGIN_ROOT, config, entry, state } from './fixtures'
 import { LOOP_DIR, REPO, TOOLS } from './host'
@@ -79,9 +83,19 @@ describe("the engine's own words (host.ts EngineWords)", () => {
     expect(answerSpec(OTHER_WORDS).description).not.toMatch(CLAUDE_NAMES)
   })
 
-  test('the companion that is not there', async () => {
+  test('the companion that is not there, and what the owner is told', async () => {
     const io = { readFile: async () => Promise.reject(new Error('not there')) }
-    expect(await readWorkspace(io, LOOP_DIR, 's', 'p', NOW, OTHER_WORDS)).toEqual({ session: 's', process: 'p', ok: false, why: '<companion> is not loaded in this session (s): no handshake', fix: '<loadCompanion>' })
-    expect(await readWorkspace(io, LOOP_DIR, 's', 'p', NOW)).toMatchObject({ fix: CLAUDE_WORDS.loadCompanion })
+    const read = (words: EngineWords) => readWorkspace(io, LOOP_DIR, 's', 'p', NOW, words)
+    const tell = (workspace: WorkspaceRead) => {
+      const s = { ...state({ loadedAt: NOW - WORKSPACE_GRACE_MS }), v2: { ...emptyV2State(NOW, []), workspace } }
+      return planV2(s, config({ mode: 'act' })).actions.flatMap(a => (a.kind === 'tell' && a.wake === 'workspace' ? [a.context] : []))
+    }
+    const theirs = await read(OTHER_WORDS)
+    expect(theirs).toEqual({ session: 's', process: 'p', ok: false, why: '<companion> is not loaded in this session (s): no handshake', fix: '<loadCompanion>' })
+    expect(tell(theirs)).toEqual([['<companion> is not loaded in this session (s): no handshake', '<loadCompanion> Until then no agent step starts.']])
+    const why = 'the companion plugin factory-loop-workspace is not loaded in this session (s): no handshake'
+    const claudes = await read(CLAUDE_WORDS)
+    expect(claudes).toEqual({ session: 's', process: 'p', ok: false, why })
+    expect(tell(claudes)).toEqual([[why, 'Enable the factory-loop-workspace plugin beside factory-loop in this workspace, then restart the session. Until then no agent step starts.']])
   })
 })

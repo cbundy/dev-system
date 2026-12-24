@@ -21,7 +21,7 @@ export const HANDSHAKE_STALE_MS = 3 * 60_000
 // companion, the old process's file names the old process.
 export function workspaceRead(text: string | null, session: string, processId: string | undefined, now: Ms, w: EngineWords = CLAUDE_WORDS): WorkspaceRead {
   const process = processId ?? null
-  const fail = (why: string): WorkspaceRead => ({ session, process, ok: false, why, ...(w === CLAUDE_WORDS ? {} : { fix: w.loadCompanion }) })
+  const fail = (why: string): WorkspaceRead => ({ session, process, ok: false, why, ...(w.loadCompanion === undefined ? {} : { fix: w.loadCompanion }) })
   const missing = `${w.companion} is not loaded in this session (${session}): no handshake`
   if (text === null) return fail(missing)
   let o: Record<string, unknown>

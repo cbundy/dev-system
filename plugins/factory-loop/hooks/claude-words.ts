@@ -12,7 +12,6 @@ export const CLAUDE_WORDS: EngineWords = {
   background: 'run_in_background',
   otherScratch: ' and not in the session scratchpad',
   companion: 'the companion plugin factory-loop-workspace',
-  loadCompanion: 'Enable the factory-loop-workspace plugin beside factory-loop in this workspace, then restart the session.',
   answer: {
     by: 'script',
     at: ({ bin, file }) => `\`${bin} --to ${file}\``,
