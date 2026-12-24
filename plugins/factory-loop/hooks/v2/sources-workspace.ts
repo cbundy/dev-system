@@ -3,6 +3,8 @@
 // writes it again every minute (plugins/factory-loop-workspace/hooks/register.ts handshake); a
 // missing, foreign or stale one fails the rail, and v2's planner holds every agent step
 // (workspace.ts). observe.ts calls readWorkspace each pass.
+import { CLAUDE_WORDS } from '../claude-words'
+import type { EngineWords } from '../host'
 import { isoMs } from '../parse'
 import type { Ms } from '../types'
 import { handshakePath } from './workspace'
@@ -17,10 +19,10 @@ export const HANDSHAKE_STALE_MS = 3 * 60_000
 // process, by its pid and start time (workspace.ts processIdOf; undefined: unknown, and nothing
 // passes). Only a handshake that names this process passes: after a restart without the
 // companion, the old process's file names the old process.
-export function workspaceRead(text: string | null, session: string, processId: string | undefined, now: Ms): WorkspaceRead {
+export function workspaceRead(text: string | null, session: string, processId: string | undefined, now: Ms, w: EngineWords = CLAUDE_WORDS): WorkspaceRead {
   const process = processId ?? null
-  const fail = (why: string): WorkspaceRead => ({ session, process, ok: false, why })
-  const missing = `the companion plugin factory-loop-workspace is not loaded in this session (${session}): no handshake`
+  const fail = (why: string): WorkspaceRead => ({ session, process, ok: false, why, ...(w === CLAUDE_WORDS ? {} : { fix: w.loadCompanion }) })
+  const missing = `${w.companion} is not loaded in this session (${session}): no handshake`
   if (text === null) return fail(missing)
   let o: Record<string, unknown>
   try {
@@ -31,9 +33,9 @@ export function workspaceRead(text: string | null, session: string, processId: s
     return fail(`${missing} that reads`)
   }
   if (o.session !== session) return fail(`the companion's handshake names session ${String(o.session)}, not this one (${session})`)
-  if (!processId || o.process !== processId) return fail(`the companion plugin factory-loop-workspace is not running in this process: this session's (${session}) handshake was written by another one`)
+  if (!processId || o.process !== processId) return fail(`${w.companion} is not running in this process: this session's (${session}) handshake was written by another one`)
   const at = isoMs(o.at)
-  const stale = `the companion plugin factory-loop-workspace is not running in this session (${session}): its handshake is stale`
+  const stale = `${w.companion} is not running in this session (${session}): its handshake is stale`
   if (at === null) return fail(`${stale}, with no time`)
   if (now - at > HANDSHAKE_STALE_MS) return fail(`${stale}, written ${new Date(at).toISOString()}, ${Math.round((now - at) / 60_000)} minutes ago (it writes one every minute)`)
   return { session, process, ok: true, version: typeof o.version === 'string' ? o.version : null }
@@ -42,7 +44,7 @@ export function workspaceRead(text: string | null, session: string, processId: s
 // readWorkspace: the companion plugin's handshake for this session, under the loop's base directory
 // (the loop dir's parent), judged for this process at now. v2's planner holds every agent step
 // while it fails (workspace.ts); a read that fails reads as no handshake, so the rail fails safe.
-export async function readWorkspace(io: { readFile: (path: string) => Promise<string> }, loopDir: string, session: string, processId: string | undefined, now: Ms): Promise<WorkspaceRead> {
+export async function readWorkspace(io: { readFile: (path: string) => Promise<string> }, loopDir: string, session: string, processId: string | undefined, now: Ms, w?: EngineWords): Promise<WorkspaceRead> {
   const text = await io.readFile(handshakePath(loopDir.replace(/\/[^/]+\/?$/, ''), session)).catch(() => null)
-  return workspaceRead(text, session, processId, now)
+  return workspaceRead(text, session, processId, now, w)
 }

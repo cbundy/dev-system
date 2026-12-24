@@ -56,7 +56,7 @@ export async function stampJob($: Host, rt: Runtime, run: Stamp): Promise<void> 
     if (!issue.ok) return await finish($, run, null, issue.why)
     const base = defaultBranch()
     const listing = base === null ? null : await topLevelListing(exec, base)
-    const prompt = intakePrompt({ issue: run.issue, text: issue.text, listing, areas: rt.config.intakeAreas })
+    const prompt = intakePrompt({ issue: run.issue, text: issue.text, listing, areas: rt.config.intakeAreas }, rt.words)
     const spawned = await io.spawnAgent({ subagentType: INTAKE_AGENT, prompt, description: `Stamp #${run.issue} (dry run)`, model: run.model })
     if (spawned.agentId === undefined) return await finish($, run, null, `the reader could not start (${spawned.deny ?? 'no agent id'})`)
     run.agentId = spawned.agentId

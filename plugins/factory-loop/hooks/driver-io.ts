@@ -103,6 +103,7 @@ export async function runtime($: Host): Promise<Runtime & ViewInputs> {
     toolsDir: toolsDir || DEFAULT_TOOLS_DIR,
     // where the answer script lives (#561): the plugin's own directory, wherever it was loaded from
     pluginRoot: $.plugin.root,
+    words: $.words,
     config,
     ...(apiKey === undefined ? {} : { apiKey }),
     ...(await gateLimits(argv => $.process.run(argv, { timeoutMs: 15_000 }), loaded.config)),

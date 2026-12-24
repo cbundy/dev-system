@@ -11,11 +11,11 @@ import { checkIntake } from '../hooks/v2/contracts-intake.mjs'
 import { startStamp, stampEnded, stampJob } from '../hooks/driver-stamp'
 import { S } from '../hooks/driver-state'
 import { INTAKE_AGENT, parseIntakeAnswer, readIssue, stampNotice, startingText, topLevelListing } from '../hooks/v2/intake'
-import { COMMAND_RULE } from '../hooks/v2/prompts-triage'
+import { commandRule } from '../hooks/prompts'
 import { intakePrompt } from '../hooks/v2/prompts-intake'
 import type { Host as LoopHost } from '../hooks/host'
 import type { Runtime } from '../hooks/observe'
-import { NOW } from './fixtures'
+import { CLAUDE_NAMES, COMMAND_RULE, NOW, OTHER_WORDS } from './fixtures'
 import { LOOP_DIR, REPO, agentDone, host, ENGINE_TEST } from './host'
 import type { Host, Reply } from './host'
 
@@ -410,6 +410,14 @@ describe('a stamp from the reply to the notice (driver-stamp.ts, fake $)', () =>
     // the same agent's turn is not a stamp's any more
     expect(await stampEnded(f.$, turn(ANSWER))).toBe(false)
     expect(f.prompts).toHaveLength(1)
+  })
+
+  test("the reader's prompt is in the engine's own words", async () => {
+    const f = fake()
+    f.rt.words = OTHER_WORDS
+    await stamp(f)
+    expect(String(f.spawns[0]?.prompt)).toContain(commandRule(OTHER_WORDS))
+    expect(String(f.spawns[0]?.prompt)).not.toMatch(CLAUDE_NAMES)
   })
 
   test('a turn end of another agent is not a stamp: false, no notice, the stamp stays', async () => {

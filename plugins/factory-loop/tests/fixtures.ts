@@ -1,6 +1,9 @@
 // Builders for plan fixtures: a quiet factory at a fixed time, with helpers to add issues,
 // runs and ledger entries. Each test then states what the skill says should happen.
+import { CLAUDE_WORDS } from '../hooks/claude-words'
 import { DEFAULT_CONFIG, EMPTY_CONTROL } from '../hooks/config'
+import type { EngineWords } from '../hooks/host'
+import { commandRule, wakePointer } from '../hooks/prompts'
 import type {
   Action,
   AdjudicatorAction,
@@ -27,6 +30,25 @@ export const DEVICE = 'coder-dev-system-orchestrator'
 export const OTHER = 'coder-plant-console-orchestrator'
 // where the plugin is loaded from ($.plugin.root): the answer script is under it (#561)
 export const PLUGIN_ROOT = '/plugins/factory-loop'
+// the rules every agent is told, and the last line of a wake, as Claude Code's words have them
+export const COMMAND_RULE = commandRule(CLAUDE_WORDS)
+export const FOREGROUND_RULE = CLAUDE_WORDS.waiting
+export const WAKE_POINTER = wakePointer(CLAUDE_WORDS)
+// another engine's words, each its own name, and what none of its texts may say: a word of Claude Code's
+export const OTHER_WORDS: EngineWords = {
+  judge: '<judge>',
+  shell: '<shell>',
+  subagents: '<subagents>',
+  sessions: '<sessions>',
+  waiting: '<waiting>',
+  foreground: '<foreground>',
+  background: '<background>',
+  otherScratch: '<otherScratch>',
+  companion: '<companion>',
+  loadCompanion: '<loadCompanion>',
+  answer: { by: '<by>', at: () => '<at>', how: (_place, json) => ['<how>', json], then: '<then>', brief: () => ['<brief>'], longTexts: '<longTexts>' },
+}
+export const CLAUDE_NAMES = /\bBash\b|\bAgent\b|run_in_background|claude (remote-control|--)|factory-answer|factory-loop:judge|factory-loop-workspace|<<'JSON'/
 
 // the main checkout on its default branch with nothing changed: where agents may start (#544)
 export const CLEAN = { branch: 'main', head: '5251b75ef45eef8d6c31556c1b5ac3d5dd34f3ff', defaultBranch: 'main', dirty: [], upstream: 'origin/main', ahead: 0, behind: 0 }

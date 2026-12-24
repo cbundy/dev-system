@@ -6,8 +6,8 @@
 //
 // - The executor first looks for a valid answer already recorded for its key (10.8), then writes
 //   the answer script's job file and the step's record, and spawns the step's own agent type
-//   (types.ts STEP_AGENT) with the answer script on the prompt: agents answer with the script only
-//   (D-74). A spawn refused or failed is a failed attempt, which plan reads as unknown.
+//   (types.ts STEP_AGENT) with a prompt that says how to answer: in the one way the engine has for it,
+//   which is the script on Claude Code (D-74). A spawn refused or failed is a failed attempt, which plan reads as unknown.
 // - An answer ends the step when it is read (10.8): at the agent's turn end, every pass while the
 //   entry runs, and before the agent list marks it lost. A gated writer's (a repo with stop-gate
 //   commands) answer, ok and not-ok alike, is taken only once the companion's log holds the
@@ -22,8 +22,10 @@
 // act.ts applies what these give to the live ledger.
 import { V2_CONTRACTS, jobPathOf, jobText, parseAnswer } from '../contract.mjs'
 import type { Job, V2Contract, V2ContractName } from '../contract.mjs'
+import { CLAUDE_WORDS } from '../claude-words'
 import { ANSWER_SCRIPT, answerPath } from '../exec'
 import type { AgentAnswer, Exec, ExecCtx, Executor } from '../exec'
+import type { EngineWords } from '../host'
 import { HELD_SUMMARY, SESSION_STOPPED, clearHeld, markHeld } from '../session-hold'
 import { scriptShaped } from '../prompts'
 import type { ScriptPlace } from '../prompts'
@@ -159,6 +161,8 @@ function describe(result: StepResult): string {
   return result.event === 'unknown' ? `unknown (${result.why ?? 'unknown'})${tail}` : `${result.event}${tail}`
 }
 
+const wordsOf = (ctx: ExecCtx): EngineWords => ctx.rt.words ?? CLAUDE_WORDS
+
 // The answer an entry's agent recorded, checked against its record's contract, or the problem.
 async function recordedAnswer(ctx: ExecCtx, record: StepRecord, deps: StepDeps): Promise<{ answer: unknown } | { problem: string } | null> {
   let body: string | null
@@ -174,7 +178,7 @@ async function recordedAnswer(ctx: ExecCtx, record: StepRecord, deps: StepDeps):
   const contract = deps.contracts[record.contract]
   if (contract === undefined) return { problem: `no contract ${record.contract} checks this answer` }
   const check = file.ok ? contract.check(file.outcome, job) : file
-  return check.ok ? { answer: check.outcome } : { problem: `the answer recorded with the answer script does not pass its checks: ${check.problems.join('; ')}` }
+  return check.ok ? { answer: check.outcome } : { problem: `the answer recorded with the answer ${wordsOf(ctx).answer.by} does not pass its checks: ${check.problems.join('; ')}` }
 }
 
 async function recordOf(ctx: ExecCtx, key: string, deps: StepDeps): Promise<StepRecord | null> {
@@ -328,10 +332,11 @@ export async function stepAnswered(ctx: ExecCtx, entry: LedgerEntry, answer: Age
     const result = await resultOf(ctx, record, read.answer, deps)
     return { exec: note(doneWith(step, result, withNote(`${step} #${record.issue}: ${describe(result)}`, gate.note))), problem: null, repair: null, subagentType }
   }
-  const problem = read === null ? 'no answer was recorded with the answer script' : read.problem
+  const how = wordsOf(ctx).answer
+  const problem = read === null ? `no answer was recorded with the answer ${how.by}` : read.problem
   const result = unknownResult('bad-answer', problem)
   const place: ScriptPlace = { bin: `${ctx.rt.pluginRoot}/${ANSWER_SCRIPT}`, file: record.answerFile }
-  const repair = `Your answer was not recorded: ${problem}. Record it now with \`${place.bin} --to ${place.file}\` and the JSON object your prompt asks for, then end your turn.`
+  const repair = `Your answer was not recorded: ${problem}. Record it now with ${how.at(place)} and the JSON object your prompt asks for, then end your turn.`
   return { exec: note(doneWith(step, result, `${step} #${record.issue}: ${describe(result)}`)), problem, repair, subagentType }
 }
 

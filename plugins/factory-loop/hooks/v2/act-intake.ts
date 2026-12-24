@@ -143,7 +143,7 @@ async function run(ctx: ExecCtx, action: IntakeAction): Promise<Exec> {
   if (!read.ok) return { status: 'failed', summary: clip(`#${issue}: ${read.why}`), ...(rateLimited(read.why) ? { rateLimited: true } : {}) }
   const base = defaultBranch(ctx)
   const listing = base === null ? null : await topLevelListing(exec, base)
-  const prompt = intakePrompt({ issue, text: read.text, listing, areas: ctx.rt.config.intakeAreas })
+  const prompt = intakePrompt({ issue, text: read.text, listing, areas: ctx.rt.config.intakeAreas }, ctx.rt.words)
   // the try first: whatever happens to the reader, this version is not tried again
   const at = await ctx.io.now()
   let already = false

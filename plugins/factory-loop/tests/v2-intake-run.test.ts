@@ -10,6 +10,7 @@ import type { ActIo, ExecCtx, RunInit, RunResult } from '../hooks/exec'
 import { finish, loopEvent, start } from '../hooks/ledger'
 import type { Runtime } from '../hooks/observe'
 import { parseIssuesRead } from '../hooks/parse'
+import { commandRule } from '../hooks/prompts'
 import type { Action, Config, LedgerEntry, State } from '../hooks/types'
 import { intakeExecutor, intakeFinish } from '../hooks/v2/act-intake'
 import { INTAKE_AGENT, STAMP_TIMEOUT_MS } from '../hooks/v2/intake'
@@ -24,7 +25,7 @@ import type { Stamp } from '../hooks/v2/stamps'
 import { loadV2, newV2Live, v2IoOf } from '../hooks/v2/store'
 import type { V2StoreIo } from '../hooks/v2/store'
 import type { V2State } from '../hooks/v2/types'
-import { MIN, NOW, config, entry, issue, state as baseState } from './fixtures'
+import { CLAUDE_NAMES, MIN, NOW, OTHER_WORDS, config, entry, issue, state as baseState } from './fixtures'
 import { LOOP_DIR, REPO, TOOLS } from './host'
 
 const V1 = '1111111111111111'
@@ -363,6 +364,14 @@ const labelArgvs = (w: World) => w.argvs.filter(a => a[0] === 'gh')
 const tokenFields = { input_tokens: 110, output_tokens: 25, cache_read_tokens: 990, cache_creation_tokens: 50, cost_usd: 0.000397 }
 
 describe('the run: the try first, then the reader', () => {
+  test("its prompt is in the engine's own words", async () => {
+    const w = world()
+    w.rt.words = OTHER_WORDS
+    await intakeExecutor(w.ctx(null, runEntry(3, V1, { agentId: undefined })), runAction(3, V1))
+    expect(w.spawns[0]?.prompt).toContain(commandRule(OTHER_WORDS))
+    expect(w.spawns[0]?.prompt).not.toMatch(CLAUDE_NAMES)
+  })
+
   test('it reads the issue and the listing, records the try, then spawns the reader named intake-<N>-<version> on intakeModel', async () => {
     const w = world()
     const e = runEntry(3, V1, { agentId: undefined })

@@ -15,7 +15,7 @@ import { logOwnerOp } from './v2/act-events'
 import { opLanded, parkedOf } from './v2/ops'
 import { noteWritten, notingIo } from './v2/store'
 import { restartCheck } from './update-check'
-import { ANSWER_TOOL } from './wake'
+import { answerSpec } from './wake'
 import { actIo, acting, fileIo, killed, runtime, v2StoreIo } from './driver-io'
 import { hookEnv, noteConfigOp, persist } from './driver-store'
 import { rearm, request } from './driver-pass'
@@ -111,7 +111,7 @@ export function answer($: Host, input: Record<string, unknown>, agentId: string 
 }
 
 export async function registerControls($: Host) {
-  for (const register of [() => $.command.register(FACTORY_COMMAND), () => $.tool.register(CONTROL_TOOL), () => $.tool.register(ANSWER_TOOL)]) {
+  for (const register of [() => $.command.register(FACTORY_COMMAND), () => $.tool.register(CONTROL_TOOL), () => $.tool.register(answerSpec($.words))]) {
     try {
       await register()
     } catch {

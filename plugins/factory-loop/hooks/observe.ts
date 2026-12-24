@@ -26,6 +26,7 @@ import {
   parseSubIssues,
   parseUsage,
 } from './parse'
+import type { EngineWords } from './host'
 import type { Factory } from './parse'
 import { spendEventData, tallyStep, unavailableSpend, whatIfEnv, whatIfStep } from './spend'
 import type { ApiKeySettings, Tally } from './spend'
@@ -73,6 +74,8 @@ export type Runtime = {
   toolsDir: string
   // the plugin's own directory ($.plugin.root), where the answer script lives (#561)
   pluginRoot: string
+  // what the loop's texts call the engine's own things (host.ts); absent in a test's Runtime: Claude Code's
+  words?: EngineWords
   config: Config
   // API-key mode (DEV_CLAUDE_AUTH=api-key): the budget settings from the environment, unparsed (spend.ts);
   // absent: subscription mode, and in a test's Runtime

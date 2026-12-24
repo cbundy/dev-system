@@ -135,7 +135,7 @@ const review: StepModule = {
     const prompt = Object.hasOwn(REVIEW_PROMPTS, spec.prompt) ? REVIEW_PROMPTS[spec.prompt] : undefined
     if (prompt === undefined) return `no review prompt is named ${spec.prompt}`
     return {
-      prompt: prompt(spec.input, { repo: ctx.rt.repo, branch: action.branch, slot: action.slot, scratch: scratchOf(ctx.rt.loopDir, action.issue, action.life, action.seq), place }),
+      prompt: prompt(spec.input, { repo: ctx.rt.repo, branch: action.branch, slot: action.slot, scratch: scratchOf(ctx.rt.loopDir, action.issue, action.life, action.seq), place }, ctx.rt.words),
       model: spec.model,
       data: { round: input.round, patch: input.patch, head: input.head, pr: input.pr, reviewer: reviewer.id, uiCapture: uiCaptureKind(input.uiCapture) },
     }

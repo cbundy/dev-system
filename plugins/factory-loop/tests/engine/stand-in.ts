@@ -8,7 +8,7 @@
 // `faults` beside the cases).
 //
 // Carried byte for byte by both plugins: suite.ts.
-import type { AgentStarting, CompanionEvents, CompanionHost, CommandSpec, Host, LoopEvents, SharedHost, ToolCall, ToolSpec } from '../../hooks/host'
+import type { AgentStarting, CompanionEvents, CompanionHost, CommandSpec, EngineWords, Host, LoopEvents, SharedHost, ToolCall, ToolSpec } from '../../hooks/host'
 import { BRANCH, CONFIG, GIT_DIR, MAIN, SLOT, machine } from './machine.ts'
 import type { Agent } from './machine'
 import { scriptLine } from './suite.ts'
@@ -25,6 +25,20 @@ const LOOP_DIR = `${CONFIG}/factory-loop/o__r`
 // the agent types it can start, and the model it uses when none is asked for
 const TYPES = ['factory-loop:builder', 'factory-loop:reviewer', 'helper']
 const MODEL = 'stand-in/default'
+// what the loop's texts would call the machine's own things
+const WORDS: EngineWords = {
+  judge: 'judge',
+  shell: 'shell',
+  subagents: 'agent',
+  sessions: 'the stand-in engine itself',
+  waiting: 'Wait for every agent you start.',
+  foreground: 'command',
+  background: 'the background',
+  otherScratch: '',
+  companion: 'the companion',
+  loadCompanion: 'Load the companion.',
+  answer: { by: 'script', at: ({ file }) => file, how: ({ file }, json) => [`write your answer to ${file}:`, json], then: 'End your turn.', brief: ({ file }) => [`Write the brief to ${file}.`], longTexts: '' },
+}
 
 export type StandIn = ReturnType<typeof standIn>
 
@@ -113,6 +127,7 @@ export function standIn(o: { loop?: LoopEvents; companion?: CompanionEvents; hea
         return {}
       },
     },
+    words: WORDS,
     agent: {
       list: async () => m.agents.filter(a => a.type !== 'main').map(({ id, type, status }) => ({ id, type, status })),
       spawn: async ({ type, prompt, name, model, cwd }) => {
