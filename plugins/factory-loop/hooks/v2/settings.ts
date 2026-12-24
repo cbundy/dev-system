@@ -4,8 +4,10 @@
 // with `git show`, again every githubEveryMs. When that branch cannot be read, the main checkout's
 // file stands, and the decision log's config problems say so: settings are never silently stale.
 // register.ts calls repoLoaded once per runtime read, with its own cache.
-import { loadConfig } from '../config'
+import { CLAUDE_MODELS } from '../claude-models'
+import { loadConfigFor } from '../config'
 import type { LoadedConfig } from '../config'
+import type { EngineModels } from '../host'
 import type { Ms } from '../types'
 
 const FILE = '.claude/factory-loop.json'
@@ -63,11 +65,11 @@ export async function originSettings(io: SettingsIo, cache: SettingsCache, check
 
 // repoLoaded: the repo-local file (the checkout's, tree) under the workspace file's keys (over),
 // with what that file says (raw). The file is origin's, or, when origin's branch cannot be read,
-// the main checkout's stands, with a problem that names it and no raw.
-export async function repoLoaded(io: SettingsIo, cache: SettingsCache, checkout: string, tree: Record<string, unknown>, over: Record<string, unknown>): Promise<LoadedConfig & { raw: Record<string, unknown> | null }> {
-  const fromTree = loadConfig(tree, over)
+// the main checkout's stands, with a problem that names it and no raw. models: the engine's (host.ts).
+export async function repoLoaded(io: SettingsIo, cache: SettingsCache, checkout: string, tree: Record<string, unknown>, over: Record<string, unknown>, models: EngineModels = CLAUDE_MODELS): Promise<LoadedConfig & { raw: Record<string, unknown> | null }> {
+  const fromTree = loadConfigFor(models, [tree, over])
   const read = await originSettings(io, cache, checkout, fromTree.config.githubEveryMs)
-  if (read.ok) return { ...loadConfig(read.raw, over), raw: read.raw }
+  if (read.ok) return { ...loadConfigFor(models, [read.raw, over]), raw: read.raw }
   return { ...fromTree, problems: [...fromTree.problems, `settings: origin's default branch not read (${read.error}); the main checkout's file is used`], raw: null }
 }
 

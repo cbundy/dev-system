@@ -1,6 +1,7 @@
 // `/factory config` (#698): the grouped settings view, its sources, and its read-only op.
 import { describe, expect, test } from 'claude-code/testing'
 
+import { CLAUDE_MODELS } from '../hooks/claude-models'
 import { GATE_CPUS, resolveGateConcurrency, shortDuration } from '../hooks/config'
 import { configHelpText } from '../hooks/config-help'
 import { configText, sourceOf, viewOf } from '../hooks/config-view'
@@ -23,6 +24,7 @@ function view(repo: Record<string, unknown>, workspace: Record<string, unknown> 
     repoRaw: repo,
     workspaceRaw: workspace,
     problems: loaded.problems,
+    models: CLAUDE_MODELS,
     modeFrom: 'plugin',
     deviceFrom: 'env',
     pluginVersion: '0.44.0',
@@ -33,7 +35,7 @@ function view(repo: Record<string, unknown>, workspace: Record<string, unknown> 
 const GROUPS = ['Loop', 'Capacity', 'Claims', 'Limits', 'Agents and gates', 'Usage', 'Config problems']
 const KEYS = [
   'mode', 'passEvery', 'mainEvery', 'plugin', 'device', 'regime', 'maxInFlight', 'slotMemoryMiB', 'memoryReserveMiB', 'memory', 'memory ceiling', 'effective cap', 'poolSize', 'worktreeReserve', 'maxStarts', 'serial', 'new work', 'readyLabel', 'priorityLabel', 'skipLabels', 'queueScore', 'intakeStamp', 'intakeAreas',
-  'reviewFixCap', 'conflictFixCap', 'maxLives', 'maxTriages', 'windDown', 'minimumReleaseCadence', 'releaseBranchPrefix', 'releaseHold', 'mergeTrain', 'releaseInProgress', 'stateTimeout', 'reviewer', 'reviewerModel', 'uiCapture', 'triageModel', 'intakeModel', 'gateCommands', 'gateTimeout', 'gateConcurrency', 'gateWaitTimeout',
+  'reviewFixCap', 'conflictFixCap', 'maxLives', 'maxTriages', 'windDown', 'minimumReleaseCadence', 'releaseBranchPrefix', 'releaseHold', 'mergeTrain', 'releaseInProgress', 'stateTimeout', 'reviewer', 'reviewerModel', 'uiCapture', 'designerModel', 'builderModel', 'fixerModel', 'triageModel', 'intakeModel', 'gateCommands', 'gateTimeout', 'gateConcurrency', 'gateWaitTimeout',
   'slow/new/all %', 'override',
 ]
 const line = (text: string, label: string) => text.split('\n').find(l => l.startsWith(`  ${label} `)) ?? ''
@@ -104,6 +106,14 @@ describe('configText', () => {
     expect(line(set, 'intakeAreas')).toContain('docs')
     expect(set).toContain('overlap 5')
     for (const key of ['intakeStamp', 'intakeModel', 'intakeAreas']) expect(SETTING_EFFECT[key as 'intakeStamp']).toBe('next-pass')
+  })
+
+  test("a role's model shows with its source, and one the loop picks says so", () => {
+    const set = configText(view({}, { builderModel: 'sonnet' }), control(), NOW)
+    expect(line(set, 'builderModel')).toContain('sonnet')
+    expect(line(set, 'builderModel')).toEndWith(' workspace')
+    expect(line(set, 'designerModel')).toContain('picked per issue')
+    expect(line(set, 'designerModel')).toEndWith(' default')
   })
 
   test('regime takes factory_loop_v2 or testbed; manual is refused; set then unset reads the default', () => {

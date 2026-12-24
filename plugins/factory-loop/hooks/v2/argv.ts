@@ -428,8 +428,23 @@ export function designerRouteArgv(issue: number): string[] {
   return ['fabriek-designer-route', String(issue)]
 }
 
+// The loop's own routed event, for a design or build whose model a setting (or, beside one, the
+// issue's label) chose and no route tool ran. The shares are the tools' own: none here.
+export function routedArgv(step: 'design' | 'build', issue: number, model: string, reason: 'label' | 'setting', engine?: string): string[] {
+  const share = step === 'design' ? { sonnet_pct: null } : { opus_pct: 0 }
+  return [
+    'fabriek-event',
+    '--type',
+    step === 'design' ? 'designer_routed' : 'implementer_routed',
+    '--issue',
+    String(issue),
+    '--data',
+    JSON.stringify({ model, reason, bucket: null, ...share, ...(engine === undefined ? {} : { engine }) }),
+  ]
+}
+
 // The loop's own `designer_routed`, written when the route could not run.
-export function designerFallbackArgv(issue: number, model: string): string[] {
+export function designerFallbackArgv(issue: number, model: string, engine?: string): string[] {
   return [
     'fabriek-event',
     '--type',
@@ -437,7 +452,7 @@ export function designerFallbackArgv(issue: number, model: string): string[] {
     '--issue',
     String(issue),
     '--data',
-    JSON.stringify({ model, reason: 'fallback', bucket: null, sonnet_pct: null }),
+    JSON.stringify({ model, reason: 'fallback', bucket: null, sonnet_pct: null, ...(engine === undefined ? {} : { engine }) }),
   ]
 }
 

@@ -5,8 +5,8 @@
 // is rebuilt from them.
 import { ACTION_KINDS } from './config'
 import { iso } from './v2/event-native'
-import { NO_TOKENS } from './v2/step-tokens'
-import type { TokenFields } from './v2/step-tokens'
+import type { TokenFields } from './host'
+import { NO_TOKENS } from './tokens'
 import type { Factory, FactoryIssue } from './parse'
 import type { ActionClass, Bump, LedgerEntry, LedgerStatus, Outcome, Rollout, RunState, RunView } from './types'
 
@@ -325,9 +325,10 @@ export function loopNote(entry: LedgerEntry): string {
 // loopEntryArgv: the native call that logs an entry as a `loop_entry` event (v2 SPEC 13.7.4): its
 // issue as --issue and the data the translator makes of loopNote(entry), with loopData merged on top
 // the way an old line's --data was. Null for a judge, which the event type has no kind for. The
-// run, PR and head are not carried. An agent step's event also has the five token fields: tokens
+// run, PR and head are not carried. An agent step's event also has the six token fields: tokens
 // when it ended, null while it runs and when nothing was read. A task or tell has cost_usd only.
-export function loopEntryArgv(entry: LedgerEntry, tokens: TokenFields = NO_TOKENS): string[] | null {
+// engine: the one the loop runs in (host.ts); undefined, as in a test's Runtime, writes no field.
+export function loopEntryArgv(entry: LedgerEntry, tokens: TokenFields = NO_TOKENS, engine?: string): string[] | null {
   if (entry.kind === 'judge') return null
   // the translator reads the string `none` as null
   const str = (v: string | undefined) => (v === undefined || v === 'none' ? null : v)
@@ -356,11 +357,12 @@ export function loopEntryArgv(entry: LedgerEntry, tokens: TokenFields = NO_TOKEN
     wake: str(entry.wake),
     ...entry.loopData,
   })
-  // an agent step's end carries the token totals and model of its transcript (step-tokens.ts)
+  // an agent step's end carries the token totals and model the engine gives for it (host.ts `spent`)
   if (entry.kind === 'agent-step') Object.assign(data, entry.status === 'running' ? NO_TOKENS : tokens)
-  // an ended task or tell carries only the what-if cost of its time window in the main session
-  // (hooks/wake-cost.ts); null while it runs and where nothing was read
+  // an ended task or tell carries only the cost of its time window in the main session; null while
+  // it runs and where nothing was read
   else if (entry.kind === 'task' || entry.kind === 'tell') data.cost_usd = entry.status === 'running' ? null : tokens.cost_usd
+  if (engine !== undefined) data.engine = engine
   const argv = ['fabriek-event', '--type', 'loop_entry', '--data', JSON.stringify(data)]
   if (entry.issue !== null) argv.push('--issue', String(entry.issue))
   return argv

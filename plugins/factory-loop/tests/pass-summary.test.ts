@@ -1,9 +1,10 @@
 // The minute summary carries the orchestrator's tokens (#1302): a minute not sent still advances the
-// transcript offset, and a runtime without a config dir sends null fields.
+// transcript offset, and a runtime without a session folder sends null fields.
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { RunResult } from '../hooks/exec'
-import { flushMinute, forgetSessionTokens, holdsLock } from '../hooks/pass-summary'
+import { forgetMain, spentIn } from '../hooks/claude-spent'
+import { flushMinute, holdsLock } from '../hooks/pass-summary'
 import type { SummaryHost } from '../hooks/pass-summary'
 import type { Runtime } from '../hooks/observe'
 
@@ -12,10 +13,10 @@ const bytes = (s: string) => new TextEncoder().encode(s).length
 const line = (id: string, n: number, model = 'm', ts = 10 * 60_000 + 1) => JSON.stringify({ type: 'assistant', requestId: id, timestamp: new Date(ts).toISOString(), message: { model, usage: { input_tokens: n, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }) + '\n'
 
 function setup(withDir: boolean, loadedAt = 0) {
-  forgetSessionTokens()
+  forgetMain()
   let file = '\n'
   const sent: Record<string, unknown>[] = []
-  const rt = { mode: 'act', repo: 'r', config: { passEveryMs: 1 }, ...(withDir ? { configDir: '/cfg', sessionCwd: '/w', workspace: { session: 's1' } } : {}) } as unknown as Runtime
+  const rt = { mode: 'act', repo: 'r', config: { passEveryMs: 1 }, ...(withDir ? { sessionCwd: '/w', workspace: { session: 's1' } } : {}) } as unknown as Runtime
   const host: SummaryHost = {
     rt: () => rt,
     killed: async () => false,
@@ -27,7 +28,7 @@ function setup(withDir: boolean, loadedAt = 0) {
       return { exitCode: 1, stdout: '', stderr: '' }
     },
   }
-  const $ = { clock: { now: async () => 10 * 60_000 + 5 } } as never
+  const $ = { clock: { now: async () => 10 * 60_000 + 5 }, spent: spentIn(async () => '/cfg') } as never
   return { host, sent, $, append: (s: string) => void (file += s) }
 }
 
@@ -54,7 +55,7 @@ describe('flushMinute tokens', () => {
     expect(t.sent[0]?.cost_usd).toBe(0)
     t.append(line('a', 1_000_000, 'claude-opus-5-5'))
     await flushMinute(t.$, t.host)
-    expect(t.sent[1]?.cost_usd).toBe(5)
+    expect(t.sent[1]?.cost_usd).toBe(4)
     t.append(line('b', 3, 'm'))
     await flushMinute(t.$, t.host)
     expect(t.sent[2]).toMatchObject({ input_tokens: 3, cost_usd: null })
@@ -68,7 +69,7 @@ describe('flushMinute tokens', () => {
     expect(t.sent[0]).toMatchObject({ input_tokens: 40, output_tokens: 0 })
   })
 
-  test('a runtime without a config dir sends null fields', async () => {
+  test('a runtime without a session folder sends null fields', async () => {
     const t = setup(false)
     holdsLock(true)
     await flushMinute(t.$, t.host)
