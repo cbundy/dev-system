@@ -4,8 +4,10 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { AgentSpawnInput, On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { INPUT_CLIP } from '../hooks/prompt'
+import { INPUT_CLIP, rmHint } from '../hooks/prompt'
 import { resetFallbacks } from '../hooks/tool-name'
+import { BOTH, GATES, PROMPTS, STARTS, VERDICTS } from './verdicts'
+import type { Do } from './verdicts'
 
 const CONFIG = '/c'
 const MAIN = '/w/dev-system'
@@ -47,7 +49,7 @@ type GateRun = { exitCode: number; output: string } | 'timeout'
 
 // world: the engine beneath the plugin. What it was asked is kept to look at; gates answers the
 // stop gate's commands in turn.
-function world(on: On, opts: { env?: Record<string, string>; marker?: unknown; head?: string; gates?: GateRun[]; eventExit?: number; oldImage?: boolean; status?: string | 'fail'; heads?: string[]; hold?: (n: number, command: string) => Promise<void> | undefined; slotAnswers?: ('slot' | 'busy')[] } = {}) {
+function world(on: On, opts: { env?: Record<string, string>; marker?: unknown; head?: string | null; gates?: GateRun[]; eventExit?: number; oldImage?: boolean; status?: string | 'fail'; heads?: string[]; hold?: (n: number, command: string) => Promise<void> | undefined; slotAnswers?: ('slot' | 'busy')[] } = {}) {
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { CLAUDE_CONFIG_DIR: CONFIG, HOME: '/home/node', ...opts.env })
   const w = {
@@ -120,7 +122,7 @@ function world(on: On, opts: { env?: Record<string, string>; marker?: unknown; h
   on('process.run', async ($, e) => {
     const [cmd, a1, a2] = e.argv
     if (cmd === 'git' && e.argv.includes('--show-toplevel')) return ran(`${SLOT}\n${GIT_DIR}\n${MAIN}/.git\n`)
-    if (cmd === 'git' && e.argv.includes('symbolic-ref')) return ran(`${opts.head ?? 'issue-571'}\n`)
+    if (cmd === 'git' && e.argv.includes('symbolic-ref')) return opts.head === null ? ran('', 1) : ran(`${opts.head ?? 'issue-571'}\n`)
     if (cmd === 'git' && e.argv.at(-1) === '--porcelain') return opts.status === 'fail' ? ran('', 128) : ran(opts.status ?? '')
     if (cmd === 'git' && e.argv.at(-1) === 'HEAD') return ran(`${opts.heads?.shift() ?? '4c2d8aa0000000000000000000000000000000ff'}\n`)
     if (cmd === 'find') return ran('')
@@ -282,6 +284,69 @@ describe('the handshake', () => {
       expect(at()).toBe(new Date(NOW + minutes * 60_000).toISOString())
     }
   })
+})
+
+// what every engine's adapter is held to (verdicts.ts), raised as Claude Code raises it
+describe('the verdicts', () => {
+  const here = (path: string) => path.replace('<slot>', SLOT).replace('<main>', MAIN)
+  const asCall = (c: Do) =>
+    'write' in c
+      ? { tool: 'Write', file_path: here(c.write), content: 'x' }
+      : 'command' in c
+        ? { tool: 'Bash', command: c.command, ...(c.inBackground === undefined ? {} : { run_in_background: true }) }
+        : { tool: 'Agent', description: 'looks', prompt: c.agent, subagent_type: 'Explore', ...(c.inBackground === undefined ? {} : { run_in_background: true }), ...(c.isolation === undefined ? {} : { isolation: c.isolation }) }
+  const AS = { writer: { marker: MARKER, agent: BUILD }, reader: { marker: { ...MARKER, step: 'review', role: 'reader' }, agent: { ...BUILD, subagentType: 'factory-loop:reviewer', name: 'review-571-s7-a1' } } }
+
+  for (const { what, roles = BOTH, branch, cause, calls } of VERDICTS) {
+    for (const role of roles) {
+      test(`${what} (${role})`, async ($, on) => {
+        const w = world(on, { marker: AS[role].marker, head: branch })
+        await $.agent.spawn(spawn(AS[role].agent))
+        const said = []
+        for (const c of calls) said.push([c, (await call($, { ...asCall(c), agentId: 'agent-1' })).deny === undefined ? 'goes ahead' : 'refused'])
+        expect(said).toEqual(calls.map(c => [c, cause === null ? 'goes ahead' : 'refused']))
+        expect(companionLines(w).map(l => l.cause)).toEqual(cause === null ? [] : calls.map(() => cause))
+      })
+    }
+  }
+
+  test('a question about a command is refused, and says how to write an rm that asks nothing', async ($, on) => {
+    const w = askWorld(on)
+    await $.agent.spawn(spawn(BUILD))
+    for (const { command, rewrite } of PROMPTS) {
+      const r = (await check($, { tool: 'Bash', input: { command }, agentId: 'agent-1' })) as { decision: string; reason: string }
+      expect([command, r.decision, r.reason.includes('Find another way'), r.reason.includes('Never `rm`'), rewrite === null || r.reason.includes(rmHint(rewrite))]).toEqual([command, 'deny', true, rewrite !== null, true])
+    }
+    expect(companionLines(w).map(l => l.cause)).toEqual(PROMPTS.map(() => 'prompt-denied'))
+  })
+
+  for (const { what, role = 'writer', isChild, noCommands, gates, cause, told } of GATES) {
+    test(`the end of a turn: ${what}`, async ($, on) => {
+      const { marker, agent } = AS[role]
+      const w = world(on, { marker: noCommands ? { ...marker, gateCommands: [] } : marker, gates: gates === 'slow' ? ['timeout'] : gates })
+      await $.agent.spawn(spawn(agent))
+      if (isChild) await $.agent.spawn(spawn({ subagentType: 'Explore', description: 'look', prompt: 'look', parentAgentId: 'agent-1' }))
+      const r = await $.classic.SubagentStop({ agent_id: isChild ? 'agent-2' : 'agent-1', agent_type: agent.subagentType, agent_transcript_path: '', stop_hook_active: false })
+      for (const text of told ?? []) expect(r.block).toContain(text)
+      if (told === undefined) expect(r.block).toBeUndefined()
+      expect(companionLines(w).map(l => l.cause)).toEqual(cause === null ? [] : [cause])
+    })
+  }
+
+  for (const { what, type = BUILD.subagentType, name = BUILD.name, hasSlotLine = true, marker, denied } of STARTS) {
+    test(`the start: ${what}`, async ($, on) => {
+      const w = world(on, { marker: typeof marker === 'string' ? marker : { ...MARKER, ...marker } })
+      const r = await $.agent.spawn(spawn({ ...BUILD, subagentType: type, name, prompt: hasSlotLine ? BUILD.prompt : 'You are the builder.' }))
+      if (denied !== undefined) {
+        expect(r.deny).toContain(denied)
+        expect(w.spawned).toEqual([])
+        return
+      }
+      expect(w.spawned).toEqual([{ name, cwd: hasSlotLine ? SLOT : undefined, parentAgentId: undefined }])
+      // under the rules, or left alone
+      expect((await call($, { ...asCall({ write: '<main>/x' }), agentId: 'agent-1' })).deny !== undefined).toBe(hasSlotLine)
+    })
+  }
 })
 
 describe('starting an agent in its slot', () => {

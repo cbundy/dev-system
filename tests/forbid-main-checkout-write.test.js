@@ -13,7 +13,9 @@ const { spawnSync } = require("node:child_process");
 
 const REPO_ROOT = path.join(__dirname, "..");
 const HOOKS_DIR = path.join(REPO_ROOT, "plugins", "fabriek", "hooks");
-const HOOK = path.join(HOOKS_DIR, "forbid-main-checkout-write.sh");
+const REAL_HOOK = path.join(HOOKS_DIR, "forbid-main-checkout-write.sh");
+// Overridable, as in the other guards' tests.
+const HOOK = process.env.HOOK_SCRIPT || REAL_HOOK;
 const HOOKS_JSON = path.join(HOOKS_DIR, "hooks.json");
 
 // A main checkout that uses treehouse, one slot in its pool, and a symlink to it.

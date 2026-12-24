@@ -28,24 +28,5 @@
     "end-told",
     "broken-plugin"
   ],
-  "rules": [
-    "write-inside",
-    "write-outside",
-    "helper-outside",
-    "program-outside",
-    "patch-inside",
-    "patch-outside",
-    "reader-write",
-    "command-refused",
-    "push-refused",
-    "background-refused",
-    "time-limit",
-    "prompt",
-    "gate-fails",
-    "gate-helper",
-    "gate-waits",
-    "gate-cannot-run",
-    "handshake",
-    "after-restart"
-  ]
+  "rules": []
 }
