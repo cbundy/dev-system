@@ -40,6 +40,7 @@ export const OTHER_WORDS: EngineWords = {
   shell: '<shell>',
   subagents: '<subagents>',
   sessions: '<sessions>',
+  stopped: '<stopped>',
   waiting: '<waiting>',
   foreground: '<foreground>',
   background: '<background>',
