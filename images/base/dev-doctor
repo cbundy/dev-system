@@ -455,15 +455,19 @@ fi
 # Hindsight memory (hindsight.sh, cbundy/dev-system#1394) is configured by the runtime, so this
 # line is only information, never a failure: off with no HINDSIGHT_API_URL and no config file,
 # else the server address and whether a TCP connection to it opens within 2s. A broken client
-# install is a failure: the hooks in Claude's machine-wide settings would fail on every prompt.
+# install is a failure: its hooks would fail on every prompt. So is memory that is on while
+# Claude does not run the hooks: nothing would be recalled or written back.
 # shellcheck source=hindsight.sh
 . /usr/local/share/dev-system/hindsight.sh
-if [ ! -f "$HINDSIGHT_CLIENT_DIR/dist/claude-hook.js" ] || [ ! -f /etc/claude-code/managed-settings.json ]; then
-  fail "the Hindsight client or its Claude hooks are missing ($HINDSIGHT_CLIENT_DIR, /etc/claude-code/managed-settings.json)" \
+hs_settings="${CLAUDE_CONFIG_DIR:-/persist/claude}/settings.json"
+if [ ! -f "$HINDSIGHT_CLIENT_DIR/dist/claude-hook.js" ] || [ ! -f "$HINDSIGHT_HOOKS_FILE" ]; then
+  fail "the Hindsight client or the list of its Claude hooks is missing ($HINDSIGHT_CLIENT_DIR, $HINDSIGHT_HOOKS_FILE)" \
     "the image is broken - pull a fresh $image_name"
 elif ! hindsight_configured; then
   info "Hindsight memory is off (HINDSIGHT_API_URL is not set and there is no $(hindsight_config_file))"
 else
+  hindsight_hooks_ready "$hs_settings" ||
+    fail "Hindsight memory is on, but its Claude hooks are not in $hs_settings" "run: dev-init, then start a new Claude session"
   hs_url=$(hindsight_api_url)
   if [ -z "$hs_url" ]; then
     info "Hindsight memory is on: $(hindsight_config_file) names no apiUrl, so the client's default server is used"
@@ -474,6 +478,7 @@ else
   fi
   unset hs_url
 fi
+unset hs_settings
 
 # Telemetry export (cbundy/dev-system#68) is opt-in, so this line is only
 # information, never a failure: off without OTEL_EXPORTER_OTLP_ENDPOINT, else
