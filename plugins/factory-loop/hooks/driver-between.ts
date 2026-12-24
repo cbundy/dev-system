@@ -268,4 +268,4 @@ export async function releaseLock($: Host, sessionId: string) {
   S.heldLock = false
 }
 
-export type OpAnswer = { ok: boolean; text: string }
+export type OpAnswer = { ok: boolean; text: string; isLoading?: true }

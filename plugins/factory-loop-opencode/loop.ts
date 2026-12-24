@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { CommandSpec, Host, LoopEvents, ToolSpec } from '../factory-loop/hooks/host'
 import { conversationOf } from './conversation'
 import { holdLock } from './lock'
-import { openCodeModels } from './models'
+import { nameOf, openCodeModels } from './models'
 import type { ListedModel, OpenCodeModels } from './models'
 import { noteBackground, noteCalls, readsOf, works } from './sessions'
 import type { Ctx as SessionCtx } from './sessions'
@@ -33,14 +33,26 @@ export type Ctx = SessionCtx & {
   command: { transform: (edit: (commands: { add: (command: Command) => void }) => void) => Promise<unknown>; reload: () => Promise<void> }
 }
 
-// how often the loop's sessions are looked at, and how long the list of models holds: a server that has just
-// started has a longer one than it can serve
+// how often the loop's sessions are looked at
 const LOOK_MS = 500
+// how long the list of models holds: a server that has just started has a longer one than it can serve. And how
+// long the loop waits at its start for one that stands: OpenCode reads the providers of its own settings after it
+// has set up its plugins
 const MODELS_MS = 60_000
+const LISTED_MS = 500
+const PATIENCE_MS = 15_000
 
 const NO_TIMER = { cancel: () => undefined }
 
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
 // --- what every copy offers -------------------------------------------------------------------------------
+
+type Loop = {
+  toolCalled: (e: { tool: string; input: Record<string, unknown>; agentId?: string }) => Promise<{ ok: boolean; text: string; isLoading?: true }>
+  commandRun: (args: string) => Promise<{ text: string }>
+  isAgent: (session: string) => boolean
+}
 
 // Served: what the loop of one main checkout has registered, and the way to it while it runs. offers: for each
 // copy of the plugin, to offer it all anew.
@@ -48,7 +60,7 @@ type Served = {
   tools: Map<string, ToolSpec>
   commands: Map<string, CommandSpec>
   offers: Set<() => Promise<void>>
-  loop: { toolCalled: (e: { tool: string; input: Record<string, unknown>; agentId?: string }) => Promise<{ ok: boolean; text: string }>; commandRun: (args: string) => Promise<{ text: string }>; isAgent: (session: string) => boolean } | null
+  loop: Loop | null
 }
 
 // one for each main checkout, for the whole server: OpenCode gives every copy its own modules, and one globalThis
@@ -63,12 +75,24 @@ function servedAt(main: string): Served {
 }
 
 const NOT_RUNNING = 'The factory loop is not running at the moment. Try again in a minute.'
+// how long a call waits for a loop that is only just starting, and for it to have read its ledger
+const STARTING_MS = 60_000
 
-// offer: the loop's tools and command in this copy's folder; the answer takes them out of the list again.
+// registered: what the loop has registered, kept for the next time that the server starts
+const registeredKey = (ctx: Ctx, what: 'tools' | 'commands') => scoped(ctx, `registered:${what}`)
+
+// offer: the loop's tools and command in this copy's folder; the answer takes them out of the list again. They are
+// there before the loop is, as it registered them last: OpenCode takes the work of a killed server up again at
+// once, the main conversation's answer to a wake too.
 async function offer(ctx: Ctx, served: Served): Promise<() => void> {
-  const loop = () => {
-    if (served.loop === null) throw new Error(NOT_RUNNING)
-    return served.loop
+  for (const what of ['tools', 'commands'] as const) {
+    const last = ((await ctx.storage.get(registeredKey(ctx, what))) ?? []) as (ToolSpec & CommandSpec)[]
+    for (const spec of last) if (!served[what].has(spec.name)) served[what].set(spec.name, spec)
+  }
+  let isWithdrawn = false
+  async function loop(): Promise<Loop> {
+    for (const end = Date.now() + STARTING_MS; Date.now() < end && !isWithdrawn; await sleep(LOOK_MS / 2)) if (served.loop !== null) return served.loop
+    throw new Error(NOT_RUNNING)
   }
   await ctx.tool.transform(tools => {
     for (const { name, description, inputSchema } of served.tools.values()) {
@@ -80,7 +104,10 @@ async function offer(ctx: Ctx, served: Served): Promise<() => void> {
         options: { codemode: false },
         execute: async (input, { sessionID }) => {
           const isMain = sessionID === (await mainSession(ctx))
-          const r = await loop().toolCalled({ tool: name, input: input as Record<string, unknown>, ...(isMain ? {} : { agentId: sessionID }) })
+          const call = { tool: name, input: input as Record<string, unknown>, ...(isMain ? {} : { agentId: sessionID }) }
+          const end = Date.now() + STARTING_MS
+          let r = await (await loop()).toolCalled(call)
+          for (; r.isLoading === true && Date.now() < end; r = await (await loop()).toolCalled(call)) await sleep(LOOK_MS)
           if (!r.ok) throw new Error(r.text)
           return { content: r.text }
         },
@@ -93,7 +120,7 @@ async function offer(ctx: Ctx, served: Served): Promise<() => void> {
         name,
         description,
         execute: async ({ sessionID, prompt }) => {
-          const { commandRun, isAgent } = loop()
+          const { commandRun, isAgent } = await loop()
           const { text } = await commandRun(prompt.text)
           // OpenCode shows a person nothing of a command's but a message, which the model answers. An agent of
           // the factory's is not to be disturbed for that, and an error is shown as well
@@ -108,7 +135,10 @@ async function offer(ctx: Ctx, served: Served): Promise<() => void> {
     await ctx.command.reload()
   }
   served.offers.add(again)
-  return () => void served.offers.delete(again)
+  return () => {
+    isWithdrawn = true
+    served.offers.delete(again)
+  }
 }
 
 // --- the loop itself --------------------------------------------------------------------------------------
@@ -130,6 +160,7 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
 
   let models: { at: number; list: OpenCodeModels } | null = null
   async function modelsNow(): Promise<OpenCodeModels> {
+    await listed
     if (models !== null && Date.now() - models.at < MODELS_MS) return models.list
     try {
       models = { at: Date.now(), list: openCodeModels((await ctx.model.list()).data) }
@@ -138,6 +169,16 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
       return openCodeModels(null, messageOf(err))
     }
   }
+  async function modelsListed(): Promise<void> {
+    let last: string | undefined
+    for (const end = Date.now() + PATIENCE_MS; Date.now() < end && !isClosed; await sleep(LISTED_MS)) {
+      const { data } = await ctx.model.list()
+      const now = JSON.stringify(data.map(nameOf))
+      if (data.length > 0 && now === last) return
+      last = now
+    }
+  }
+  const listed = modelsListed().catch(() => undefined)
   const refOf = async (model: string) => (await modelsNow()).refOf(model)
 
   const workOf = works(ctx)
@@ -198,21 +239,27 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
     words: OPENCODE_WORDS,
     agent: { ...workers.agent, spawn: live(workers.agent.spawn), stop: live(workers.agent.stop) },
     spent: spentOn(reads),
-    tool: { register: async tool => register(served.tools, tool), nameOf: toolName },
-    command: { register: async command => register(served.commands, command) },
+    tool: {
+      register: tool => register('tools', tool),
+      nameOf: toolName,
+    },
+    command: { register: command => register('commands', command) },
   }
 
-  async function register<T extends { name: string }>(all: Map<string, T>, spec: T): Promise<void> {
+  async function register(what: 'tools' | 'commands', spec: ToolSpec | CommandSpec): Promise<void> {
+    const all = served[what] as Map<string, ToolSpec | CommandSpec>
     all.set(spec.name, spec)
     await Promise.all([...served.offers].map(again => again()))
+    await ctx.storage.set(registeredKey(ctx, what), JSON.parse(JSON.stringify([...all.values()])))
   }
 
   const begin = async () => {
     await workers.load()
     await conversation.load()
     if (isClosed) return
-    served.loop = { toolCalled: e => events.toolCalled(host, e), commandRun: args => events.commandRun(host, args), isAgent: id => [...workers.all()].some(w => w.id === id) }
     await events.sessionStarted(host, { cwd: main, isInteractive: true })
+    if (isClosed) return
+    served.loop = { toolCalled: e => events.toolCalled(host, e), commandRun: args => events.commandRun(host, args), isAgent: id => [...workers.all()].some(w => w.id === id) }
     host.clock.every(LOOK_MS, () => {
       workers.look()
       conversation.look()

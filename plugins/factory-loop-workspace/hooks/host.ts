@@ -274,8 +274,9 @@ export type LoopEvents = {
   // the person ran the loop's command: args is what follows its name, and the text its answer
   commandRun: ($: Host, args: string) => Promise<{ text: string }>
   // the model called one of the loop's tools, by the name it was registered under; ok false: refused, the
-  // text saying why. agentId: the agent that called it; absent for the main conversation
-  toolCalled: ($: Host, e: { tool: string; input: Record<string, unknown>; agentId?: string }) => Promise<{ ok: boolean; text: string }>
+  // text saying why. agentId: the agent that called it; absent for the main conversation. isLoading: refused
+  // only because the loop has just started and has not read what it knows; the same call can be made again
+  toolCalled: ($: Host, e: { tool: string; input: Record<string, unknown>; agentId?: string }) => Promise<{ ok: boolean; text: string; isLoading?: true }>
 }
 
 export type TurnEnded = { turnId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error'; agentId?: string; endId?: string }

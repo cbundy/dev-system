@@ -35,6 +35,7 @@ const WORDS: EngineWords = {
   foreground: 'command',
   background: 'the background',
   otherScratch: '',
+  stopped: 'the stand-in engine was stopped',
   companion: 'the companion',
   loadCompanion: 'Load the companion.',
   answer: { by: 'script', at: ({ file }) => file, how: ({ file }, json) => [`write your answer to ${file}:`, json], then: 'End your turn.', brief: ({ file }) => [`Write the brief to ${file}.`], longTexts: '' },
