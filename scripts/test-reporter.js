@@ -1,7 +1,8 @@
 // node:test reporter for `npm test` (scripts/test.sh): silent for passing tests, and for
 // each failure prints only what is needed to act on it - the test name, the file:line in
 // this repo the failure comes from, and the assertion message (with its diff). Output a
-// test writes is printed only when that test file has a failure.
+// test writes is printed only when that test file has a failure, except a line that opens with
+// `note: `, which is always printed (scripts/test-job.sh).
 //
 // Its last line is always `node-tests: <total> total, <failed> failed`, which scripts/test.sh
 // reads for its one-line summary.
@@ -93,5 +94,6 @@ module.exports = async function* reporter(source) {
     if (out) yield `--- output of ${file || "tests"} ---\n${cleanOutput(out)}\n`;
   }
   if (failures) yield failures;
+  for (const out of output.values()) for (const line of out.split("\n")) if (line.startsWith("note: ")) yield `${line}\n`;
   yield `node-tests: ${counts.tests ?? 0} total, ${counts.fail ?? 0} failed\n`;
 };
