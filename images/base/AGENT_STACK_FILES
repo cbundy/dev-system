@@ -10,7 +10,6 @@ agentsview-push-loop
 agentsview.sh
 claude-auth.sh
 claude-config.sh
-claude-managed-settings.json
 codex-otel.sh
 dev-claude-api-key
 dev-doctor
@@ -25,6 +24,7 @@ dev-restart-self
 dev-version
 exec-hint.sh
 gh.sh
+hindsight-hooks.json
 hindsight.sh
 mem-pressure.sh
 persist.sh
