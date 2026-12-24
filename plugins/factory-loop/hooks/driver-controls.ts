@@ -6,6 +6,7 @@ import { commandOf } from './act'
 import type { ActEnv } from './act'
 import { retried, wakeAnswered } from './act-between'
 import type { Claim } from './act-between'
+import { hostOf } from './claude'
 import { DEFAULT_CONFIG } from './config'
 import { viewOf } from './config-view'
 import { CONTROL_TOOL, FACTORY_COMMAND, controlTool, issuesOf, retryText, runOp } from './control'
@@ -148,7 +149,7 @@ export function ensure($: EngineInterface) {
     // the first pass after a load: a session start or a reload
     $.clock.after(FIRST_PASS_AFTER_MS, () => void request($, 'timer', 'first').catch(() => undefined))
     rearm($, DEFAULT_CONFIG.passEveryMs)
-    armSummary($, { rt: () => S.lastRt, killed: () => killed($), loadedAt: () => S.loadedAt, send: (rt, argv) => commandOf(actIo($), acting(rt), [])(argv, { timeoutMs: 60_000 }), run: (rt, argv, init) => commandOf(actIo($), acting(rt), [])(argv, init) })
+    armSummary(hostOf($), { rt: () => S.lastRt, killed: () => killed($), loadedAt: () => S.loadedAt, send: (rt, argv) => commandOf(actIo($), acting(rt), [])(argv, { timeoutMs: 60_000 }), run: (rt, argv, init) => commandOf(actIo($), acting(rt), [])(argv, init) })
   })().catch(() => {
     S.started = undefined
   })

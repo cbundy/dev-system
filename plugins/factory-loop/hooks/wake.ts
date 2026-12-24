@@ -8,7 +8,7 @@
 // replay harness drive it without the engine. What must survive a reload is on the wake's ledger
 // entry: its id (wakeId), the turn it started (turnId), whether its reminder went out
 // (reminded), and its first line (summary), which the reminder repeats.
-import type { ToolSpec } from 'claude-code'
+import type { ToolSpec } from './host'
 
 import { WAKE_POINTER } from './exec'
 import { SESSION_STOPPED, clearHeld, markHeld } from './session-hold'

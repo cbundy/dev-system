@@ -1,7 +1,7 @@
 // The pass summary's running half (#680): the book of passes, whether the last pass held the act
 // lock and the minute timer. passes.ts does the arithmetic and the note; this keeps the module
 // state and asks register.ts, through SummaryHost, for what only it knows.
-import type { EngineInterface } from 'claude-code'
+import type { Host } from './host'
 
 import { MINUTE_MS, closeMinute, minuteOf, notePass, passesEventArgv } from './passes'
 import type { PassBook } from './passes'
@@ -48,7 +48,7 @@ export function holdsLock(held: boolean): void {
 // flushMinute: close the minute that just ended and send its one event, once and without retry.
 // Nothing is sent, and the minute dropped, unless the loop runs in act mode with a repo, the kill
 // switch is off and the last pass finished held the act lock.
-export async function flushMinute($: EngineInterface, host: SummaryHost): Promise<void> {
+export async function flushMinute($: Host, host: SummaryHost): Promise<void> {
   const minute = minuteOf(await $.clock.now()) - MINUTE_MS
   const rt = host.rt()
   if (rt === null) return
@@ -72,7 +72,7 @@ export async function flushMinute($: EngineInterface, host: SummaryHost): Promis
 
 // armSummary: the timer, aligned to the next UTC minute boundary and re-armed from the clock at
 // each, so a minute in which a pass hangs, or none ends, still reports.
-export function armSummary($: EngineInterface, host: SummaryHost): void {
+export function armSummary($: Host, host: SummaryHost): void {
   timer?.cancel()
   void $.clock.now().then(
     now => {

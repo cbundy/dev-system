@@ -8,7 +8,7 @@
 // Three ops take v2's meaning (v2 SPEC appendix E), which v2/ops.ts holds: `resume <N...> ["note"]`
 // unparks (P1), `drop` closes the current life's record (E1), and an issue that is not parked is
 // not resumed.
-import type { CommandSpec, ToolSpec } from 'claude-code'
+import type { CommandSpec, ToolSpec } from './host'
 
 import type { PassSummary } from '../types'
 import { EMPTY_CONTROL, loadConfig } from './config'
