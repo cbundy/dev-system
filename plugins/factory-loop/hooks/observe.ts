@@ -173,7 +173,7 @@ export type Observation = {
   spend: Tally | null
 }
 
-// Io: the engine calls observe needs, built by register.ts (the only module that holds $).
+// Io: the engine calls observe needs, built by driver-io.ts over the Host the loop runs on.
 export type Io = {
   now: () => Promise<number>
   run: (argv: string[], init: { cwd: string; env: Record<string, string>; stdin?: string; timeoutMs: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }>

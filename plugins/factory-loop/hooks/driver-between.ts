@@ -1,7 +1,6 @@
 // Between passes: the hooks that feed the ledger (agents' answers and their repair messages, wake
 // turns), the queue they run in, and the bound a tool hook answers within (#558).
-import type { EngineInterface } from 'claude-code'
-
+import type { Host, TurnEnded } from './host'
 import { logLoop, transition } from './act'
 import type { ActEnv } from './act'
 import { completeOff } from './act-off'
@@ -33,7 +32,7 @@ export function hook(work: () => Promise<void>): Promise<void> {
 // (v2 SPEC 13.11.1, 13.11.3: observe and off log no real event and keep no ledger), once the ledger is
 // loaded: by this module already, or now (an answer that comes before the first pass after a
 // reload).
-export async function ledgerFor($: EngineInterface): Promise<Runtime | null> {
+export async function ledgerFor($: Host): Promise<Runtime | null> {
   if (S.headless) return null
   const rt = S.lastRt ?? (await runtime($).catch(() => null))
   if (rt === null || rt.repo === '' || rt.mode !== 'act' || (await killed($))) return null
@@ -46,7 +45,7 @@ export async function ledgerFor($: EngineInterface): Promise<Runtime | null> {
 // (observe, off, the kill switch, a session no person reaches); 'loading': it has not loaded one
 // yet (no pass since this module loaded, the store unread, the act lock another session's).
 // Nothing is loaded here, so a call never waits on ensureLedger.
-export async function held($: EngineInterface): Promise<Runtime | 'none' | 'loading'> {
+export async function held($: Host): Promise<Runtime | 'none' | 'loading'> {
   if (S.headless) return 'none'
   const rt = S.lastRt
   if (rt === null) return 'loading'
@@ -59,7 +58,7 @@ export async function held($: EngineInterface): Promise<Runtime | 'none' | 'load
 // dispatch has ended by then. A call that changed the ledger has it saved at once, outside the
 // hook queue (persist keeps its own order), so a reload or a crash before its turn in the queue
 // never loses it: its entry would be marked lost and its work redone.
-export function later($: EngineInterface, after: After) {
+export function later($: Host, after: After) {
   if (after.run !== undefined) {
     if (S.saveNow !== null) S.saveNow(after.rt)
     else void persist($, after.rt)
@@ -69,7 +68,7 @@ export function later($: EngineInterface, after: After) {
 }
 
 // afterwards: one After, in the hook queue.
-export async function afterwards($: EngineInterface, after: After) {
+export async function afterwards($: Host, after: After) {
   const env = hookEnv($, after.rt, await $.clock.now())
   const notes = after.run === undefined ? [] : await after.run(env)
   if (after.line !== undefined) await appendLine($, after.rt, after.line([...notes, ...env.problems]))
@@ -80,7 +79,7 @@ export async function afterwards($: EngineInterface, after: After) {
 // pass. It changes nothing and writes nothing unless this session still holds the loaded ledger and the
 // act lock; a completion for an attempt that already ended is dropped. One decision-log line names it,
 // the trace gets its row, a rate limit is left for the next pass's backoff, and a pass is pinged.
-export function offPassDone($: EngineInterface, rt: Runtime, done: OffDone): Promise<void> {
+export function offPassDone($: Host, rt: Runtime, done: OffDone): Promise<void> {
   return hook(async () => {
     let applied = false
     if (live.loaded && live.repo === rt.repo) {
@@ -109,7 +108,7 @@ export function kept(moved: readonly LedgerEntry[]) {
 // (#558); past it, `late`. The work calls claim() just before it changes anything, and changes
 // nothing when it returns false: the bound has passed, so a call answered late changed nothing. A
 // claimed call still unanswered at the bound (a write that hangs) answers `unsure`.
-export function bounded($: EngineInterface, work: (claim: Claim) => Promise<OpAnswer>, late: OpAnswer, unsure: OpAnswer = late): Promise<OpAnswer> {
+export function bounded($: Host, work: (claim: Claim) => Promise<OpAnswer>, late: OpAnswer, unsure: OpAnswer = late): Promise<OpAnswer> {
   let at: 'open' | 'claimed' | 'late' = 'open'
   const claim = () => {
     if (at === 'open') at = 'claimed'
@@ -135,12 +134,12 @@ export function bounded($: EngineInterface, work: (claim: Claim) => Promise<OpAn
 
 // actsNow: the loop may start something (a reminder): act mode, no kill switch, and no restart
 // asked for without a wind-down request (with one the loop keeps acting in wind-down).
-export async function actsNow($: EngineInterface, rt: Runtime): Promise<boolean> {
+export async function actsNow($: Host, rt: Runtime): Promise<boolean> {
   return rt.mode === 'act' && (S.restartAsked === null || S.restartRequestAt !== null) && !(await killed($))
 }
 
-// turn.start: a wake's own turn takes its turn id.
-export async function turnStarted($: EngineInterface, said: string, turnId: string) {
+// turnStarted: a wake's own turn takes its turn id.
+export async function turnStarted($: Host, said: string, turnId: string) {
   if (!/^(JUDGE|TASK|TELL) /m.test(said)) return
   const rt = await ledgerFor($)
   if (rt === null) return
@@ -150,11 +149,9 @@ export async function turnStarted($: EngineInterface, said: string, turnId: stri
   for (const e of live.ledger) if (e.turnId === turnId && !delivered.has(attemptOf(e))) delivered.set(attemptOf(e), now)
 }
 
-export type TurnEnded = { turnId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error' }
-
-// turn.complete of the main loop: answers close their wakes, a tell's turn delivers it, and an
-// unanswered wake gets its one reminder (act.ts wakeEnded); then a ping.
-export async function mainTurnEnded($: EngineInterface, e: TurnEnded) {
+// mainTurnEnded: a turn of the main conversation ended: answers close their wakes, a tell's turn
+// delivers it, and an unanswered wake gets its one reminder (act.ts wakeEnded); then a ping.
+export async function mainTurnEnded($: Host, e: TurnEnded) {
   const rt = await ledgerFor($)
   if (rt === null) return
   const env = hookEnv($, rt, await $.clock.now())
@@ -171,10 +168,10 @@ export async function mainTurnEnded($: EngineInterface, e: TurnEnded) {
   }
 }
 
-// turn.complete of an agent of the loop: its answer recorded (act-between.ts agentAnswered), then a ping.
-// An unreadable one first gets its one repair message, while the loop may start things (#548). The
-// decision log says which path each answer took (answerLine).
-export async function agentTurnEnded($: EngineInterface, e: TurnEnded & { agentId: string }) {
+// agentTurnEnded: a turn of an agent of the loop ended: its answer recorded (act-between.ts
+// agentAnswered), then a ping. An unreadable one first gets its one repair message, while the loop
+// may start things (#548). The decision log says which path each answer took (answerLine).
+export async function agentTurnEnded($: Host, e: TurnEnded & { agentId: string }) {
   // a dry-run stamp's reader (driver-stamp.ts) is no ledger entry: its notice goes out in any mode
   if (await stampEnded($, e)) return
   const rt = await ledgerFor($)
@@ -221,10 +218,10 @@ export function answerLine(r: Answered): Record<string, unknown> | null {
 
 // repairTo: the one repair message to an agent of the loop, which resumes it with its transcript
 // once its turn has ended (#548); null once queued, else why not. The engine resumes an agent only
-// as a type it offers the model, and the loop hides its own (agent.offer below), so the agent's
+// as a type it offers the model, and the loop hides its own (hooks/claude.ts), so the agent's
 // type is offered while the message is on its way: hidden, the engine refused every repair of
 // testbed run 3 ("is not offered in this session", #559).
-export async function repairTo($: EngineInterface, agentId: string, text: string, type: `${string}:${string}`): Promise<string | null> {
+export async function repairTo($: Host, agentId: string, text: string, type: `${string}:${string}`): Promise<string | null> {
   const subagent = type
   resuming.set(subagent, (resuming.get(subagent) ?? 0) + 1)
   try {
@@ -243,7 +240,7 @@ export async function repairTo($: EngineInterface, agentId: string, text: string
 // lost with its attempt given back, as a drop within the grace uses none (wake.ts), so plan asks
 // again; its loop event says so, since its start was logged. A wake whose turn already started is
 // left alone (a reminder's drop changes nothing).
-export async function lateDrop($: EngineInterface, prompt: string, why: string) {
+export async function lateDrop($: Host, prompt: string, why: string) {
   const id = /\bid=(\S+)/.exec(prompt.split('\n', 1)[0] ?? '')?.[1]
   if (id === undefined) return
   await hook(async () => {
@@ -263,8 +260,8 @@ export async function lateDrop($: EngineInterface, prompt: string, why: string) 
   })
 }
 
-// releaseLock: at session.end this session's lease expires, so the next session acts at once.
-export async function releaseLock($: EngineInterface, sessionId: string) {
+// releaseLock: as the session ends its lease expires, so the next session acts at once.
+export async function releaseLock($: Host, sessionId: string) {
   if (!S.heldLock || S.lastRt === null) return
   const loopDir = S.lastRt.loopDir
   await lockOp(async () => releaseActLock(lockIo($), actLockPath(loopDir), sessionId, await $.clock.now()))

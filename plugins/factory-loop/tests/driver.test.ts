@@ -1707,6 +1707,15 @@ describe('act mode: the owner\'s controls (v2 SPEC 13.4.3, D-38)', () => {
     expect(await factoryOp($, 'pause')).toMatchObject({ text: 'pause: takes one issue number. Usage: pause <N>' })
   })
 
+  test("/factory help names the control tool as the model calls it, from the command and from the tool", ENGINE_TEST, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    host(on, { config: ACT, run: factory().run })
+    await $.session.start(START)
+    const help = (await factoryOp($, 'help')).text
+    expect(help).toContain('the same ops through mcp__factory-loop__control with { "op": "<op>" }.')
+    expect(await $.tool.call({ tool: 'mcp__factory-loop__control', op: 'help' })).toMatchObject({ result: help })
+  })
+
   test('/factory config shows the settings of the last pass, not the files as they are now (#698)', ENGINE_TEST, async ($, on) => {
     const clock = mock.clock(on, { now: NOW })
     const { run } = factory()

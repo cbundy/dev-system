@@ -5,7 +5,6 @@
 // GitHub, the events, the store and the ledger as they were.
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
-import type { EngineInterface } from 'claude-code'
 
 import { CONTROL_TOOL, FACTORY_COMMAND, HINT_OPS, MEANING, OPS, USAGE, formatOp, helpText, hintText, issuesOf, parseOp } from '../hooks/control'
 import { checkIntake } from '../hooks/v2/contracts-intake.mjs'
@@ -14,6 +13,7 @@ import { S } from '../hooks/driver-state'
 import { INTAKE_AGENT, parseIntakeAnswer, readIssue, stampNotice, startingText, topLevelListing } from '../hooks/v2/intake'
 import { COMMAND_RULE } from '../hooks/v2/prompts-triage'
 import { intakePrompt } from '../hooks/v2/prompts-intake'
+import type { Host as LoopHost } from '../hooks/host'
 import type { Runtime } from '../hooks/observe'
 import { NOW } from './fixtures'
 import { LOOP_DIR, REPO, agentDone, host, ENGINE_TEST } from './host'
@@ -355,7 +355,7 @@ function fake(over: { read?: { exitCode: number; stdout: string; stderr: string 
         return {}
       },
     },
-  } as unknown as EngineInterface
+  } as unknown as LoopHost
   const rt = { repo: REPO, cwd: '/work', env: {}, loopDir: LOOP_DIR, config: { intakeModel: 'haiku', intakeAreas: AREAS } } as unknown as Runtime
   return {
     $,
@@ -391,7 +391,7 @@ describe('a stamp from the reply to the notice (driver-stamp.ts, fake $)', () =>
     const f = fake()
     expect(await stamp(f)).toBe('Stamping #12 with haiku, dry run: its answer follows when the reader ends.')
     expect(f.spawns).toHaveLength(1)
-    expect(f.spawns[0]).toMatchObject({ subagentType: INTAKE_AGENT, model: 'haiku' })
+    expect(f.spawns[0]).toMatchObject({ type: INTAKE_AGENT, model: 'haiku' })
     expect(String(f.spawns[0]?.prompt)).toContain('Body of issue 12.')
     expect(String(f.spawns[0]?.prompt)).toContain('docs\nplugins')
     expect(startStamp(f.rt, 12, NOW)).toBe('already stamping #12')

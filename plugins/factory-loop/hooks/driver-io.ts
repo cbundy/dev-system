@@ -1,14 +1,14 @@
 // The driver's engine calls: the runtime one pass runs with, the IO that observe and the act half
-// work through (closures over $, which only the driver modules and register.ts hold), the act lock's
+// work through (closures over $, the Host, which only the driver modules and register.ts hold), the act lock's
 // IO, the decision log's appends, and the kill switch. Part of register.ts's driver (driver-state.ts).
-import type { AgentSpawnArgs, EngineInterface } from 'claude-code'
-
+import type { Host } from './host'
 import { gateLimits, jsonObject } from './config'
 import { DEFAULT_POOL_SIZE, RUNTIME_KEYS } from './config-keys'
 import type { ViewInputs } from './config-view'
 import { settingPair, withFallback } from './tool-name.mjs'
 import { loopBaseOf, loopDirOf } from './contract.mjs'
 import type { FileIo } from './control'
+import { STOP_NAME } from './exec'
 import type { ActIo } from './exec'
 import type { Io, Runtime } from './observe'
 import { noteRun, writeGithubHealth } from './github-health'
@@ -30,7 +30,7 @@ import { clearHeld } from './session-hold'
 import { DEFAULT_TOOLS_DIR, RENAME_TIMEOUT_MS, S, SPAWN_TIMEOUT_MS, STOP_TIMEOUT_MS, SUBMIT_GRACE_MS, live, liveV2, ping, settingsCache } from './driver-state'
 import type { AgentRow, Options } from './driver-state'
 
-export async function text($: EngineInterface, path: string): Promise<string | null> {
+export async function text($: Host, path: string): Promise<string | null> {
   try {
     return (await $.fs.exists(path)) ? String(await $.fs.read(path)) : null
   } catch {
@@ -40,20 +40,13 @@ export async function text($: EngineInterface, path: string): Promise<string | n
 
 export const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
-// configDir: CLAUDE_CONFIG_DIR, else ~/.claude, with no doubled or trailing /: every path the loop
-// issues is built on it, and the answer script refuses a path that is not plain.
-export async function configDir($: EngineInterface) {
-  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${(await $.env.get('HOME')) || '~'}/.claude`
-  return dir.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1')
-}
-
 // runtime: the settings one pass runs with (v2 SPEC 13.4.1): plugin options, then the workspace
-// file ${CLAUDE_CONFIG_DIR}/factory-loop/config.json, then the repo's .claude/factory-loop.json.
+// file <config folder>/factory-loop/config.json, then the repo's .claude/factory-loop.json.
 // env is every command's base environment: the repo, the configured labels (fabriek-claim
 // and fabriek-sweep read them), the regime and the loop's session id (fabriek-event stamps them on every event), binDir ahead of PATH when the workspace file names one (a
 // testbed runs the branch's own CLIs), CALLUM_FLOW_LINKAGE_BIN=<toolsDir>/check-pr-linkage.sh when the workspace file names a toolsDir (the merge guard's link check then runs the checkout's script), and the event sink when the mode is not act.
-export async function runtime($: EngineInterface): Promise<Runtime & ViewInputs> {
-  const dir = await configDir($)
+export async function runtime($: Host): Promise<Runtime & ViewInputs> {
+  const dir = await $.session.configDir()
   const base = loopBaseOf(dir)
   const file = jsonObject(await text($, `${base}/config.json`))
   const pick = (key: keyof Options) => (typeof file[key] === 'string' && file[key] !== '' ? file[key] : S.options[key])
@@ -92,7 +85,7 @@ export async function runtime($: EngineInterface): Promise<Runtime & ViewInputs>
   if (binDir !== '') env.PATH = `${binDir}:${(await $.env.get('PATH')) || '/usr/local/bin:/usr/bin:/bin'}`
   const toolsDir = str(file.toolsDir)
   if (toolsDir !== '') Object.assign(env, settingPair('LINKAGE_BIN', `${toolsDir.replace(/(.)\/$/, '$1')}/check-pr-linkage.sh`))
-  if (session !== '') env.CLAUDE_SESSION_ID = session
+  Object.assign(env, $.session.env(session))
   if (sink !== null) env.CALLUM_EVENTS_DIR = sink
   return {
     mode,
@@ -122,16 +115,16 @@ export async function runtime($: EngineInterface): Promise<Runtime & ViewInputs>
 }
 
 // settingsIo and v2StoreIo: what v2/settings.ts and v2/store.ts run on.
-export function settingsIo($: EngineInterface): SettingsIo {
+export function settingsIo($: Host): SettingsIo {
   return { run: (argv, opts) => $.process.run(argv, opts), now: () => $.clock.now() }
 }
 
-export function v2StoreIo($: EngineInterface): V2StoreIo {
+export function v2StoreIo($: Host): V2StoreIo {
   return { get: key => $.store.get(key), set: (key, value) => $.store.set(key, value), now: () => $.clock.now() }
 }
 
 // originOf: the GitHub repo (owner/name) the checkout's origin names, or '' when it names none.
-export async function originOf($: EngineInterface, checkout: string, env?: Record<string, string>): Promise<string> {
+export async function originOf($: Host, checkout: string, env?: Record<string, string>): Promise<string> {
   try {
     const r = await $.process.run(['git', 'remote', 'get-url', 'origin'], env === undefined ? { cwd: checkout, timeoutMs: 10_000 } : { cwd: checkout, env, timeoutMs: 10_000 })
     return r.exitCode === 0 ? (r.stdout.trim().match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?$/)?.[1] ?? '') : ''
@@ -158,13 +151,13 @@ export function message(err: unknown): string {
 }
 
 // runner: $.process.run with the fabriek names' fallback to the old ones (tool-name.mjs, #1359).
-function runner($: EngineInterface): EngineInterface['process']['run'] {
-  return withFallback((argv: string[], init: Parameters<EngineInterface['process']['run']>[1]) => $.process.run(argv, init)) as EngineInterface['process']['run']
+function runner($: Host): Host['process']['run'] {
+  return withFallback((argv: string[], init: Parameters<Host['process']['run']>[1]) => $.process.run(argv, init)) as Host['process']['run']
 }
 
-// io: the engine calls observe makes, as closures over $ (the validator keeps $ in this file).
+// io: the engine calls observe makes, as closures over $.
 // The agent list is read once per pass, before observe (listAgents).
-export function io($: EngineInterface, agents: AgentRow[]): Io {
+export function io($: Host, agents: AgentRow[]): Io {
   return {
     now: () => $.clock.now(),
     run: async (argv, init) => noteRun(await runner($)(argv, init), await $.clock.now()),
@@ -176,7 +169,7 @@ export function io($: EngineInterface, agents: AgentRow[]): Io {
 }
 
 // githubHealth: an acting pass writes github.json (github-health.ts); returns the problems for the decision log.
-export async function githubHealth($: EngineInterface, loopDir: string, repo: string): Promise<string[]> {
+export async function githubHealth($: Host, loopDir: string, repo: string): Promise<string[]> {
   try {
     const now = await $.clock.now()
     return await writeGithubHealth({ run: (argv, init) => $.process.run(argv, init), read: path => text($, path) }, loopDir, repo, now)
@@ -186,13 +179,13 @@ export async function githubHealth($: EngineInterface, loopDir: string, repo: st
 }
 
 // actIo: the engine calls the act half makes (exec.ts ActIo).
-export function actIo($: EngineInterface): ActIo {
+export function actIo($: Host): ActIo {
   return {
     now: () => $.clock.now(),
     run: async (argv, init) => noteRun(await runner($)(argv, init), await $.clock.now()),
     spawnAgent: async input => {
       // an agent step starts in its slot: the companion reads the slot line (v2 SPEC 10.3)
-      const args: AgentSpawnArgs = { subagentType: input.subagentType, prompt: withSlotLine(input.prompt, input.cwd), description: input.description }
+      const args: Parameters<Host['agent']['spawn']>[0] = { type: input.subagentType, prompt: withSlotLine(input.prompt, input.cwd), description: input.description }
       if (input.cwd !== undefined) args.cwd = input.cwd
       if (input.name !== undefined) args.name = input.name
       if (input.model !== undefined) args.model = input.model
@@ -200,12 +193,7 @@ export function actIo($: EngineInterface): ActIo {
       if (r.deny !== undefined) return { deny: r.deny }
       return r.agentId === undefined ? {} : { agentId: r.agentId }
     },
-    stopAgent: async agentId => {
-      const r = await within($, STOP_TIMEOUT_MS, $.tool.call({ tool: 'TaskStop', task_id: agentId }), 'TaskStop')
-      if (r.deny !== undefined) return { stopped: false, error: r.deny }
-      if (r.isError === true) return { stopped: false, error: r.text ?? 'TaskStop reported an error' }
-      return { stopped: true }
-    },
+    stopAgent: agentId => within($, STOP_TIMEOUT_MS, $.agent.stop(agentId), STOP_NAME),
     submit: async prompt => {
       const settled = $.prompt.submit({ text: prompt }).then(
         r => (r.drop === undefined ? null : `dropped: ${r.drop}`),
@@ -248,17 +236,17 @@ export function actIo($: EngineInterface): ActIo {
 
 // v2Io: the live records for the transition executor, stored after every ledger save queued
 // before them (v2/store.ts), the driver's ping and the live ledger (v2 SPEC 3.3, 4.6).
-export function v2Io($: EngineInterface): V2Io {
+export function v2Io($: Host): V2Io {
   return v2IoOf(liveV2, v2StoreIo($), { ready: () => live.loaded && S.lastRt !== null, write: save => afterSaves($, S.lastRt, save), ping: why => ping(why), ledger: () => live.ledger })
 }
 
-export function fileIo($: EngineInterface): FileIo {
+export function fileIo($: Host): FileIo {
   return { readFile: path => text($, path), writeFile: (path, body) => $.fs.write(path, body) }
 }
 
 // lockIo: the act lock's reads and its one compare-and-set command (rails.ts LOCK_CAS_SCRIPT),
 // timed when a traced pass writes it.
-export function lockIo($: EngineInterface, tr: Tracer | null = null): LockIo {
+export function lockIo($: Host, tr: Tracer | null = null): LockIo {
   return {
     readFile: path => text($, path),
     cmd: (argv, init) =>
@@ -273,13 +261,13 @@ export function lockOp<T>(work: () => Promise<T>): Promise<T> {
   return run
 }
 
-export async function append($: EngineInterface, path: string, line: string) {
+export async function append($: Host, path: string, line: string) {
   await $.process.run(['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat >> "$1"', 'sh', path], { stdin: line, timeoutMs: 10_000 })
 }
 
 // appendLine: one more decision-log line, beside the pass lines: an owner op, a turn's
 // problems, a pass that threw (v2 SPEC 13.12).
-export async function appendLine($: EngineInterface, rt: Runtime, line: Record<string, unknown>) {
+export async function appendLine($: Host, rt: Runtime, line: Record<string, unknown>) {
   const at = new Date(await $.clock.now()).toISOString()
   await append($, `${rt.loopDir}/decisions-${at.slice(0, 10)}.jsonl`, JSON.stringify({ v: 1, at, ...line }) + '\n').catch(() => undefined)
 }
@@ -290,16 +278,16 @@ export function offTitle(rt: Runtime): string {
 }
 
 // setTitle: wants the title and returns at once; the rename runs off the pass (title-flight.ts).
-export function setTitle($: EngineInterface, title: string) {
+export function setTitle($: Host, title: string) {
   flightOf($).want(title)
 }
 
 // flightOf: the one title flight of this engine. A rename that succeeds starts the throttle window
 // (v2 SPEC 13.9.1); its time and status, and its error when it failed, go to the next trace record.
-function flightOf($: EngineInterface): TitleFlight {
+function flightOf($: Host): TitleFlight {
   // the engine of the latest call renames; the flight itself outlives the engine handed to a call
   S.renamer = async title => {
-    await within($, RENAME_TIMEOUT_MS, $.command.run({ command: 'rename', args: title }), 'rename')
+    await within($, RENAME_TIMEOUT_MS, $.session.rename(title), 'rename')
   }
   S.clockNow = () => $.clock.now()
   if (S.titleFlight === null) {
@@ -334,7 +322,7 @@ export function wakeIdAt(now: Ms): string {
 // stands as it did at the load (a session the rails keep in observe, sending a notice). A lease
 // another session wrote since, live or expired, means that session kept the ledger meanwhile: this
 // one never writes over it, and reloads the store before it acts again.
-export async function mayWrite($: EngineInterface, rt: Runtime): Promise<boolean> {
+export async function mayWrite($: Host, rt: Runtime): Promise<boolean> {
   try {
     const now = await text($, actLockPath(rt.loopDir))
     return parseLease(now)?.session === (await $.session.id()) || now === live.basis
@@ -345,7 +333,7 @@ export async function mayWrite($: EngineInterface, rt: Runtime): Promise<boolean
 
 // afterSaves: a store write queued after every save before it, run only while this session may
 // still write the store (mayWrite); whether it ran without error.
-export function afterSaves($: EngineInterface, rt: Runtime | null, write: () => Promise<void>): Promise<boolean> {
+export function afterSaves($: Host, rt: Runtime | null, write: () => Promise<void>): Promise<boolean> {
   const run = S.saving.then(async (): Promise<boolean> => {
     if (rt === null || !(await mayWrite($, rt))) return false
     await write()
@@ -359,6 +347,6 @@ export function afterSaves($: EngineInterface, rt: Runtime | null, write: () => 
 }
 
 // killed: the kill switch exists (v2 SPEC 13.11.3).
-export async function killed($: EngineInterface): Promise<boolean> {
-  return $.fs.exists(`${await configDir($)}/factory-loop/OFF`)
+export async function killed($: Host): Promise<boolean> {
+  return $.fs.exists(`${await $.session.configDir()}/factory-loop/OFF`)
 }

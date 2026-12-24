@@ -1,5 +1,5 @@
 // The owner's controls (v2 SPEC 13.4.3; DECISIONS D-15, D-16, D-33, D-35, D-38). `/factory <op>` and
-// the control tool (mcp__factory-loop__control, input { op }) take the same op text: parseOp
+// the control tool (CONTROL_TOOL, input { op }) take the same op text: parseOp
 // reads it, applyOp returns the new Control (the old one is never changed) with the effects the
 // driver carries out and the one line the command or tool answers, and runOp makes the round
 // trip over ActIo's readFile and writeFile: `<loop dir>/control.json`, which observe reads each
@@ -8,7 +8,7 @@
 // Three ops take v2's meaning (v2 SPEC appendix E), which v2/ops.ts holds: `resume <N...> ["note"]`
 // unparks (P1), `drop` closes the current life's record (E1), and an issue that is not parked is
 // not resumed.
-import type { CommandSpec, ToolSpec } from 'claude-code'
+import type { CommandSpec, ToolSpec } from './host'
 
 import type { PassSummary } from '../types'
 import { EMPTY_CONTROL, loadConfig } from './config'
@@ -84,8 +84,8 @@ function bad(name: OpName, why?: string): Parsed {
   return { ok: false, error: `${why === undefined ? '' : `${name}: ${why}. `}Usage: ${USAGE[name]}` }
 }
 
-function helpOf(op: { topic?: HelpTopic }): string {
-  return op.topic === 'config' ? configHelpText() : helpText()
+function helpOf(op: { topic?: HelpTopic }, tool?: string): string {
+  return op.topic === 'config' ? configHelpText() : helpText(tool)
 }
 
 function allUsage(): string {
@@ -433,6 +433,8 @@ export type OpFrom = {
   parked?: readonly number[] | null
   view?: ConfigView | null
   restartCheck?: () => Promise<RestartCheck>
+  // what the model calls the control tool, for the help
+  tool?: string
 }
 
 // What `/factory` or the tool answers. ping: something changed (control.json, the mode, trace, or
@@ -469,7 +471,7 @@ export async function runOp(io: FileIo, paths: ControlPaths, input: string, now:
   const parsed = parseOp(input)
   if (!parsed.ok) return refused(parsed.error)
   // help reads and writes nothing, and an agent may ask for it as it may for the status
-  if (parsed.op.op === 'help') return { ok: true, text: helpOf(parsed.op), op: null, control: null, ping: false, retryIssue: null, mode: null, logged: null }
+  if (parsed.op.op === 'help') return { ok: true, text: helpOf(parsed.op, from.tool), op: null, control: null, ping: false, retryIssue: null, mode: null, logged: null }
   let op = parsed.op
   let aside = ''
   if (op.op === 'unpark') {
@@ -555,7 +557,7 @@ export const FACTORY_COMMAND: CommandSpec = {
   immediate: true,
 }
 
-// mcp__factory-loop__control: the same ops for the model, when the owner says so in chat (the
+// The control tool: the same ops for the model, when the owner says so in chat (the
 // judge skill's Owner chat section). Behind ToolSearch, as the answer tool is, so it costs the
 // prompt nothing between directives.
 export const CONTROL_TOOL: ToolSpec = {

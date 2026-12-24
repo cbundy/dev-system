@@ -68,7 +68,7 @@ export const STEP_ROLE: Readonly<Record<AgentStep, Role>> = { design: 'reader', 
 export const STEP_CLASS: Readonly<Record<AgentStep, ActionClass>> = { design: 'develop', build: 'develop', review: 'drive', fix: 'drive', triage: 'drive' }
 
 // The loop-owned agent type each step spawns (5.2, 8.3, 8.7). The model is never offered them
-// (register.ts agent.offer). designer-v2 is renamed designer at the delete wave.
+// (hooks/claude.ts agent.offer). designer-v2 is renamed designer at the delete wave.
 export const STEP_AGENT: Readonly<Record<AgentStep, `factory-loop:${string}`>> = {
   design: 'factory-loop:designer-v2',
   build: 'factory-loop:builder',

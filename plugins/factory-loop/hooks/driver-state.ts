@@ -3,8 +3,6 @@
 // reassigns cannot be imported by name, so every reassigned value is a field of the one holder,
 // `S`; the collections that are only mutated stay exported under their own names. Nothing here
 // imports another driver module, and `ping` reads only `S.ask`, so every driver module can use it.
-import type { EngineInterface } from 'claude-code'
-
 import type { ActEnv, Between, Live } from './act'
 import type { ViewInputs } from './config-view'
 import { emptyCache } from './observe'

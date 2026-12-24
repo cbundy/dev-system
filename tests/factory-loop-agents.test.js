@@ -95,7 +95,7 @@ test("no v2 prompt template names axi, no-mistakes or implement-issue", () => {
 });
 
 test("the model is never offered the loop's own agent types, but while the loop's own repair message resumes one (#559)", () => {
-  const register = read(`${HOOKS}/register.ts`);
+  const register = read(`${HOOKS}/claude.ts`);
   // v2's (STEP_AGENT) and the intake reader (INTAKE_AGENT), hidden in one loop
   assert.match(register, /for \(const agent of new Set\(\[\.\.\.Object\.values\(STEP_AGENT\), INTAKE_AGENT\]\)\) \{\n\s*on\('agent\.offer', \{ agent \}, \(\$, e, next\) => \(resuming\.has\(e\.agent\) \? next\(e\) : \{ isOffered: false \}\)\)/);
   assert.ok(V2_TYPES.includes("factory-loop:triage"));
