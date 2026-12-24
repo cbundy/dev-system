@@ -122,6 +122,8 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
     const parent = parentID === undefined ? null : await whoIs(parentID)
     if (parent?.kind === 'refused') return { ...who, kind: 'refused', why: parent.why }
     const first = (await ctx.session.context({ sessionID: id })).find(m => m.type === 'user')?.text ?? text
+    // nothing said yet: whose it is shows with its first message
+    if (first === '') sessions.delete(id)
     const r = await companion.agentStarting(host, { type: loops.has(agent) ? `factory-loop:${agent}` : agent, prompt: first, name: title, parentAgentId: parentID })
     if (r === null) return { ...who, kind: 'other' }
     if ('deny' in r) return { ...who, kind: 'refused', why: r.deny }
@@ -141,7 +143,7 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
 
   // --- every call -------------------------------------------------------------------------------------------
 
-  // the calls under way, by their id: a question about one says what it is about in OpenCode's words alone
+  // the agents' calls under way, by their id: a question about one says what it is about in OpenCode's words alone
   const underWay = new Map<string, ToolCall>()
 
   // refusalOf: why a call may not go ahead, or null; the companion's own command and time limit are in the call
@@ -158,7 +160,7 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
     const agent = isOurs || who.isChild ? { id: e.sessionID, type: who.agent } : undefined
     const refused = (await opencodeRefusal(call, cwd, machine)) ?? (await scriptRefusal(host.process.run, FABRIEK, guards, hookInputs({ call, cwd }, e.sessionID, agent), folder))
     if (refused !== null) return refused
-    underWay.set(e.id, call)
+    if (isOurs) underWay.set(e.id, call)
     if (r !== null) e.input = { ...(e.input as object), ...(r.command === undefined ? {} : { command: r.command }), ...(r.timeoutMs === undefined ? {} : { timeout: r.timeoutMs }) }
     return null
   }
@@ -203,7 +205,11 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
 
   // --- questions --------------------------------------------------------------------------------------------
 
-  const unanswered = async (call: ToolCall, reason: string): Promise<string> => (await companion.permissionAsked(host, call, { reason }))?.deny ?? promptReason(call, { reason }, ENGINE)
+  // unanswered: what the agent is told, also when the companion cannot write the question down
+  async function unanswered(call: ToolCall, reason: string): Promise<string> {
+    const r = await companion.permissionAsked(host, call, { reason }).catch((err: unknown) => void note(`a question of ${call.agentId} was not written down: ${messageOf(err)}`))
+    return r?.deny ?? promptReason(call, { reason }, ENGINE)
+  }
 
   const askedAbout = (e: Asked): ToolCall => underWay.get(e.source?.id ?? '') ?? { tool: e.action, input: { resources: e.resources }, agentId: e.sessionID, kind: 'other', paths: [], isBackground: false }
 
@@ -240,7 +246,10 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
     while (!over.signal.aborted) {
       try {
         for await (const e of ctx.event.subscribe({ types: ['permission.asked', 'session.execution.interrupted'], signal: over.signal })) {
-          if (e.type === 'session.execution.interrupted') cut.add(e.data.sessionID)
+          if (e.type === 'session.execution.interrupted') {
+            cut.add(e.data.sessionID)
+            for (const [id, call] of underWay) if (call.agentId === e.data.sessionID) underWay.delete(id)
+          }
           // each folder's copy answers for its own
           else if (e.location?.directory === folder) void answer(e.data).catch(failed)
         }

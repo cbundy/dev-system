@@ -207,6 +207,8 @@ async function startServer(binary: string, dir: string, o: ServeOptions, started
     PATH: process.env.PATH ?? '',
     HOME: home,
     TMPDIR: path.join(home, 'tmp'),
+    // where the plugin's rules write an event is a folder of the machine's own otherwise
+    CALLUM_EVENTS_DIR: path.join(home, 'events'),
     TERM: 'xterm-256color',
     OPENCODE_DISABLE_MODELS_FETCH: '1',
     OPENCODE_DISABLE_FILEWATCHER: '1',

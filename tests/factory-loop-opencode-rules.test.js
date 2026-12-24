@@ -1,14 +1,13 @@
 "use strict";
 
-// The slot rules on OpenCode (#1411, plugins/factory-loop-opencode/rules.ts), in three ways:
+// The slot rules on OpenCode (#1411, plugins/factory-loop-opencode/rules.ts), in two ways:
 //
 // - every case that the companion's own tests hold Claude Code to (plugins/factory-loop-workspace/tests/
 //   verdicts.ts), and every one of the fabriek plugin's guard scripts' tests, put to the OpenCode adapter: the
 //   same verdict, from the same list. The adapter is the real one, in a real checkout, on an OpenCode played here.
 // - what the adapter does when something fails, or is not what it knows: the call is refused.
-// - what only a real server shows, on a server with a scripted model: that nothing waits for a person, what a
-//   command's environment holds, and that no agent starts without the rules. The engine checks
-//   (tests/engine-checks-opencode.test.js) show the rest there.
+//
+// What only a real server shows is in tests/factory-loop-opencode-rules-server.test.js.
 const { test, before, after, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -428,6 +427,12 @@ test("a helper has its agent's rules, and an agent outside its slot does not sta
   again.sessions.set(id, o.sessions.get(id));
   assert.match((await again.call(id, "write", { path: `${main}/x`, content: "x" })).deny, /outside your slot/);
 
+  // a session is judged by its first message, whatever happened in it before that
+  o.sessions.set("ses_quiet", { agent: "builder", title: NAME, location: { directory: slot }, messages: [] });
+  assert.equal((await o.call("ses_quiet", "write", { path: `${main}/x`, content: "x" })).deny, undefined);
+  await o.hooks.prompt({ sessionID: "ses_quiet", prompt: { text: `factory-slot: ${slot}\nYou are the builder.` } });
+  assert.match((await o.call("ses_quiet", "write", { path: `${main}/x`, content: "x" })).deny, /outside your slot/);
+
   const astray = await o.open({ at: main });
   assert.match(astray.deny, /was started in .*dev-system, which is not its slot/);
   assert.match((await o.call(astray.id, "read", { path: "x" })).deny, /not its slot/);
@@ -477,17 +482,22 @@ test("each copy takes the tool away and cleans the environment, and the main che
   const { processIdOf } = await import(path.join(COMPANION, "hooks", "register.ts"));
   const { OPENCODE_WORDS } = await import(path.join(PLUGIN, "words.ts"));
   const folder = path.join(dir, "home", ".config", "opencode", "factory-loop", "workspace");
-  for (const at of [slot, main]) {
-    const o = await opencode({ folder: at });
+  const storage = new Map();
+  let text;
+  for (const at of [main, slot]) {
+    const o = await opencode({ folder: at, storage });
     assert.deepEqual(o.removed, ["opencode_worktree_remove"]);
     const env = { OPENCODE_SERVER_PASSWORD: "p", OPENROUTER_API_KEY: "k", OPENCODE_API_KEY: "k", OPENCODE_AUTH_CONTENT: "{}", GH_TOKEN: "t", HOME: "/h", TMPDIR: "/t" };
     o.hooks["create.before"]({ env });
     assert.deepEqual(Object.entries(env).filter(([, value]) => value !== undefined).map(([name]) => name), ["GH_TOKEN", "HOME", "TMPDIR"]);
     assert.equal(fs.existsSync(folder), at === main);
+    if (at !== main) continue;
+    const [file] = fs.readdirSync(folder);
+    text = fs.readFileSync(path.join(folder, file), "utf8");
+    o.undo();
+    fs.rmSync(folder, { recursive: true });
   }
   // as the loop reads it, for this process and no other
-  const [file] = fs.readdirSync(folder);
-  const text = fs.readFileSync(path.join(folder, file), "utf8");
   const me = processIdOf(fs.readFileSync("/proc/self/stat", "utf8"));
   const read = (process) => workspaceRead(text, JSON.parse(text).session, process, Date.now(), OPENCODE_WORDS);
   assert.equal(read(me).ok, true, JSON.stringify(read(me)));

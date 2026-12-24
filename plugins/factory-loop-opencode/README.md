@@ -1,8 +1,9 @@
 # factory-loop-opencode
 
 The factory loop inside an [OpenCode](https://opencode.ai) server, beside the Claude Code one (epic #1404,
-[handover](../../docs/spikes/opencode-port/HANDOVER.md)). It is being built: the adapter itself is not here
-yet, only the pinned OpenCode, the agents and skills, and the checks that the adapter must pass.
+[handover](../../docs/spikes/opencode-port/HANDOVER.md)). It is being built: the slot rules, the
+agents and skills are here, with the checks that an adapter must pass, and the loop's own part is not yet
+(#1410).
 
 ## The pinned OpenCode
 
@@ -47,8 +48,6 @@ conversation.
 
 What the adapter must still do:
 
-- **Refuse what OpenCode would still ask a person about.** Its `policies` setting, the owner's or a branch's, can
-  turn a call that an agent's rules allow into a question. `ctx.permission.hook('evaluate')` can refuse it (#1411).
 - **Start the server with `OPENCODE_DISABLE_PROJECT_CONFIG=1`.** Without it OpenCode runs the plugins in a
   branch's `.opencode/plugins`, inside the server, and a branch's `opencode.json` can take one of our agents
   away or set `policies`. With it OpenCode no longer shows an agent the repository's `CLAUDE.md`; the prompts
@@ -62,6 +61,42 @@ reader's commands the slot rules refuse `git commit` and `git push`, not one tha
 prepared for the next step, unless git ignores it. The same rules on OpenCode (#1411) will not close this, and the
 engine check `reader-write` tries only the tool that writes. It takes a new rule with a check of its own, or the
 owner's word that it may stay.
+
+## The slot rules
+
+[rules.ts](rules.ts) puts OpenCode's events to the code that guards a slot on Claude Code: the
+[companion](../factory-loop-workspace/README.md)'s rules and the fabriek plugin's guard scripts. Neither knows
+that it runs on OpenCode: [calls.ts](calls.ts) translates each call for them, and [guards.ts](guards.ts) runs the
+scripts. The plugin loads the rules in every folder's copy, **before it defines the agents**:
+
+```ts
+const detach = await attach(ctx, companionOf('OpenCode'))
+await defineAgents(ctx)
+```
+
+A copy whose rules do not load then has no agent to start. The main checkout's copy also writes the handshake,
+and without it the loop holds every agent step.
+
+| Whose session | What it meets |
+| --- | --- |
+| one of the loop's agents, and any helper under it | all of the rules. A call that nobody can judge is refused with a reason: an unknown tool, a file or command that does not read, a guard that fails. So is all that would ask a person |
+| the main conversation, a session that a person starts, in a slot or not, and their sub-agents | the guard scripts and the server's own guard (below), as on Claude Code. OpenCode's questions go to the person |
+
+What only OpenCode needs:
+
+- **The server's own guard.** An agent that runs `opencode` can put a message into any session, past every rule.
+  [forbid-opencode.ts](forbid-opencode.ts) refuses that command, and reads of the server's password, keys,
+  database and process. It reads text, so it stops a slip and a plain try, not an agent set on getting around
+  it: a build tool, a test or a program that starts OpenCode by itself still gets through, and so does text that
+  a command decodes as it runs. Only a server that runs as another user, or elsewhere, closes that.
+- **A clean environment.** `isSecret` in [shared.ts](shared.ts) names the variables that no command gets: the
+  server's password and the model keys. The key of another provider has to be added there.
+- **A command past its time limit is stopped**, with all that it started. OpenCode would move it to the background.
+- **A helper runs on its agent's model.** OpenCode would let the agent pick any other one, whatever it costs.
+
+The verdicts have one list, for both engines:
+[verdicts.ts](../factory-loop-workspace/tests/verdicts.ts). A case added there runs on Claude Code's hooks and
+through OpenCode's, and so does every test of a guard script.
 
 ## The engine checks
 

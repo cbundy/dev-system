@@ -93,5 +93,8 @@ repo root holds `host.ts` to the loop's copy and Claude Code's names to the adap
 runs [the engine checks](../factory-loop-opencode/README.md#the-engine-checks) for these rules, on a stand-in
 engine and on Claude Code.
 
+A new case of what the rules allow or refuse goes into `tests/verdicts.ts`, the one list of them: it then runs
+here and through [OpenCode's adapter](../factory-loop-opencode/README.md#the-slot-rules).
+
 Re-run the workspace probe (`docs/factory-loop/probes/workspace-probe/`) on each Claude Code
 upgrade. Its `companion` case runs this plugin for real beside a stand-in loop.
