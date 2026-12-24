@@ -6,7 +6,9 @@
 #   <path>.test.sh a plain-shell suite
 #   <plugin dir>   a mod: `claude plugin validate` then `claude plugin test`
 #
-# A passing job is silent. A failing job prints its report (what the serial runner used to
+# A passing job is silent, but for the lines of its output that open with `note: `: what it could not
+# check on this machine, which npm test shows above its summary line ($TEST_RESULTS_DIR/note.<pid>).
+# A failing job prints its report (what the serial runner used to
 # print) and exits 1. Node failures count per failing test, written to $TEST_JOB_FAILED for the
 # pool (scripts/test-pool.sh); a node crash, a failing suite or a failing mod counts 1.
 #
@@ -56,4 +58,5 @@ case $id in
     fi
     ;;
 esac
+[ -n "${TEST_RESULTS_DIR:-}" ] && grep '^note: ' "$out" > "$TEST_RESULTS_DIR/note.$$"
 exit 0

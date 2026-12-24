@@ -1,0 +1,16 @@
+{
+  "name": "factory-loop-opencode",
+  "private": true,
+  "description": "The factory loop inside an OpenCode server. bin/opencode.mjs installs the server that is pinned here",
+  "type": "module",
+  "dependencies": {
+    "@opencode/cli": "2.6.7",
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7"
+  },
+  "opencodeServer": {
+    "darwin-arm64": "sha512-mgAUxpX7mVpQRyMUaEFw2/bZI6GiVSr56aCCEShJGHRB+AYIG9bZhj/+v4VCITClBbUVKxu8PV1Q6F2tWAYtHw==",
+    "linux-arm64": "sha512-AorHS/AjYMOe28JI/EWBVpNLf7eQSMpU8sGf8rK8SENixtiKGtYxPRGdwPvNUVtyf+5tuVgiwmmOiZdiS4K1Ug==",
+    "linux-x64": "sha512-4pfpm0qmYurFPWJe30ev/hw6BTub0mgdLkBgqukTsQxwOh/DIF0erJsB0mSbT6VSMJS8i/ZyHlMOQVAvSfbvRA=="
+  }
+}

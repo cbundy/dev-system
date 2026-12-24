@@ -31,6 +31,14 @@ test("the companion's engine types are the loop's, byte for byte", () => {
   assert.ok(companion === loop, "plugins/factory-loop/hooks/host.ts and plugins/factory-loop-workspace/hooks/host.ts differ: change the two together");
 });
 
+test("the engine checks' shared files are the loop's, byte for byte", () => {
+  // plugins/factory-loop/tests/engine/suite.ts says why there are two
+  for (const file of ["suite.ts", "machine.ts", "stand-in.ts", "claude.ts"]) {
+    const [loop, companion] = ["factory-loop", "factory-loop-workspace"].map((p) => fs.readFileSync(path.join(PLUGINS, p, "tests", "engine", file), "utf8"));
+    assert.ok(companion === loop, `tests/engine/${file} differs between plugins/factory-loop and plugins/factory-loop-workspace: change the two together`);
+  }
+});
+
 test("one file of the companion imports claude-code, its adapter, which is the module hooks.json loads", () => {
   assert.ok(files.length >= 14, `${files.length} files read`);
   // any quoted specifier: an import or export (type-only too), import(), require() or a module declaration

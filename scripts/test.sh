@@ -9,7 +9,8 @@
 # Every node step, shell suite and mod is an independent job, run in a pool of at most
 # $TEST_JOBS at once (default: the container-aware CPU count; scripts/test-pool.sh, scripts/test-job.sh).
 #
-# Quiet on success: one summary line. On failure, once every job has finished, it prints only
+# Quiet on success: one summary line, below a `note: ` line for each thing that a job says it could not
+# check here (scripts/test-job.sh). On failure, once every job has finished, it prints only
 # the failing node tests (name, file:line, assertion - see scripts/test-reporter.js) and the
 # output of each failing shell suite or mod, each as one contiguous block in a stable order,
 # plus `FAIL test isolation: <file>` for each entry left in the sandboxed shared-state
@@ -261,6 +262,7 @@ if [ "$failed" -gt 0 ]; then
   echo "test: $failed failed" >&2
   exit 1
 fi
+cat "$results"/note.* 2>/dev/null
 node_total=$(cat "$results/node-total" 2>/dev/null || echo 0)
 if [ "$subset" -eq 1 ]; then
   njobs=$(wc -l < "$all" | tr -d ' ')

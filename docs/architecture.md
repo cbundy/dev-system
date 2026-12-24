@@ -96,7 +96,9 @@ CPU count from Node's `os.availableParallelism()`, which honours a cgroup CPU qu
 positive decimal integers without leading zeros; invalid values produce one error
 line and exit 2 before discovery.
 
-Success prints one summary line. After all jobs finish, failures print each failing
+Success prints one summary line, below a `note: ` line for each thing a job says it could not check here, such
+as the engine checks that only a live session can show, or that need a tool this machine lacks. A job says so
+by printing a line that opens with `note: `. After all jobs finish, failures print each failing
 job's output as a contiguous block in scheduled order, then a `FAIL test isolation: <file>`
 line for each entry left in the sandboxed shared-state directories (counted as one
 failure), then `test: N failed` and exit non-zero. `scripts/test.sh` owns the slow-first
@@ -166,6 +168,11 @@ its own jobs and is not the gate; an empty shard (N above the job count) passes 
 invalid `TEST_SHARD`, or one combined with ids, prints one error line and exits 2 before any setup.
 `ci.yml` runs one `test (K/N)` matrix leg per shard and a final `ci` job that needs `lint` and every
 leg and fails unless all succeeded; `npm test` with no shard stays the one whole gate.
+
+The engine checks hold each engine that the factory can run on to one set of cases
+([factory-loop-opencode](../plugins/factory-loop-opencode/README.md#the-engine-checks)). Those on OpenCode need
+its pinned server, which no other test does: without it they are skipped and named, and `TEST_REQUIRE_OPENCODE=1`
+(CI) installs it first.
 
 The per-run results dir, and the `TMPDIR` the jobs see inside it, are made under `/tmp`, never under the inherited `TMPDIR`, so the sandbox is never under `/persist`.
 

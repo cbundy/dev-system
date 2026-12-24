@@ -146,10 +146,13 @@ jobs:
       - name: Install Claude Code
         run: npm install -g "@anthropic-ai/claude-code@${{ steps.cc.outputs.version }}" && claude --version
 
+      # TEST_REQUIRE_OPENCODE=1 has the tests that need the pinned OpenCode install it
+      # (plugins/factory-loop-opencode/bin/opencode.mjs) instead of skipping.
       - name: Test
         env:
           TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           TEST_REQUIRE_CLAUDE: "1"
+          TEST_REQUIRE_OPENCODE: "1"
           TEST_REQUIRE_POSTGRES: "1"
           TEST_REQUIRE_TAGS: "1"
           FACTORY_TEST_PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres

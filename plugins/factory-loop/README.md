@@ -196,3 +196,6 @@ through bash as an agent copies it;
 and `factory-loop-prune.test.js` and `factory-loop-loop-events.test.js` run the daily prune and
 every `loop` note for real, against scratch directories. `foundation.ts` also imports under plain
 Node, which the replay harness uses.
+
+What any engine must do for the loop is written as cases in `tests/engine/`, which run on a stand-in engine, on
+Claude Code and on OpenCode: [the engine checks](../factory-loop-opencode/README.md#the-engine-checks).
