@@ -1,12 +1,15 @@
 // A stopped main session holds the loop's work. When the owner stops the session, the engine refuses
-// every agent start and every prompt with the text below until a person sends input. That is not a
+// every agent start and every prompt, in words of its own (EngineWords `stopped`), until a person sends
+// input. That is not a
 // failure of any issue's step, so it uses up no attempt, no unknown, no triage and no breaker count
 // (v2 SPEC 5.1, 5.3, 13.6.1): the step or wake is skipped, planned again next pass, and the hold is
 // shown in the title and `/factory status` until a spawn or submit works again.
+import { CLAUDE_WORDS } from './claude-words'
 import { S } from './driver-state'
+import type { EngineWords } from './host'
 
-// The engine's refusal text for a stopped session. Pinned to that text, so no other deny is held.
-export const SESSION_STOPPED = /the session was stopped and nobody has sent input since/
+// isStopped: a refusal says that the session is stopped. No other one is held.
+export const isStopped = (refusal: string, w: EngineWords = CLAUDE_WORDS): boolean => refusal.includes(w.stopped)
 
 // The summary a held spawn gets.
 export const HELD_SUMMARY = 'held: session stopped'
@@ -16,7 +19,7 @@ export type Resumed = { since: number; until: number; spawns: number; wakes: num
 // What the planner reads (State.hold): the hold in force, and one that ended since the last pass.
 export type HoldView = { held: Hold | null; resumed: Resumed | null }
 
-// markHeld: a refusal with the stopped-session text. The first one sets the hold's start; each one
+// markHeld: such a refusal. The first one sets the hold's start; each one
 // is counted (a wake by default).
 export function markHeld(now: number, what: string, kind: 'spawn' | 'wake' = 'wake'): void {
   const h = S.held ?? { since: now, spawns: 0, wakes: 0, what }

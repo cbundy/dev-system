@@ -31,6 +31,7 @@ const WORDS: EngineWords = {
   shell: 'shell',
   subagents: 'agent',
   sessions: 'the stand-in engine itself',
+  stopped: 'the conversation was stopped',
   waiting: 'Wait for every agent you start.',
   foreground: 'command',
   background: 'the background',

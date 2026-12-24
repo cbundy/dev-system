@@ -115,8 +115,9 @@ export function farHost(ask: (call: HostCall) => Promise<HostAnswer>): Host {
     if (error !== undefined) throw new Error(error)
     return answer
   }
+  // toJSON: a call that is itself an argument of another is left out of that one's JSON, not made
   const at = (path: string[]): unknown =>
-    new Proxy(() => undefined, { get: (_, name) => at([...path, String(name)]), apply: (_, __, args: unknown[]) => made(path.join('.'), args) })
+    new Proxy(() => undefined, { get: (_, name) => (name === 'toJSON' ? undefined : at([...path, String(name)])), apply: (_, __, args: unknown[]) => made(path.join('.'), args) })
   return at([]) as Host
 }
 // farFolders: where such calls, their answers and what that loop heard are kept, a file each, and how

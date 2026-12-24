@@ -202,6 +202,8 @@ export function actIo($: Host): ActIo {
       if (input.cwd !== undefined) args.cwd = input.cwd
       if (input.name !== undefined) args.name = input.name
       if (input.model !== undefined) args.model = input.model
+      if (input.key !== undefined) args.key = input.key
+      if (input.answerFile !== undefined) args.answerFile = input.answerFile
       const r = await within($, SPAWN_TIMEOUT_MS, $.agent.spawn(args), 'agent spawn')
       if (r.deny !== undefined) return { deny: r.deny }
       return r.agentId === undefined ? {} : { agentId: r.agentId }

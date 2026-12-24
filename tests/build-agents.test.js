@@ -18,6 +18,9 @@ const LOOP = "plugins/factory-loop";
 const OPENCODE = "plugins/factory-loop-opencode";
 const COPIED = ["package.json", "scripts/build-agents.js", `${LOOP}/src`, `${LOOP}/hooks`, `${LOOP}/agents`, `${LOOP}/skills`, `${OPENCODE}/words.ts`, `${OPENCODE}/agents`, `${OPENCODE}/skills`];
 const AGENTS = ["builder", "designer-v2", "fixer", "intake", "reviewer", "triage"];
+// OPENCODES: the ones that Claude Code has itself; TOOLS: what CAN's words for the factory's tools become there
+const OPENCODES = ["factory", "helper", "releaser"];
+const TOOLS = { stepAnswer: "factory_step_answer", answer: "factory_answer", control: "factory_control" };
 const SKILLS = [`${LOOP}/skills/foreman/SKILL.md`, `${LOOP}/skills/judge/SKILL.md`, `${OPENCODE}/skills/factory-foreman/SKILL.md`, `${OPENCODE}/skills/factory-judge/SKILL.md`].sort();
 
 function copy(t) {
@@ -43,11 +46,11 @@ test("the committed agents and skills are what their sources make", async () => 
   assert.deepEqual(await run({ check: true, ...quiet }), []);
 });
 
-test("every agent of the loop has a form for each engine; the helper is OpenCode's alone", async () => {
+test("every agent of the loop has a form for each engine; the helpers and the main conversation are OpenCode's alone", async () => {
   const files = (await build()).map(([file]) => file);
   const agents = (dir) => files.filter((f) => f.startsWith(`${dir}/agents/`)).map((f) => path.basename(f, ".md"));
   assert.deepEqual(agents(LOOP), AGENTS);
-  assert.deepEqual(agents(OPENCODE), [...AGENTS, "helper"].sort());
+  assert.deepEqual(agents(OPENCODE), [...AGENTS, ...OPENCODES].sort());
   assert.deepEqual(files.filter((f) => f.includes("/skills/")).sort(), SKILLS);
 });
 
@@ -170,21 +173,26 @@ test("OpenCode's skills carry the factory's name, and its wakes point to the one
 test("an OpenCode agent is refused everything but what its source lets it do, by name, and is asked nothing", async () => {
   const { agentDefinitions } = await import(path.join(ROOT, OPENCODE, "agents.ts"));
   const agents = agentDefinitions();
-  assert.deepEqual(agents.map((a) => a.id), [...AGENTS, "helper"].sort());
-  const known = new Set(Object.values(CAN).flatMap((c) => c.opencode).map((r) => [r].flat()[0].replace("{{stepAnswerTool}}", "factory_step_answer")));
+  assert.deepEqual(agents.map((a) => a.id), [...AGENTS, ...OPENCODES].sort());
+  const known = new Set(Object.values(CAN).flatMap((c) => c.opencode).map((r) => [r].flat()[0].replace(/^{{(.*)Tool}}$/, (_, tool) => TOOLS[tool])));
   for (const { id, permissions, mode, hidden, description, system, ...rest } of agents) {
     assert.deepEqual(permissions[0], { action: "*", resource: "*", effect: "deny" }, id);
     for (const rule of permissions.slice(1)) {
       assert.equal(rule.effect, "allow", id);
       assert.ok(known.has(rule.action), `${id}: ${rule.action}`);
     }
-    assert.deepEqual({ mode, hidden }, id === "helper" ? { mode: "subagent", hidden: false } : { mode: "primary", hidden: true }, id);
+    assert.deepEqual({ mode, hidden }, { mode: ["helper", "releaser"].includes(id) ? "subagent" : "primary", hidden: AGENTS.includes(id) }, id);
     assert.ok(description.length > 40 && system.length > 200, id);
     // which model an agent runs on is the engine's setting (#1408)
     assert.deepEqual(rest, {}, id);
   }
   const may = (action) => agents.filter((a) => a.permissions.some((r) => r.action === action)).map((a) => a.id);
-  assert.deepEqual(may("edit"), ["builder", "fixer", "helper"]);
-  assert.deepEqual(may("subagent"), ["builder", "fixer"]);
+  assert.deepEqual(may("edit"), ["builder", "factory", "fixer", "helper", "releaser"]);
+  assert.deepEqual(may("subagent"), ["builder", "factory", "fixer"]);
+  // the main conversation's: its memory, one agent, and the tools that only it answers the loop with
+  const rules = (action) => agents.find((a) => a.id === "factory").permissions.filter((r) => r.action === action).map((r) => r.resource);
+  assert.deepEqual(rules("edit"), ["*.claude/orchestrator-memory.md", "*.claude/agent-memory/*.md"]);
+  assert.deepEqual(rules("subagent"), ["releaser"]);
+  for (const action of ["skill", "factory_answer", "factory_control"]) assert.deepEqual(may(action), ["factory"]);
   assert.deepEqual(may("factory_step_answer"), AGENTS.filter((a) => a !== "intake"));
 });

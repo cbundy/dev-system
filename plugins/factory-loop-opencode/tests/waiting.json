@@ -1,32 +1,4 @@
 {
-  "loop": [
-    "agent-works",
-    "two-agents",
-    "no-start",
-    "stop",
-    "stop-unknown",
-    "interrupted",
-    "fails",
-    "message",
-    "message-working",
-    "message-unknown",
-    "helper-running",
-    "command-running",
-    "tool-answer",
-    "tool-malformed",
-    "wake",
-    "person-command",
-    "title",
-    "usage",
-    "tokens",
-    "store",
-    "store-stop",
-    "work-stop",
-    "store-kill",
-    "work-kill",
-    "end-unwatched",
-    "end-told",
-    "broken-plugin"
-  ],
+  "loop": [],
   "rules": []
 }

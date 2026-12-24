@@ -9,6 +9,10 @@ import { OPENROUTER, ceilingOf } from './openrouter'
 const THINKER = 'moonshotai/kimi-k3.1-pro'
 const WORKER = 'deepseek/deepseek-v4.1-flash-1214'
 
+// MAIN_MODEL: what the main conversation runs on when no option says: it decides on releases and speaks with the
+// owner, a few short turns an hour.
+export const MAIN_MODEL = THINKER
+
 // ListedModel: what is read here of a model in OpenCode's list (`GET /api/model`; Model.Info in
 // @opencode/schema 2.6.7). cost: dollars per million tokens; [] when OpenCode knows no price.
 export type ListedModel = {

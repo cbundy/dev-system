@@ -7,6 +7,8 @@ export const CLAUDE_WORDS: EngineWords = {
   shell: 'Bash',
   subagents: 'Agent',
   sessions: 'a Remote Control session (`claude remote-control`, `claude --remote-control`)',
+  // the engine's own text, pinned to it, so that no other refusal is held
+  stopped: 'the session was stopped and nobody has sent input since',
   waiting: 'Run any sub-agent you start in the foreground and wait for it there: your turn ends only with your final answer, given as asked below.',
   foreground: 'command and sub-agent',
   background: 'run_in_background',

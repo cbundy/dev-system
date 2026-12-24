@@ -91,7 +91,7 @@ export async function retry($: Host, issue: number, claim: Claim): Promise<strin
 
 export const NO_WAKE: OpAnswer = { ok: false, text: 'Not recorded: no wake of the factory loop is open in this session.' }
 
-export const WAKE_LOADING: OpAnswer = { ok: false, text: 'Not recorded: the factory loop has not loaded its ledger yet; give the ANSWER block in your reply instead.' }
+export const WAKE_LOADING: OpAnswer = { ok: false, text: 'Not recorded: the factory loop has not loaded its ledger yet; give the ANSWER block in your reply instead.', isLoading: true }
 
 export const WAKE_LATE: OpAnswer = { ok: false, text: 'Not recorded: the factory loop could not check this answer in time; give the ANSWER block in your reply instead.' }
 

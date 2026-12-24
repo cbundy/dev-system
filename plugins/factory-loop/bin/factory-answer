@@ -16,33 +16,13 @@
 //   { ... }
 //   JSON
 //
-// It writes that one file and nothing else, and only where the loop issued it: a name ending in
-// .answer.json, in <CLAUDE_CONFIG_DIR, else ~/.claude>/factory-loop/<owner>__<repo>/answers/
-// (contract.mjs loopDirOf, which the loop builds its paths with too), beside the job file
-// (.job.json) the loop wrote there before the spawn, which says what the answer must hold and
-// for which repo. The write is atomic: a new temp file in the same directory, then a rename
-// over the answer file. Exit 0: recorded; 1: not recorded (the answer, the path or the write);
-// 2: usage.
+// lib/record-answer.mjs does the work: which files it may write, the contract's checks and a designer's
+// reads on GitHub. Exit 0: recorded; 1: not recorded (the answer, the path or the write); 2: usage.
 //
 // Plain node, from any directory: the file reads the same as a CommonJS script and as an ES
 // module (no require, no import statement, no top-level await), so it runs however node takes an
-// extensionless file, and it loads node's modules and the contract by dynamic import, the
-// contract relative to this file.
-//
-// A design-v2 wait is also read on GitHub before it is written (hooks/v2/wait-check.mjs, #980):
-// the sha a tag-contains names must be a commit of the job's repo, which must have a release, and
-// the issue or PR must exist and a PR not be closed unmerged; a definite no refuses like any
-// other problem. A read that decides nothing (gh missing, network, rate limit, timeout) records
-// the answer and names the unchecked conditions on stderr. The loop's own re-check stays shape-only.
-// A design-v2 done answer's evidence is read the same way (hooks/v2/done-check.mjs): the PR must be
-// merged and the commit on the default branch; the loop checks it again against origin.
-// A design-v2 brief whose Rollout is merge is read against the issue (hooks/v2/rollout-check.mjs, #987),
-// through fabriek-issue-read: an issue body with a `## Run it` heading refuses it, with the reason
-// fabriek-rollout gives; a read that decides nothing records it and says so on stderr. The PR-open
-// check (fabriek-rollout) stays the backstop.
-// A design-v2 upstream request whose owner authority cites this issue or one of its comments is read the
-// same way (hooks/v2/upstream-check.mjs): the quote must be in it, its author trusted, and a comment
-// on this issue; a read that decides nothing records it and names the unchecked authority on stderr.
+// extensionless file, and it loads node's modules and the recorder by dynamic import, the
+// recorder relative to this file.
 'use strict'
 
 const NAME = 'factory-answer'
@@ -51,14 +31,6 @@ const USAGE = `usage: ${NAME} --to <answer file> [<json>]
   --to <answer file>  the answer file your prompt names: an absolute path ending in .answer.json
   <json>              your answer as one JSON object; without it, the JSON is read from standard input
   Exit 0: recorded. 1: not recorded, with every problem named. 2: usage.`
-
-// Refused: a reason the answer was not recorded (exit 1), as opposed to a usage error (exit 2).
-class Refused extends Error {
-  constructor(problems) {
-    super(problems.join('; '))
-    this.problems = problems
-  }
-}
 
 class Usage extends Error {}
 
@@ -114,191 +86,30 @@ function readStdin() {
   })
 }
 
-// realOf: a path's real path, or null when it leads nowhere.
-async function realOf(fs, p) {
-  try {
-    return await fs.realpath(p)
-  } catch {
-    return null
-  }
-}
-
-async function lstatOf(fs, p) {
-  try {
-    return await fs.lstat(p)
-  } catch {
-    return null
-  }
-}
-
-// placeOf: where the answer goes, once the path is one the loop issued: the answers directory of
-// a loop dir under this config's factory-loop directory, every part of it a real directory (no
-// link that leads elsewhere), an answer file's name, and its job file beside it. Anything else is
-// refused before a byte is written.
-async function placeOf(to, mods, contract) {
-  const { fs, path, os } = mods
-  const where = 'give the answer file your prompt names'
-  if (!path.isAbsolute(to)) throw new Refused([`${to} is not an absolute path: ${where}`])
-  if (path.normalize(to) !== to) throw new Refused([`${to} is not a plain path (no ., .. or doubled /): ${where}`])
-  const name = path.basename(to)
-  if (!contract.ANSWER_NAME.test(name)) throw new Refused([`${name} is not an answer file, whose name ends in ${contract.ANSWER_SUFFIX}: ${where}`])
-  const dir = path.dirname(to)
-  const loopDir = path.dirname(dir)
-  const config = process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME || os.homedir(), '.claude')
-  // the loop's folder layout, from the contract the loop builds its paths with (register.ts)
-  const base = path.resolve(contract.loopBaseOf(config))
-  const outside = `${to} is not in an answers directory of the factory loop (${base}/<owner>__<repo>/answers/): ${where}`
-  if (path.basename(dir) !== 'answers' || !contract.LOOP_DIR_NAME.test(path.basename(loopDir))) throw new Refused([outside])
-  const real = await realOf(fs, base)
-  if (real === null || (await realOf(fs, path.dirname(loopDir))) !== real) throw new Refused([outside])
-  for (const [p, want] of [
-    [loopDir, path.join(real, path.basename(loopDir))],
-    [dir, path.join(real, path.basename(loopDir), 'answers')],
-  ]) {
-    const st = await lstatOf(fs, p)
-    if (st === null || !st.isDirectory() || (await realOf(fs, p)) !== want) throw new Refused([outside])
-  }
-  const jobPath = contract.jobPathOf(to)
-  const jobSt = jobPath === null ? null : await lstatOf(fs, jobPath)
-  if (jobPath === null || jobSt === null || !jobSt.isFile()) throw new Refused([`the factory loop issued no answer file at ${to} (it has no job file beside it): ${where}`])
-  const job = contract.parseJob(await fs.readFile(jobPath, 'utf8'))
-  if (typeof job === 'string') throw new Refused([`${job}: ${jobPath}`])
-  // and the loop dir is the one of the job's repo (its base is this config's, checked above)
-  const own = path.resolve(contract.loopDirOf(config, job.repo))
-  if (path.basename(loopDir) !== path.basename(own) || path.dirname(own) !== base) throw new Refused([`${to} is not in the answers directory of ${job.repo}, the repo its job file names (${own}/answers/): ${where}`])
-  const st = await lstatOf(fs, to)
-  if (st !== null && !st.isFile()) throw new Refused([`${to} is there and is not a plain file, so it is left alone`])
-  return { dir, name, job }
-}
-
-// writeAtomically: the body to a new temp file beside the target, flushed, then renamed over it,
-// so the loop reads the whole answer or none. The temp file starts with a dot, so it never has
-// an answer file's name; one left by a failure is removed.
-async function writeAtomically(mods, dir, name, body) {
-  const { fs, path, crypto } = mods
-  const tmp = path.join(dir, `.${name}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`)
-  let handle = null
-  try {
-    handle = await fs.open(tmp, 'wx', 0o644)
-    await handle.writeFile(body, 'utf8')
-    await handle.sync()
-    await handle.close()
-    handle = null
-    await fs.rename(tmp, path.join(dir, name))
-  } catch (err) {
-    if (handle !== null) await handle.close().catch(() => undefined)
-    await fs.unlink(tmp).catch(() => undefined)
-    throw new Refused([`the answer file could not be written: ${err instanceof Error ? err.message : String(err)}`])
-  }
-}
-
-// commandRunner: runs `<command> <argv>` without a shell, each call limited to the read timeout and
-// given `env` over the script's own; a finished call (any exit code) gives its result, a call that
-// could not run or timed out rejects.
-function commandRunner(execFile, command, timeout, env) {
-  return argv =>
-    new Promise((resolve, reject) => {
-      execFile(command, argv, { timeout, encoding: 'utf8', maxBuffer: 1 << 20, env: { ...process.env, ...env } }, (err, stdout, stderr) => {
-        if (err === null) resolve({ code: 0, stdout, stderr })
-        else if (typeof err.code === 'number' && !err.killed) resolve({ code: err.code, stdout, stderr })
-        else reject(new Error(err.killed ? `${command} timed out after ${timeout / 1000} s` : err.code === 'ENOENT' ? `${command} is not installed` : err.message))
-      })
-    })
-}
-
-// readOnGitHub: a hooks/v2 check module (wait-check.mjs, done-check.mjs, rollout-check.mjs) loaded
-// beside the contract, with the runner that runs its reads: `gh`, or the named command with `env`
-// (execFile with an argv, no shell, each read limited). `settings` maps a setting's name (REPO) to its
-// value; the command gets it as FABRIEK_<X> and CALLUM_FLOW_<X>.
-async function readOnGitHub(mods, self, file, command = 'gh', settings = {}) {
-  const { path } = mods
-  const [cp, url] = await Promise.all([import('node:child_process'), import('node:url')])
-  const check = await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'hooks', 'v2', file)).href)
-  const override = Number(process.env.FACTORY_ANSWER_GH_TIMEOUT_MS)
-  const timeout = Number.isInteger(override) && override > 0 ? override : check.READ_TIMEOUT_MS
-  // a fabriek-* command falls back to its callum-flow-* name on an image that predates the rename (#1359)
-  const names = await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'hooks', 'tool-name.mjs')).href)
-  // each setting goes under both names, since an older image's commands read only CALLUM_FLOW_<X>
-  const env = Object.assign({}, ...Object.entries(settings).map(([name, value]) => names.settingPair(name, value)))
-  const run = names.withFallback(async ([program, ...rest]) => {
-    const r = await commandRunner(cp.execFile, program, timeout, env)(rest)
-    return { exitCode: r.code, stdout: r.stdout, stderr: r.stderr }
-  })
-  return { check, runner: async argv => {
-    const r = await run([command, ...argv])
-    return { code: r.exitCode, stdout: r.stdout, stderr: r.stderr }
-  } }
-}
-
-// checkWaitOnGitHub: a wait's conditions read on GitHub (hooks/v2/wait-check.mjs, #980). A definite
-// negative refuses; a read that decided nothing is named on stderr and the answer is still recorded.
-async function checkWaitOnGitHub(mods, self, repo, conditions) {
-  const { check, runner } = await readOnGitHub(mods, self, 'wait-check.mjs')
-  const { problems, unchecked } = await check.checkWait(conditions, repo, runner)
-  if (problems.length > 0) throw new Refused(problems)
-  if (unchecked.length > 0) process.stderr.write(`${NAME}: recorded without checking on GitHub: ${unchecked.join('; ')}. The loop checks every condition itself.\n`)
-}
-
-// checkDoneOnGitHub: a done answer's evidence read on GitHub (hooks/v2/done-check.mjs). A PR that is
-// not merged or a commit that is not on the default branch refuses; a read that decided nothing is
-// named on stderr and the answer is still recorded, since the loop checks the evidence itself.
-async function checkDoneOnGitHub(mods, self, repo, evidence) {
-  const { check, runner } = await readOnGitHub(mods, self, 'done-check.mjs')
-  const { problems, unchecked } = await check.checkDone(evidence, repo, runner)
-  if (problems.length > 0) throw new Refused(problems)
-  if (unchecked.length > 0) process.stderr.write(`${NAME}: recorded without checking on GitHub: ${unchecked.join('; ')}. The loop checks the evidence again itself.\n`)
-}
-
-// checkRolloutOnIssue: a merge brief's Rollout read against the issue's body (hooks/v2/rollout-check.mjs,
-// #987). A Run it heading refuses; a read that decided nothing is named on stderr and the brief is
-// still recorded, since the PR-open check (fabriek-rollout) runs again.
-async function checkRolloutOnIssue(mods, self, repo, issue, brief) {
-  const { check, runner } = await readOnGitHub(mods, self, 'rollout-check.mjs', 'fabriek-issue-read', { REPO: repo })
-  const { problems, unchecked } = await check.checkRollout(brief, issue, runner)
-  if (problems.length > 0) throw new Refused(problems)
-  if (unchecked.length > 0) process.stderr.write(`${NAME}: recorded without checking the Rollout against issue #${issue}: ${unchecked.join('; ')}. The PR-open check runs callum-flow-rollout again.\n`)
-}
-
-// checkUpstreamOnIssue: an upstream request's owner authority read from the issue or comment it cites
-// (hooks/v2/upstream-check.mjs). A quote that is not there, an untrusted author or a comment on another
-// issue refuses; a read that decided nothing is named on stderr and the answer is still recorded,
-// since the authority is the owner's word and the loop acts on the contract's own check.
-async function checkUpstreamOnIssue(mods, self, job, upstream) {
-  const { check, runner } = await readOnGitHub(mods, self, 'upstream-check.mjs', 'fabriek-issue-read', { REPO: job.repo })
-  const { problems, unchecked } = await check.checkUpstreamAuthority(upstream, job, runner)
-  if (problems.length > 0) throw new Refused(problems)
-  if (unchecked.length > 0) process.stderr.write(`${NAME}: recorded without checking the owner authority of the upstream request against ${upstream.authority.source}: ${unchecked.join('; ')}.\n`)
-}
-
 async function main(argv) {
   const args = argsOf(argv)
   if (args.help) {
     process.stdout.write(`${USAGE}\n`)
     return 0
   }
-  const [fs, path, os, crypto, url] = await Promise.all([import('node:fs/promises'), import('node:path'), import('node:os'), import('node:crypto'), import('node:url')])
-  const mods = { fs, path, os, crypto }
-  // the contract, relative to this file's real place (bin/ beside hooks/)
+  const [fs, path, os, url] = await Promise.all([import('node:fs/promises'), import('node:path'), import('node:os'), import('node:url')])
+  // the recorder, relative to this file's real place (bin/ beside lib/)
   const self = await fs.realpath(process.argv[1])
-  const contract = await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'hooks', 'contract.mjs')).href)
+  const { recordAnswer, Refused } = await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'lib', 'record-answer.mjs')).href)
   const raw = args.json ?? (await readStdin())
   if (raw === null || raw.trim() === '') throw new Usage('no answer given: pass the JSON as one argument, or on standard input')
-  const place = await placeOf(args.to, mods, contract)
-  let input
   try {
-    input = JSON.parse(raw)
+    const { recorded, notes } = await recordAnswer({ to: args.to, raw, config: process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME || os.homedir(), '.claude') })
+    for (const note of notes) process.stderr.write(`${NAME}: ${note}\n`)
+    process.stdout.write(`${NAME}: recorded ${recorded}. End your turn now: the factory loop reads it when your turn ends.\n`)
+    return 0
   } catch (err) {
-    throw new Refused([`the answer is not JSON: ${err instanceof Error ? err.message : String(err)}`])
+    if (!(err instanceof Refused)) throw err
+    const n = err.problems.length
+    const lines = err.problems.map(p => `  - ${p}`).join('\n')
+    process.stderr.write(`${NAME}: not recorded: ${n} problem${n === 1 ? '' : 's'}:\n${lines}\nCorrect them and run ${NAME} again.\n`)
+    return 1
   }
-  const body = contract.answerText(place.job, input)
-  if (!body.ok) throw new Refused(body.problems)
-  if (place.job.contract === 'design-v2' && input.kind === 'wait') await checkWaitOnGitHub(mods, self, place.job.repo, input.conditions)
-  if (place.job.contract === 'design-v2' && input.kind === 'done') await checkDoneOnGitHub(mods, self, place.job.repo, { pr: input.evidence.pr ?? null, commit: typeof input.evidence.commit === 'string' ? input.evidence.commit.trim().toLowerCase() : null })
-  if (place.job.contract === 'design-v2' && input.kind === 'brief') await checkRolloutOnIssue(mods, self, place.job.repo, place.job.issue, input.brief)
-  if (place.job.contract === 'design-v2' && input.kind === 'upstream') await checkUpstreamOnIssue(mods, self, place.job, contract.checkAnswer(place.job, input).outcome.upstream)
-  await writeAtomically(mods, place.dir, place.name, body.outcome)
-  process.stdout.write(`${NAME}: recorded your ${place.job.contract} answer (${contract.answerSummary(place.job.contract, input)}). End your turn now: the factory loop reads it when your turn ends.\n`)
-  return 0
 }
 
 main(process.argv.slice(2)).then(
@@ -309,11 +120,6 @@ main(process.argv.slice(2)).then(
     if (err instanceof Usage) {
       process.stderr.write(`${NAME}: ${err.message}\n${USAGE}\n`)
       process.exitCode = 2
-    } else if (err instanceof Refused) {
-      const n = err.problems.length
-      const lines = err.problems.map(p => `  - ${p}`).join('\n')
-      process.stderr.write(`${NAME}: not recorded: ${n} problem${n === 1 ? '' : 's'}:\n${lines}\nCorrect them and run ${NAME} again.\n`)
-      process.exitCode = 1
     } else {
       process.stderr.write(`${NAME}: not recorded: ${err instanceof Error ? err.message : String(err)}\n`)
       process.exitCode = 1

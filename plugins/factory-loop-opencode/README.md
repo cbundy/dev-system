@@ -1,9 +1,74 @@
 # factory-loop-opencode
 
 The factory loop inside an [OpenCode](https://opencode.ai) server, beside the Claude Code one (epic #1404,
-[handover](../../docs/spikes/opencode-port/HANDOVER.md)). It is being built: the slot rules, the
-agents and skills are here, with the checks that an adapter must pass, and the loop's own part is not yet
-(#1410).
+[handover](../../docs/spikes/opencode-port/HANDOVER.md)): the loop, and the rules that keep each agent in its slot.
+
+## Starting it
+
+One OpenCode server runs the factory of one repository. Its `opencode.json`:
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "/path/to/plugins/factory-loop-opencode", // this folder, with ../factory-loop beside it
+      "options": { "main": "/path/to/the/main/checkout" }
+    }
+  ],
+  "experimental": { "location_idle_timeout": false }
+}
+```
+
+```bash
+OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode serve --service --port 4096
+curl -u "opencode:$PASSWORD" "http://127.0.0.1:4096/api/agent?location%5Bdirectory%5D=/path/to/the/main/checkout"
+```
+
+- **`main`** is the main checkout, by the one path that the server opens it by. A path that leads there another way
+  gets the agents and the tools, and no loop. **`mainModel`** is the main conversation's model
+  (`MAIN_MODEL` in [models.ts](models.ts) when it is not set). Any other option is the loop's own.
+- The loop's other settings are in `~/.config/opencode/factory-loop/config.json`, as in `~/.claude/factory-loop/` on
+  Claude Code ([the loop's README](../factory-loop/README.md)). `FABRIEK_BUDGET_USD` and `FABRIEK_BUDGET_RESET_DAY`
+  must be set: every token is paid for, and without a budget the loop starts nothing new.
+- **`OPENCODE_DISABLE_PROJECT_CONFIG=1`**: without it OpenCode runs the plugins in a branch's `.opencode/plugins`,
+  inside the server, and a branch's `opencode.json` can change our agents. The plugin does not start without it.
+  OpenCode then no longer shows an agent the repository's `CLAUDE.md`; the prompts tell it to read that.
+- **`location_idle_timeout: false`**: OpenCode unloads a folder that has had nothing to do for a while, and the loop
+  with it.
+- **`--service`**: after a restart OpenCode takes the work of its sessions up again by itself. Without it the loop
+  tells each one to carry on, and that whatever it had running is gone.
+- **The request** makes OpenCode open the main checkout, which starts the loop. The server opens nothing by itself.
+
+What goes wrong in the adapter itself is in `~/.config/opencode/factory-loop/opencode.log`.
+
+## How the loop runs here
+
+OpenCode sets up a copy of the plugin for every folder that it opens, all in one process.
+
+| | |
+| --- | --- |
+| [index.ts](index.ts) | the plugin: what every copy gives its folder, and what it does not start without |
+| [loop.ts](loop.ts) | the interface that the loop runs on ([host.ts](../factory-loop/hooks/host.ts)), and its tools and command in every folder |
+| [lock.ts](lock.ts) | one loop for each checkout |
+| [workers.ts](workers.ts), [conversation.ts](conversation.ts), [sessions.ts](sessions.ts) | the loop's agents, and the main conversation, as OpenCode sessions |
+| [answer.ts](answer.ts) | `factory_step_answer`, with the checks of [bin/factory-answer](../factory-loop/lib/record-answer.mjs) |
+| [models.ts](models.ts), [openrouter.ts](openrouter.ts), [spent.ts](spent.ts) | the models that a role may have, how OpenRouter is asked for them, and what they cost |
+| [shared.ts](shared.ts) | the calls that the slot rules need too |
+
+**One loop.** Only the copy in the folder `main` runs it, and only while it holds a lock of the kernel's on
+`factory-loop.lock` in that checkout's git folder. Another copy, or another server that opens the same checkout,
+waits for the lock. A server that is killed lets go of it at once.
+
+**Nothing is lost or done twice when the server dies.** An agent, a message to one and a wake are each written down
+before OpenCode is asked for them, under an id that we choose, and OpenCode makes one session, or one message, of an
+id that it is given twice. So after a restart whatever is not known to have happened is asked for again. An agent's
+end is written down as told once the loop has taken it, and the loop drops one that it is told a second time.
+
+**An agent is done when nothing it left running can wake it.** A helper or a command in the background runs on after
+its agent's turn, also after one that failed or was cut off, and OpenCode wakes the agent when it ends. The loop
+hears of the agent's end after that, so the next attempt does not start beside it. Only an agent that the loop
+itself stops has ended at once: it is stopped again whenever something wakes it. A command that it left in the
+background runs on, since a plugin cannot stop that.
 
 ## The pinned OpenCode
 
@@ -46,13 +111,9 @@ plugin:
 adapter adds: `factory_step_answer` for an agent's answer, `factory_answer` and `factory_control` for the main
 conversation.
 
-What the adapter must still do:
-
-- **Start the server with `OPENCODE_DISABLE_PROJECT_CONFIG=1`.** Without it OpenCode runs the plugins in a
-  branch's `.opencode/plugins`, inside the server, and a branch's `opencode.json` can take one of our agents
-  away or set `policies`. With it OpenCode no longer shows an agent the repository's `CLAUDE.md`; the prompts
-  tell it to read that.
-- **Give the main conversation an agent.** None here is meant for it.
+The main conversation runs on the agent `factory`: it answers the loop's wakes, keeps its own lessons
+(`.claude/orchestrator-memory.md` and `.claude/agent-memory/`), and writes no other file. It has `releaser` cut a
+release, since `helper` may not commit or push.
 
 **Still open: a read-only agent can write a file with a shell command.** The designer, reviewer and triage have
 no tool that writes, but they run commands, and `echo x > file` is one. Claude Code's agents can do the same: of a
@@ -115,7 +176,7 @@ On OpenCode the model alone is scripted. The server, its tools and the files are
 
 ### Putting an adapter to them
 
-The adapter comes in two modules, `loop.ts` (#1410) and `rules.ts` (#1411). Each exports
+The adapter comes in two modules, `loop.ts` and `rules.ts`. Each exports
 
 ```ts
 export async function attach(ctx, events) {
@@ -147,6 +208,11 @@ node plugins/factory-loop-opencode/tests/engine.ts loop --adapter=/tmp/try/loop.
 ```
 
 ### Other tests on a real server
+
+[tests/world.ts](tests/world.ts) is the machine that the whole loop runs on in a test: real git with a pool of
+worktrees, and a stand-in for each program that would reach GitHub, the event store or the pool.
+[tests/whole](tests/whole/index.ts) is this plugin with points at which the server is killed, and
+[tests/plans](tests/plans/states.ts) the recorded states that both engines' loops plan from.
 
 [tests/harness.ts](tests/harness.ts) starts the server for any test: `withOpenCode` gives it a scripted model, a
 git repository with worktrees, its own HOME, password and port, and plugins loaded from a folder. When the test

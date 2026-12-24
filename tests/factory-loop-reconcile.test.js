@@ -553,6 +553,33 @@ test("run on another machine, it reads and frees no slot: that pool is not this 
   assert.match(r.stdout, /^- #17: removed In development\.$/m);
 });
 
+test("the loop's folder is the one of the engine that it last ran on: Claude Code's, or OpenCode's (#1410)", () => {
+  const w = world(fx.answers);
+  const home = path.join(w.dir, "home");
+  const openCode = (config) => path.join(config, "opencode", "factory-loop", "acme__widgets");
+  const reports = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith("reconcile-")).length : 0);
+  const pass = (dir, at) => {
+    const log = path.join(dir, "decisions-2026-10-15.jsonl");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(log, "{}\n");
+    fs.utimesSync(log, at / 1000, at / 1000);
+  };
+  // where the next report goes: 1 for its folder
+  const where = (over = {}) => {
+    for (const dir of [w.loopDir, openCode(path.join(home, ".config")), openCode(path.join(w.dir, "xdg"))]) for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (f.startsWith("reconcile-")) fs.rmSync(path.join(dir, f));
+    const r = w.run([], { HOME: home, XDG_CONFIG_HOME: "", ...over });
+    assert.equal(r.status, 0, r.stderr);
+    return [w.loopDir, openCode(path.join(home, ".config")), openCode(path.join(w.dir, "xdg"))].map(reports);
+  };
+  assert.deepEqual(where(), [1, 0, 0], "no loop ran here yet");
+  pass(openCode(path.join(home, ".config")), AT);
+  assert.deepEqual(where(), [0, 1, 0]);
+  pass(w.loopDir, AT + MIN);
+  assert.deepEqual(where(), [1, 0, 0], "it ran on Claude Code since");
+  pass(openCode(path.join(w.dir, "xdg")), AT + 2 * MIN);
+  assert.deepEqual(where({ XDG_CONFIG_HOME: path.join(w.dir, "xdg") }), [0, 0, 1]);
+});
+
 test("usage errors exit 2; a factory that cannot be read exits 1 and changes nothing", () => {
   const w = world(fx.answers);
   for (const args of [["--act"], ["--act", "10", "x"], ["--bogus"]]) {

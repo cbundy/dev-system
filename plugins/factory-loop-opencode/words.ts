@@ -18,6 +18,8 @@ export const OPENCODE_WORDS: EngineWords = {
   shell: 'shell',
   subagents: 'subagent',
   sessions: 'OpenCode itself (`opencode`)',
+  // OpenCode refuses nothing after a stop: the adapter does, with this (conversation.ts)
+  stopped: 'the main conversation was stopped, and nobody has typed there since',
   // a sub-agent always runs in the background there, and its report starts the agent again
   waiting: 'Any sub-agent you start runs in the background, and its report comes to you as a message: wait for every report before you give your final answer, as asked below.',
   foreground: 'command',

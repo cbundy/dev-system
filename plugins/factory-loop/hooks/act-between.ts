@@ -70,12 +70,14 @@ export async function agentAnswered(
     const at = await env.io.now()
     const current = still()
     if (current === null) return ended()
-    const repaired = current.reminded === true
+    // told of the same end again, the loop was killed before it could note the first time: its message goes
+    // out again, for the engine sends none twice
+    const repaired = current.reminded === true && (answer.endId === undefined || current.remindedOn !== answer.endId)
     let refused: string | undefined
     if (step.repair !== null && !repaired) {
       const problem = step.problem ?? 'no machine line'
       // the repair is on the entry before it goes out, so a reload never sends a second one
-      const marked = transition(env.live, l => finish(l, entry.key, { status: 'running', reminded: true }, at))
+      const marked = transition(env.live, l => finish(l, entry.key, { status: 'running', reminded: true, remindedOn: answer.endId }, at))
       await env.save()
       await logLoop(env, marked)
       // a v2 step's own repair asks for the script again
@@ -161,7 +163,7 @@ export async function wakeStarted(env: ActEnv, said: string, turnId: string): Pr
 export async function wakeEnded(env: ActEnv, turn: TurnEnd): Promise<{ moved: boolean; prompts: string[]; problems: string[] }> {
   const now = await env.io.now()
   const out = onTurnComplete(env.live.ledger, turn, env.rt.repo, env.rt.words)
-  const moved = out.updates.flatMap(u => transition(env.live, l => finish(l, u.key, u, now)))
+  const moved = out.updates.flatMap(u => transition(env.live, l => finish(l, u.key, u.reminded === true ? { ...u, remindedOn: turn.endId } : u, now)))
   if (moved.length > 0) {
     await env.save()
     await logLoop(env, moved)
