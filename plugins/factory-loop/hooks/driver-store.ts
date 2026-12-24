@@ -13,7 +13,7 @@ import type { Snapshot } from './settings-snapshot'
 import type { LedgerEntry, Ms, SourceName, State } from './types'
 import { opsFrom } from './v2/rules-settings'
 import { loadV2 } from './v2/store'
-import { orphanedWakes } from './wake'
+import { orphanedWakes, unsubmittedWakes } from './wake'
 import { actIo, acting, killed, mayWrite, message, text, v2StoreIo, wakeIdAt } from './driver-io'
 import { spendKey, whatIfKey } from './spend'
 import { S, live, liveV2 } from './driver-state'
@@ -74,13 +74,34 @@ export async function loadLedger($: Host, rt: Runtime, problems: string[]): Prom
   await loadV2(liveV2, v2StoreIo($), rt.repo)
   const now = await $.clock.now()
   const env = hookEnv($, rt, now)
+  const moved = await findAgain($, now)
   // running commands died with the old module; wakes another session submitted went with it
-  const moved = transition(live, l => onLoad(l, now))
+  moved.push(...transition(live, l => onLoad(l, now)))
   moved.push(...closeOrphans(await $.session.id(), now))
   await persist($, rt)
   await logLoop(env, moved)
   problems.push(...env.problems)
   return true
+}
+
+// findAgain: what a loop that was killed had started but not yet written down, on an engine where that goes on
+// without it: an agent's entry gets its agent's id, and a wake's the id it was submitted with.
+async function findAgain($: Host, now: Ms): Promise<LedgerEntry[]> {
+  const moved: LedgerEntry[] = []
+  if ($.agent.startedFor !== undefined) {
+    for (const e of live.ledger.filter(x => x.status === 'running' && x.agentId === undefined && (x.kind === 'agent-step' || x.kind === 'intake-stamp'))) {
+      const agentId = await $.agent.startedFor(e.key)
+      if (agentId === undefined) continue
+      // its loop event follows the save that never came
+      live.logged?.delete(e.key)
+      moved.push(...transition(live, l => finish(l, e.key, { status: 'running', agentId, summary: `found again after a restart: ${agentId}` }, now)))
+    }
+  }
+  if ($.prompt.unstarted !== undefined) {
+    const unstarted = await $.prompt.unstarted()
+    for (const u of unsubmittedWakes(live.ledger, unstarted)) moved.push(...transition(live, l => finish(l, u.key, u, now)))
+  }
+  return moved
 }
 
 // closeOrphans: the live ledger's wakes no one can answer any more lost at once (wake.ts

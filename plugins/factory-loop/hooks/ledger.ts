@@ -111,6 +111,7 @@ export type Completion = {
   wakeId?: string
   turnId?: string
   reminded?: boolean
+  remindedOn?: string
   // the count to keep: an orphaned wake gives its attempt back (wake.ts orphanedWakes)
   attempts?: number
 }
@@ -150,6 +151,7 @@ export function finish(
   if ('wakeId' in result && result.wakeId !== undefined) next.wakeId = result.wakeId
   if ('turnId' in result && result.turnId !== undefined) next.turnId = result.turnId
   if ('reminded' in result && result.reminded !== undefined) next.reminded = result.reminded
+  if ('remindedOn' in result && result.remindedOn !== undefined) next.remindedOn = result.remindedOn
   if ('attempts' in result && result.attempts !== undefined) next.attempts = result.attempts
   if (result.status === 'failed' && 'noRetry' in result && result.noRetry === true) {
     next.attempts = Math.max(next.attempts, next.maxAttempts ?? maxAttemptsOf(opts.config ?? DEFAULT_CONFIG, next.kind))
@@ -404,6 +406,7 @@ function entryOf(raw: unknown): LedgerEntry | null {
   if (typeof o.wakeId === 'string') entry.wakeId = o.wakeId
   if (typeof o.turnId === 'string') entry.turnId = o.turnId
   if (typeof o.reminded === 'boolean') entry.reminded = o.reminded
+  if (typeof o.remindedOn === 'string') entry.remindedOn = o.remindedOn
   if (typeof o.session === 'string') entry.session = o.session
   if (typeof o.summary === 'string') entry.summary = o.summary
   const step = AGENT_STEPS.find(s => s === o.step)

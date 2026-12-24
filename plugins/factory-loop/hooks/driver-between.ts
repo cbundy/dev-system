@@ -15,7 +15,7 @@ import { within } from './within'
 import { appendLine, killed, lockIo, lockOp, mayWrite, message, runtime } from './driver-io'
 import { stampEnded } from './driver-stamp'
 import { bareState, ensureLedger, hookEnv, persist } from './driver-store'
-import { SESSION_STOPPED, markHeld } from './session-hold'
+import { isStopped, markHeld } from './session-hold'
 import { REPAIR_TIMEOUT_MS, S, TOOL_ANSWER_MS, between, delivered, live, ping, resuming } from './driver-state'
 import type { After } from './driver-state'
 
@@ -188,7 +188,7 @@ export async function agentTurnEnded($: Host, e: TurnEnded & { agentId: string }
     return
   }
   const repair: Repair = (await actsNow($, rt)) ? (id, text, type) => repairTo($, id, text, type) : async () => 'the loop starts nothing until its restart'
-  const r = await agentAnswered(env, S.lastState ?? bareState(rt, now), { agentId: e.agentId, answer: e.answer, reason: e.reason }, between, repair)
+  const r = await agentAnswered(env, S.lastState ?? bareState(rt, now), { agentId: e.agentId, answer: e.answer, reason: e.reason, endId: e.endId }, between, repair)
   const why = r.why === undefined || r.result === 'repair' ? [] : [r.result === 'dropped' ? `${r.why}: dropped` : r.why]
   const problems = [...why, ...env.problems]
   const path = answerLine(r)
@@ -247,7 +247,7 @@ export async function lateDrop($: Host, prompt: string, why: string) {
     const rt = await ledgerFor($)
     if (rt === null) return
     const now = await $.clock.now()
-    if (SESSION_STOPPED.test(why)) markHeld(now, `${id}: ${why}`)
+    if (isStopped(why, $.words)) markHeld(now, `${id}: ${why}`)
     const moved = transition(live, l => {
       const e = l.find(x => x.wakeId === id && x.status === 'running' && x.turnId === undefined)
       if (e === undefined) return l

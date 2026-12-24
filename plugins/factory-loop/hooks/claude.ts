@@ -83,7 +83,8 @@ export function hostOf($: EngineInterface): Host {
     words: CLAUDE_WORDS,
     agent: {
       list: () => $.agent.list(),
-      spawn: ({ type, ...agent }) => $.agent.spawn({ subagentType: type, ...agent }),
+      // an agent ends with its session here, so the loop's key for it has no use
+      spawn: ({ type, key: _key, ...agent }) => $.agent.spawn({ subagentType: type, ...agent }),
       stop: async agentId => {
         const r = await $.tool.call({ tool: 'TaskStop', task_id: agentId })
         if (r.deny !== undefined) return { stopped: false, error: r.deny }

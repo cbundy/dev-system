@@ -21,8 +21,10 @@ import {
   onTurnStart,
   parseAnswers,
   reminderLine,
+  unsubmittedWakes,
   wakeExecutors,
   wakeLine,
+  wakePrompt,
 } from '../hooks/wake'
 import type { WakeAction, WakeUpdate } from '../hooks/wake'
 import { DEVICE, MIN, NOW, OTHER, PLUGIN_ROOT, WAKE_POINTER, brief, config, entry, find, keys, mine, review, run, state, withLedger } from './fixtures'
@@ -446,6 +448,15 @@ describe('turns: answers, the one reminder, tells delivered (v2 SPEC 13.8.2, 13.
     expect(again).toEqual({ updates: [], prompts: [], problems: ['JUDGE sequence w1: no answer after its reminder; it waits for its timeout'] })
   })
 
+  test('an end that the engine tells of again is reminded again: the reminder may not have gone out the first time (host.ts TurnEnded endId)', () => {
+    const reminded = [{ ...judge, reminded: true, remindedOn: 'e1' }]
+    const told = (endId?: string) => onTurnComplete(reminded, { turnId: 't1', reason: 'answer', answer: 'Still thinking.', endId }, REPO)
+    expect(told('e1').prompts.map(lines)).toEqual([[`${first} reminder=1`, WAKE_POINTER]])
+    expect(told('e2').prompts).toEqual([])
+    // an engine that names no end tells each once
+    expect(told().prompts).toEqual([])
+  })
+
   test('the reminder says why an answer was refused', () => {
     const turn = onTurnComplete([judge], { turnId: 't1', reason: 'answer', answer: 'ANSWER w1 hold\n\nANSWER w0 merge' }, REPO)
     expect(turn.problems).toEqual(['ANSWER w1 hold: needs a reason', 'ANSWER w0 merge: no wake has this id'])
@@ -579,6 +590,18 @@ describe('timeouts: the fallback never acts (v2 SPEC 13.8.2, 13.10 item 8)', () 
       'timed out: no answer within 5m, so the loop holds',
       'timed out: no answer within 90m',
       'dropped: not delivered within 45s',
+    ])
+  })
+})
+
+describe('the wakes of a loop that was killed (host.ts prompt.unstarted)', () => {
+  test('one that the engine still has gets its id from there; one that never went out is lost, its attempt given back', () => {
+    const open = (key: string, kind: WakeKind, wake: string, wakeId?: string) => entry(key, kind, { wake, status: 'running', startedAt: NOW, endedAt: null, ...(wakeId === undefined ? {} : { wakeId }) })
+    const line = wakeLine(w('task', 'release', { closed: 2 }), 'w7', REPO)
+    const ledger = [open('there', 'task', 'release'), open('never', 'tell', 'parked'), open('known', 'tell', 'waiting', 'w3'), entry('agent', 'agent-step', { status: 'running', endedAt: null })]
+    expect(unsubmittedWakes(ledger, ['the owner asks something', wakePrompt(line, ['a detail'])])).toEqual([
+      { key: 'there', status: 'running', wakeId: 'w7', summary: line },
+      { key: 'never', status: 'lost', attempts: 0, summary: 'lost: it was never submitted' },
     ])
   })
 })
