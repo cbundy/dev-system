@@ -1,15 +1,16 @@
 // The write guard's rules (docs/factory-loop/v2/SPEC.md 10.4), pure: what a loop agent may not
-// do, by its role, with the reason the agent is told. register.ts applies them in its tool.call
-// hook to the agents the loop started in a slot, and to their children.
+// do, by its role, with the reason the agent is told. register.ts applies them to each tool call,
+// in the words of host.ts ToolCall, of the agents the loop started in a slot and of their children.
 //
-// - File tools: a writer writes inside its slot or outside the repository (a scratch file in
+// - File writes: a writer writes inside its slot or outside the repository (a scratch file in
 //   the step's scratch folder); a reader writes nowhere in the repository. The repository is the slot and the main
 //   checkout, whose tree holds the pool's other slots.
 // - Every loop agent: no GitHub writes (the loop owns PRs, issues, labels and re-runs), no
-//   axi, no push to a remote but origin, no call in the background (Bash or
-//   Agent), no isolated Agent call.
+//   axi, no push to a remote but origin, no call in the background (a command or
+//   an agent), no isolated agent.
 // - A writer pushes only its branch to origin, never by force, creates no branch and no worktree.
 // - A reader neither commits nor pushes.
+import type { ToolCall } from './host'
 import { program, simpleCommands } from './shell'
 
 export type Role = 'writer' | 'reader'
@@ -21,12 +22,10 @@ export type Guarded = { slot: string; role: Role; branch: string; roots: string[
 export type Cause = 'guard:write' | 'guard:push' | 'guard:command'
 export type Refusal = { cause: Cause; reason: string }
 
-export const FILE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] as const
-
 // --- paths ------------------------------------------------------------------------------------------
 
 // normalize: an absolute path with no `.`, `..` or doubled `/`; a relative one is resolved
-// against base first (Write's file_path can arrive relative).
+// against base first (a call may spell its path relative).
 export function normalize(path: string, base: string): string {
   const out: string[] = []
   for (const part of (path.startsWith('/') ? path : `${base}/${path}`).split('/')) {
@@ -41,7 +40,7 @@ export function within(path: string, root: string): boolean {
   return root === '/' || path === root || path.startsWith(`${root}/`)
 }
 
-// fileRefusal: a file tool's write to path (absolute, normalized), or null when it may go ahead.
+// fileRefusal: a file write to path (absolute, normalized), or null when it may go ahead.
 export function fileRefusal(g: Guarded, path: string): Refusal | null {
   const inRepo = within(path, g.slot) || g.roots.some(r => within(path, r))
   if (g.role === 'writer') {
@@ -190,9 +189,9 @@ function branchMade(args: readonly string[]): string | null {
   return null
 }
 
-// bashRefusal: the first rule a Bash command breaks, or null. head: the slot's current branch,
-// which the hook reads when needsHead says a push needs it.
-export function bashRefusal(g: Guarded, command: string, head: string | null = null): Refusal | null {
+// commandRefusal: the first rule a shell command breaks, or null. head: the slot's current branch,
+// which the caller reads when needsHead says a push needs it.
+export function commandRefusal(g: Guarded, command: string, head: string | null = null): Refusal | null {
   for (const argv of simpleCommands(command)) {
     const name = program(argv)
     if (LOOP_TOOLS.includes(name)) return { cause: 'guard:command', reason: `${name} is not used by the factory loop's agents: the loop reviews, opens the PR and merges itself` }
@@ -221,17 +220,17 @@ export function bashRefusal(g: Guarded, command: string, head: string | null = n
   return null
 }
 
-// backgroundRefusal: any call in the background, Bash or Agent, so an agent neither ends its turn
+// backgroundRefusal: any call in the background, a command or an agent, so an agent neither ends its turn
 // while work it started still runs (failures/F13) nor sits polling for it (R4-O4); a command runs
 // in the foreground under its 10-minute timeout (10.5).
-export function backgroundRefusal(tool: string, input: { run_in_background?: unknown }): Refusal | null {
-  if (input.run_in_background !== true) return null
-  return { cause: 'guard:command', reason: `${tool} in the background is refused: run it in the foreground and wait for it, a command with a timeout of up to 600000 ms` }
+export function backgroundRefusal(call: Pick<ToolCall, 'tool' | 'isBackground'>): Refusal | null {
+  if (!call.isBackground) return null
+  return { cause: 'guard:command', reason: `${call.tool} in the background is refused: run it in the foreground and wait for it, a command with a timeout of up to 600000 ms` }
 }
 
-// agentRefusal: an Agent call with an isolation: `remote` always runs in the background, and
+// agentRefusal: a call that starts an agent with an isolation: `remote` always runs in the background, and
 // `worktree` makes a git worktree, which a writer may not.
-export function agentRefusal(input: { isolation?: unknown }): Refusal | null {
-  if (input.isolation === undefined || input.isolation === null) return null
-  return { cause: 'guard:command', reason: `an Agent call with isolation ${JSON.stringify(input.isolation)} is refused: leave isolation out, run it in the foreground in your own folder and wait for its answer` }
+export function agentRefusal(call: Pick<ToolCall, 'tool' | 'isolation'>): Refusal | null {
+  if (call.isolation === undefined || call.isolation === null) return null
+  return { cause: 'guard:command', reason: `an ${call.tool} call with isolation ${JSON.stringify(call.isolation)} is refused: leave isolation out, run it in the foreground in your own folder and wait for its answer` }
 }

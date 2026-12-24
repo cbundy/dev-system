@@ -6,10 +6,11 @@ import { describe, expect, test } from 'claude-code/testing'
 import { blockText, failedTests, gateLine, gateRecord, runGates, tail, waitedOut } from '../hooks/gate'
 import type { Ran } from '../hooks/gate'
 import { bootMs, gateEntries, isDead, judge, leaseHeld, openGates, pidOf, startMs } from '../hooks/recover'
-import { agentRefusal, backgroundRefusal, bashRefusal, fileRefusal, needsHead, normalize } from '../hooks/guard'
+import { callOf, transcriptOf } from '../hooks/claude'
+import { agentRefusal, backgroundRefusal, commandRefusal, fileRefusal, needsHead, normalize } from '../hooks/guard'
 import type { Guarded } from '../hooks/guard'
 import { mismatch, nameParts, parseMarker, slotLine } from '../hooks/marker'
-import { INPUT_CLIP, clip, inputOf, promptData, promptReason, transcriptOf, unguardedGlob, whyOf } from '../hooks/prompt'
+import { INPUT_CLIP, clip, inputOf, promptData, promptReason, unguardedGlob, whyOf } from '../hooks/prompt'
 import { scratchOk, withScratch } from '../hooks/scratch'
 import { agentWaitMs, gatePrelude, parseSlotLine, runSlotted, slotCommand, slotDir } from '../hooks/slots'
 import { simpleCommands } from '../hooks/shell'
@@ -23,7 +24,7 @@ const SLOT = '/w/dev-system/.treehouse/p/3/dev-system'
 const WRITER: Guarded = { slot: SLOT, role: 'writer', branch: 'issue-571', roots: [SLOT, MAIN] }
 const READER: Guarded = { ...WRITER, role: 'reader' }
 
-const cause = (g: Guarded, command: string, head: string | null = null) => bashRefusal(g, command, head)?.cause ?? null
+const cause = (g: Guarded, command: string, head: string | null = null) => commandRefusal(g, command, head)?.cause ?? null
 
 describe('reading a command line', () => {
   test('splits on separators and looks through wrappers, assignments and shells', () => {
@@ -124,17 +125,17 @@ describe('commands refused for every loop agent', () => {
   }
 
   test('any call in the background, Bash or Agent', () => {
-    expect(backgroundRefusal('Bash', { run_in_background: true })?.cause).toBe('guard:command')
-    expect(backgroundRefusal('Agent', { run_in_background: true })?.reason).toBe('Agent in the background is refused: run it in the foreground and wait for it, a command with a timeout of up to 600000 ms')
-    expect(backgroundRefusal('Bash', { run_in_background: false })).toBeNull()
-    expect(backgroundRefusal('Bash', {})).toBeNull()
+    expect(backgroundRefusal(callOf('Bash', { run_in_background: true }))?.cause).toBe('guard:command')
+    expect(backgroundRefusal(callOf('Agent', { run_in_background: true }))?.reason).toBe('Agent in the background is refused: run it in the foreground and wait for it, a command with a timeout of up to 600000 ms')
+    expect(backgroundRefusal(callOf('Bash', { run_in_background: false }))).toBeNull()
+    expect(backgroundRefusal(callOf('Bash', {}))).toBeNull()
   })
 
   test('an Agent call isolated', () => {
-    expect(agentRefusal({})).toBeNull()
+    expect(agentRefusal(callOf('Agent', {}))).toBeNull()
     // remote always runs in the background; worktree makes a git worktree
-    expect(agentRefusal({ isolation: 'remote' })?.cause).toBe('guard:command')
-    expect(agentRefusal({ isolation: 'worktree' })?.reason).toContain('isolation "worktree"')
+    expect(agentRefusal(callOf('Agent', { isolation: 'remote' }))?.cause).toBe('guard:command')
+    expect(agentRefusal(callOf('Agent', { isolation: 'worktree' }))?.reason).toContain('isolation "worktree"')
   })
 })
 
@@ -259,13 +260,13 @@ describe('the spawn and its marker', () => {
 
   test('it must be the loop\'s agent, for the marker\'s issue, seq and step', () => {
     const m = parseMarker(JSON.stringify(MARKER))
-    expect(mismatch(m, { name: 'build-571-s7-a2', subagentType: 'factory-loop:builder' })).toBeNull()
-    expect(mismatch(m, { name: 'build-571-s6-a1', subagentType: 'factory-loop:builder' })).toContain('seq 7')
-    expect(mismatch(m, { name: 'build-572-s7-a1', subagentType: 'factory-loop:builder' })).toContain('#571')
-    expect(mismatch(m, { name: 'fix-571-s7-a1', subagentType: 'factory-loop:fixer' })).toContain('build')
-    expect(mismatch(m, { subagentType: 'factory-loop:builder' })).toContain('name')
-    expect(mismatch(m, { name: 'build-571-s7-a1', subagentType: 'general-purpose' })).toContain('not one of')
-    expect(mismatch(null, { name: 'build-571-s7-a1', subagentType: 'factory-loop:builder' })).toContain('marker')
+    expect(mismatch(m, { name: 'build-571-s7-a2', type: 'factory-loop:builder' })).toBeNull()
+    expect(mismatch(m, { name: 'build-571-s6-a1', type: 'factory-loop:builder' })).toContain('seq 7')
+    expect(mismatch(m, { name: 'build-572-s7-a1', type: 'factory-loop:builder' })).toContain('#571')
+    expect(mismatch(m, { name: 'fix-571-s7-a1', type: 'factory-loop:fixer' })).toContain('build')
+    expect(mismatch(m, { type: 'factory-loop:builder' })).toContain('name')
+    expect(mismatch(m, { name: 'build-571-s7-a1', type: 'general-purpose' })).toContain('not one of')
+    expect(mismatch(null, { name: 'build-571-s7-a1', type: 'factory-loop:builder' })).toContain('marker')
   })
 })
 
@@ -586,16 +587,16 @@ describe('the stop gate\'s turns', () => {
 describe('prompts nobody answers', () => {
   test('the reason names the rewrite for an rm of a glob under a variable, with the command\'s own variable', () => {
     for (const command of ['rm -f $D/*', 'rm -rf ${OUT}/build/*', 'cd x && rm -f "$DIR"/*.log']) {
-      expect(unguardedGlob('Bash', { command })).not.toBeNull()
+      expect(unguardedGlob(callOf('Bash', { command }))).not.toBeNull()
     }
-    expect(promptReason('Bash', { command: 'rm -f $D/*' }, {})).toContain('`"${D:?}"/*`')
+    expect(promptReason(callOf('Bash', { command: 'rm -f $D/*' }), {}, 'Claude Code')).toContain('`"${D:?}"/*`')
     // guarded, literal, not an rm, or not Bash
-    for (const command of ['rm -f "${D:?}"/*', 'rm -f /tmp/x/*', 'ls $D/*', 'echo rm']) expect(unguardedGlob('Bash', { command })).toBeNull()
-    expect(unguardedGlob('Write', { command: 'rm $D/*' })).toBeNull()
+    for (const command of ['rm -f "${D:?}"/*', 'rm -f /tmp/x/*', 'ls $D/*', 'echo rm']) expect(unguardedGlob(callOf('Bash', { command }))).toBeNull()
+    expect(unguardedGlob(callOf('Write', { command: 'rm $D/*' }))).toBeNull()
   })
 
   test('the reason starts with the companion, quotes Claude Code\'s and ends with what to do', () => {
-    const r = promptReason('Bash', { command: 'git status' }, { reason: 'needs approval', rule: 'Bash(git:*)', decider: 'auto' })
+    const r = promptReason(callOf('Bash', { command: 'git status' }), { reason: 'needs approval', rule: 'Bash(git:*)', decider: 'auto' }, 'Claude Code')
     expect(r.startsWith('factory-loop-workspace: ')).toBe(true)
     expect(r).toContain('person nobody watches')
     expect(r).toContain('needs approval; rule Bash(git:*); decided by auto')
@@ -632,9 +633,9 @@ describe('prompts nobody answers', () => {
   })
 
   test('an input is a Bash command, else JSON, and clipped', () => {
-    expect(inputOf('Bash', { command: 'ls' })).toBe('ls')
-    expect(inputOf('Write', { file_path: '/x' })).toBe('{"file_path":"/x"}')
-    expect(inputOf('Bash', { command: 'x'.repeat(INPUT_CLIP + 1) })).toHaveLength(INPUT_CLIP)
+    expect(inputOf(callOf('Bash', { command: 'ls' }))).toBe('ls')
+    expect(inputOf(callOf('Write', { file_path: '/x' }))).toBe('{"file_path":"/x"}')
+    expect(inputOf(callOf('Bash', { command: 'x'.repeat(INPUT_CLIP + 1) }))).toHaveLength(INPUT_CLIP)
     expect(clip('abc', 2)).toBe('ab')
     expect(INPUT_CLIP).toBe(2000)
   })

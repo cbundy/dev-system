@@ -5,6 +5,7 @@
 // agent's name carries (`<step>-<N>-s<seq>-a<attempt>`, D-11), and its type is the loop's.
 import { normalize } from './guard'
 import type { Role } from './guard'
+import type { AgentStarting } from './host'
 import { scratchOk } from './scratch'
 
 export const MARKER_FILE = 'factory-step.json'
@@ -91,9 +92,9 @@ export function nameParts(name: string | undefined): { step: string; issue: numb
 }
 
 // mismatch: why the marker does not belong to this spawn, or null when it does.
-export function mismatch(marker: Marker | null, spawn: { name?: string; subagentType: string }): string | null {
+export function mismatch(marker: Marker | null, spawn: Pick<AgentStarting, 'name' | 'type'>): string | null {
   if (marker === null) return `the slot has no readable step marker (${MARKER_FILE} in its git dir)`
-  if (!spawn.subagentType.startsWith('factory-loop:')) return `${spawn.subagentType} is not one of the factory loop's agents`
+  if (!spawn.type.startsWith('factory-loop:')) return `${spawn.type} is not one of the factory loop's agents`
   const n = nameParts(spawn.name)
   if (n === null) return `the agent's name ${spawn.name ?? '(none)'} does not say its step, issue and seq`
   if (n.issue !== marker.issue || n.seq !== marker.seq || n.step !== marker.step) {

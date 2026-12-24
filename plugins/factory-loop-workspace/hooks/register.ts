@@ -1,43 +1,45 @@
 // factory-loop-workspace: the factory loop's companion plugin (docs/factory-loop/v2/SPEC.md 10.3 to
 // 10.6, 10.9). The engine never runs a plugin's hooks for what that plugin's own code started, and
 // the loop starts its agents from its timer, so its own hooks never see them (docs/spikes/factory-loop-workspace/README.md). This
-// second plugin's hooks do, and carry what the loop needs around each agent it starts:
+// second plugin's hooks do, and carry what the loop needs around each agent it starts. This file is
+// the companion's answer to each event, whatever the engine (host.ts CompanionEvents); the engine's
+// adapter (claude.ts) hooks the events and calls it:
 //
 // - the folder (10.3): a spawn whose prompt opens with `factory-slot: <path>` is started in that
 //   slot, once the slot's step marker matches the spawn; a missing or mismatched marker refuses it;
-// - the map: the agent's id, and its children's, to its slot and marker, kept in $.state;
+// - the map: the agent's id, and its children's, to its slot and marker, kept in the engine's state;
 // - the write guard (10.4): file writes and commands the agent's role may not make are refused,
 //   each refusal appended to <loop dir>/companion.jsonl, which the loop logs as an intervention;
-// - the timeout (10.5): a Bash call with no timeout gets 10 minutes;
+// - the timeout (10.5): a shell command with no timeout gets 10 minutes;
 // - the stop gate (10.6): a writer may not finish while the repo's gate commands fail; a gate that
 //   cannot run lets it finish, logged as gate-unknown; every run is a line of companion.jsonl, the
 //   last also in factory-gate.json; a `gate-start` line says a gate began, and the session that holds the
 //   loop's act lock runs again, once per loop dir, a gate whose process is gone before it settled
 //   (a restart cut it), as `gate-rerun` and a settling line with `rerun: true`, or gives it up as `gate-cut`;
-// - prompts nobody answers (10.10): a call of a mapped agent that Claude Code would put to a person
-//   (tool.check answered `ask`) is denied instead, with a reason that tells the agent to find another
-//   way, and written as a native `prompt_denied` event and a `prompt-denied` line of companion.jsonl; a
-//   permission_prompt notification of a mapped agent is a native `prompt_waiting` event. A caller that is
-//   not in the map (the owner's own session) is never touched;
-// - the handshake (10.9): <CLAUDE_CONFIG_DIR>/factory-loop/workspace/<session>.json says this
+// - prompts nobody answers (10.10): a call of a mapped agent that the engine would put to a person is
+//   denied instead, with a reason that tells the agent to find another way, and written as a native
+//   `prompt_denied` event and a `prompt-denied` line of companion.jsonl; a mapped agent that waits on a
+//   person anyway is a native `prompt_waiting` event. A caller that is not in the map (the owner's own
+//   session) is never touched;
+// - the handshake (10.9): <config dir>/factory-loop/workspace/<session>.json says this
 //   session has the companion, and in which process, written again every minute; the loop holds
 //   every agent step while its own is missing, from another process or stale.
 //
 // It acts only on spawns that carry the slot line, so the loop's v1 agents and every other agent
 // pass untouched.
-import type { EngineInterface, Register } from 'claude-code'
 import type { WorkspaceAgent } from '../types'
-import { DEFAULT_GATE_WAIT_MS, STALL_DEFAULT_MS, blockText, gateLine, gateRecord, oneLine, runGates, stallBoundMs, waitedOut } from './gate'
+import type { CompanionEvents, CompanionHost, ToolCall } from './host'
+import { DEFAULT_GATE_WAIT_MS, blockText, gateLine, gateRecord, oneLine, runGates, stallBoundMs, waitedOut } from './gate'
 import type { GateResult, Ran } from './gate'
 import { bootMs, gateEntries, isDead, judge, leaseHeld, openGates, pidOf, startMs } from './recover'
 import { DEFAULT_CGROUP_DIR, startMemorySampler } from './memory'
 import type { MemFields } from './memory'
 import { recordWindow } from './window'
-import { FILE_TOOLS, agentRefusal, backgroundRefusal, bashRefusal, fileRefusal, needsHead, normalize, within } from './guard'
+import { agentRefusal, backgroundRefusal, commandRefusal, fileRefusal, needsHead, normalize, within } from './guard'
 import type { Guarded, Refusal } from './guard'
 import type { Marker } from './marker'
 import { MARKER_FILE, mismatch, nameParts, parseMarker, slotLine } from './marker'
-import { PROMPT_NOTIFICATIONS, inputOf, promptData, promptReason, transcriptOf, whyOf } from './prompt'
+import { inputOf, promptData, promptReason, whyOf } from './prompt'
 import type { Decided, PromptFields } from './prompt'
 import { withScratch } from './scratch'
 import { WRAPPER, agentWaitMs, gatePrelude, runSlotted, slotCommand, slotDir, type SlotState } from './slots'
@@ -45,9 +47,8 @@ import { withFallback } from './tool-name'
 import { createTurns } from './turns'
 import type { Turn } from './turns'
 
-const ME = 'factory-loop-workspace'
-const AGENTS = { plugin: 'factory-loop-workspace', key: 'agents' } as const
-export const BASH_TIMEOUT_MS = 600_000
+export const ME = 'factory-loop-workspace'
+export const COMMAND_TIMEOUT_MS = 600_000
 // the most a single $.process.run may take
 const RUN_MAX_MS = 600_000
 const QUICK_MS = 15_000
@@ -60,14 +61,6 @@ const HANDSHAKE_PRUNE_DAYS = 7
 const IDLE_S = 5
 // the stop gates' turns, one set for the whole process: every slot's writer shares it
 const turns = createTurns()
-
-// invocations the .catch has seen fail, by event: a handler the engine cut off still gets its turn later
-const cut = new WeakSet<object>()
-// cutOff: the engine's budget for this handler ran out (its signal aborted or no budget left), or the catch marked it
-function cutOff(e: object, next: unknown): boolean {
-  const n = next as { signal?: { aborted?: boolean }; budget?: { remainingMs?: number } } | undefined
-  return cut.has(e) || n?.signal?.aborted === true || n?.budget?.remainingMs === 0
-}
 
 // the catch's reason: the error's one line when one reached it
 function failedReason(err: unknown): string {
@@ -85,11 +78,11 @@ function failedReason(err: unknown): string {
 
 // --- small helpers over $ ---------------------------------------------------------------------------
 
-async function run($: EngineInterface, argv: string[], opts: { cwd?: string; stdin?: string; timeoutMs?: number } = {}) {
+async function run($: CompanionHost, argv: string[], opts: { cwd?: string; stdin?: string; timeoutMs?: number } = {}) {
   return withFallback((a: string[], o: typeof opts) => $.process.run(a, { timeoutMs: QUICK_MS, ...o }))(argv, opts)
 }
 
-async function readText($: EngineInterface, path: string): Promise<string | null> {
+async function readText($: CompanionHost, path: string): Promise<string | null> {
   try {
     return await $.fs.read(path)
   } catch {
@@ -98,20 +91,14 @@ async function readText($: EngineInterface, path: string): Promise<string | null
 }
 
 // writeFile: written whole by rename, its folder made first.
-async function writeFile($: EngineInterface, path: string, text: string): Promise<void> {
+async function writeFile($: CompanionHost, path: string, text: string): Promise<void> {
   const r = await run($, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"', 'sh', path], { stdin: text })
   if (r.exitCode !== 0) throw new Error(`${path}: ${oneLine(r.stderr)}`)
 }
 
-async function appendFile($: EngineInterface, path: string, text: string): Promise<void> {
+async function appendFile($: CompanionHost, path: string, text: string): Promise<void> {
   const r = await run($, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat >> "$1"', 'sh', path], { stdin: text })
   if (r.exitCode !== 0) throw new Error(`${path}: ${oneLine(r.stderr)}`)
-}
-
-// configDir: CLAUDE_CONFIG_DIR, else ~/.claude, as the loop builds its own paths.
-async function configDir($: EngineInterface): Promise<string> {
-  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${(await $.env.get('HOME')) || '~'}/.claude`
-  return dir.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1')
 }
 
 // --- the handshake (10.9) ---------------------------------------------------------------------------
@@ -132,12 +119,12 @@ export function processIdOf(stat: string | null): string | undefined {
 
 // handshake: this session's file, written whole with this process's id and the time now (no id:
 // null, which the loop never takes).
-async function handshake($: EngineInterface): Promise<void> {
+async function handshake($: CompanionHost): Promise<void> {
   const session = await $.session.id()
   // this process, as the loop, a plugin of the same process, reads it too
   const proc = processIdOf(await readText($, '/proc/self/stat')) ?? null
   const now = await $.clock.now()
-  const path = handshakePath(await configDir($), session)
+  const path = handshakePath(await $.session.configDir(), session)
   const manifest = await readText($, `${$.plugin.root}/.claude-plugin/plugin.json`)
   let version = 'unknown'
   try {
@@ -150,7 +137,7 @@ async function handshake($: EngineInterface): Promise<void> {
 }
 
 // beatOnce: the handshake, and the window beside it, each caught on its own.
-async function beatOnce($: EngineInterface): Promise<void> {
+async function beatOnce($: CompanionHost): Promise<void> {
   await Promise.all([handshake($).catch(() => undefined), recordWindow($).catch(() => undefined)])
 }
 
@@ -158,7 +145,7 @@ let beat: { cancel: () => void } | null = null
 
 // beating: the handshake now and again every minute, so its `at` stays fresh, a /clear's new
 // session gets its own file, and a pruned or deleted one comes back.
-async function beating($: EngineInterface): Promise<void> {
+async function beating($: CompanionHost): Promise<void> {
   beat?.cancel()
   // the recovery runs from the clock's callback, never inside a hook handler, so its gate is not
   // cut by a handler's budget
@@ -169,26 +156,25 @@ async function beating($: EngineInterface): Promise<void> {
   await beatOnce($)
 }
 
-async function pruneHandshakes($: EngineInterface): Promise<void> {
-  const dir = `${await configDir($)}/factory-loop/workspace`
+async function pruneHandshakes($: CompanionHost): Promise<void> {
+  const dir = `${await $.session.configDir()}/factory-loop/workspace`
   await run($, ['find', dir, '-maxdepth', '1', '-name', '*.json', '-mtime', `+${HANDSHAKE_PRUNE_DAYS}`, '-delete'])
 }
 
 // --- the map ----------------------------------------------------------------------------------------
 
-async function agentOf($: EngineInterface, agentId: string): Promise<WorkspaceAgent | null> {
-  const { value } = await $.state.get({ ...AGENTS, id: agentId })
-  return value ?? null
+export async function agentOf($: CompanionHost, agentId: string): Promise<WorkspaceAgent | null> {
+  return ((await $.state.get('agents', agentId)) as WorkspaceAgent | undefined) ?? null
 }
 
-async function keep($: EngineInterface, agentId: string, agent: WorkspaceAgent): Promise<void> {
-  await $.state.set({ ...AGENTS, id: agentId }, agent)
+async function keep($: CompanionHost, agentId: string, agent: WorkspaceAgent): Promise<void> {
+  await $.state.set('agents', agent, agentId)
 }
 
 // --- the slot (10.3) --------------------------------------------------------------------------------
 
 // placeOf: the slot's git dir, real path and repository roots, or why it is no slot.
-async function placeOf($: EngineInterface, slot: string): Promise<{ gitDir: string; real: string; roots: string[] } | { deny: string }> {
+async function placeOf($: CompanionHost, slot: string): Promise<{ gitDir: string; real: string; roots: string[] } | { deny: string }> {
   let real: string
   try {
     const st = await $.fs.stat(slot, { resolve: true })
@@ -213,7 +199,7 @@ function guardedOf(a: WorkspaceAgent): Guarded {
 
 // placed: a path's real location, symlinks resolved through its nearest existing folder; null when
 // none can be read.
-async function placed($: EngineInterface, path: string): Promise<string | null> {
+async function placed($: CompanionHost, path: string): Promise<string | null> {
   let rest = ''
   let at = path
   for (let i = 0; i < 64 && at !== ''; i++) {
@@ -226,37 +212,45 @@ async function placed($: EngineInterface, path: string): Promise<string | null> 
   return null
 }
 
-async function headBranch($: EngineInterface, slot: string): Promise<string | null> {
+async function headBranch($: CompanionHost, slot: string): Promise<string | null> {
   const r = await run($, ['git', '-C', slot, 'symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => null)
   return r !== null && r.exitCode === 0 ? r.stdout.trim() : null
 }
 
-async function refusalOf($: EngineInterface, a: WorkspaceAgent, e: Record<string, unknown>, tool: string): Promise<Refusal | null> {
+async function refusalOf($: CompanionHost, a: WorkspaceAgent, e: ToolCall): Promise<Refusal | null> {
   const g = guardedOf(a)
-  const background = backgroundRefusal(tool, e)
+  const background = backgroundRefusal(e)
   if (background !== null) return background
-  if (tool === 'Agent') return agentRefusal(e)
-  if ((FILE_TOOLS as readonly string[]).includes(tool)) {
-    const raw = typeof e.file_path === 'string' ? e.file_path : typeof e.notebook_path === 'string' ? e.notebook_path : null
-    if (raw === null) return null
-    const path = normalize(raw, a.slot)
-    const lexical = fileRefusal(g, path)
-    if (lexical !== null) return lexical
-    // a symlink must not carry a write out of the slot, or into the repository for a reader
-    const real = await placed($, path)
-    if (real === null || real === path) return null
-    const refused = fileRefusal({ ...g, slot: within(path, a.slot) ? a.real : g.slot }, real)
-    return refused === null ? null : { ...refused, reason: `${raw} resolves to ${real}: ${refused.reason}` }
+  if (e.kind === 'agent') return agentRefusal(e)
+  if (e.kind === 'write') {
+    for (const raw of e.paths) {
+      const refused = await writeRefusal($, a, raw)
+      if (refused !== null) return refused
+    }
+    return null
   }
-  if (tool === 'Bash' && typeof e.command === 'string') {
+  if (e.kind === 'command' && e.command !== undefined) {
     const head = needsHead(e.command) ? await headBranch($, a.slot) : null
-    return bashRefusal(g, e.command, head)
+    return commandRefusal(g, e.command, head)
   }
   return null
 }
 
+// writeRefusal: a file write to `raw`, the path as the call spells it; a relative one is in the slot.
+async function writeRefusal($: CompanionHost, a: WorkspaceAgent, raw: string): Promise<Refusal | null> {
+  const g = guardedOf(a)
+  const path = normalize(raw, a.slot)
+  const lexical = fileRefusal(g, path)
+  if (lexical !== null) return lexical
+  // a symlink must not carry a write out of the slot, or into the repository for a reader
+  const real = await placed($, path)
+  if (real === null || real === path) return null
+  const refused = fileRefusal({ ...g, slot: within(path, a.slot) ? a.real : g.slot }, real)
+  return refused === null ? null : { ...refused, reason: `${raw} resolves to ${real}: ${refused.reason}` }
+}
+
 // logLine: one line of the companion's log, which the loop reads (v2/sources-interventions.ts).
-async function logLine($: EngineInterface, a: Pick<WorkspaceAgent, 'issue' | 'life' | 'seq' | 'loopDir'>, cause: string, reason: string, fields: Record<string, unknown> = {}): Promise<void> {
+async function logLine($: CompanionHost, a: Pick<WorkspaceAgent, 'issue' | 'life' | 'seq' | 'loopDir'>, cause: string, reason: string, fields: Record<string, unknown> = {}): Promise<void> {
   const line = { at: new Date(await $.clock.now()).toISOString(), issue: a.issue, life: a.life, seq: a.seq, cause, reason: oneLine(reason, 500), ...fields }
   await appendFile($, `${a.loopDir}/companion.jsonl`, `${JSON.stringify(line)}\n`).catch(() => undefined)
 }
@@ -275,13 +269,13 @@ function transcriptSeen(agentId: string, a: WorkspaceAgent): string | null {
 // eventLine: one native factory event through `fabriek-event --type`, in the issue's repository.
 // A failure (an image that cannot write it, a missing command) is swallowed: the caller has already
 // done what it must.
-async function eventLine($: EngineInterface, a: WorkspaceAgent, type: 'prompt_denied' | 'prompt_waiting', data: Record<string, unknown>): Promise<void> {
+async function eventLine($: CompanionHost, a: WorkspaceAgent, type: 'prompt_denied' | 'prompt_waiting', data: Record<string, unknown>): Promise<void> {
   const argv = ['fabriek-event', '--type', type, '--data', JSON.stringify(data), '--issue', String(a.issue), '--repo', a.repo]
   await run($, argv, { cwd: a.slot }).catch(() => undefined)
 }
 
 // promptFields: the event's facts for this agent; what cannot be read is null.
-async function promptFields($: EngineInterface, a: WorkspaceAgent, agentId: string): Promise<PromptFields> {
+async function promptFields($: CompanionHost, a: WorkspaceAgent, agentId: string): Promise<PromptFields> {
   const session = await $.session.id().catch(() => null)
   return {
     life: a.life,
@@ -298,33 +292,18 @@ async function promptFields($: EngineInterface, a: WorkspaceAgent, agentId: stri
   }
 }
 
-// refusePrompt: the deny for a mapped agent's call that Claude Code answered `ask`, with its event
-// and its line. Whatever of those fails, the deny stands.
-async function refusePrompt($: EngineInterface, a: WorkspaceAgent, e: { tool: string; input?: unknown; agentId?: string }, decided: Decided): Promise<{ decision: 'deny'; reason: string }> {
-  const reason = promptReason(e.tool, e.input, decided)
+// refusePrompt: the deny for a mapped agent's call that the engine would ask a person about, with its
+// event and its line. Whatever of those fails, the deny stands.
+async function refusePrompt($: CompanionHost, a: WorkspaceAgent, e: ToolCall, decided: Decided, engine: string): Promise<{ deny: string }> {
+  const reason = promptReason(e, decided, engine)
   try {
-    const data = promptData('prompt_denied', { ...(await promptFields($, a, e.agentId ?? '')), tool: e.tool, why: whyOf(decided), input: inputOf(e.tool, e.input) })
+    const data = promptData('prompt_denied', { ...(await promptFields($, a, e.agentId ?? '')), tool: e.tool, why: whyOf(decided), input: inputOf(e) })
     await eventLine($, a, 'prompt_denied', data)
   } catch {
     // the deny is what matters
   }
   await logLine($, a, 'prompt-denied', `${e.tool}: ${reason}`).catch(() => undefined)
-  return { decision: 'deny', reason }
-}
-
-// raiseStall: gives the writer about to start a stall limit that covers its gate's wait and run (10.6).
-// Claude Code reads the variable as the agent starts, so it is set before the spawn goes on. The
-// variable is the session's: a later agent of a smaller bound leaves it as it is. A failure to set
-// it is no reason to refuse the spawn; the gate then runs inside the engine's own limit.
-async function raiseStall($: EngineInterface, marker: Marker): Promise<void> {
-  const bound = stallBoundMs(marker)
-  try {
-    const now = Number(await $.env.get('CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS'))
-    if (bound <= Math.max(STALL_DEFAULT_MS, Number.isFinite(now) ? now : 0)) return
-    await $.env.set('CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS', String(bound))
-  } catch {
-    // the spawn goes on
-  }
+  return { deny: reason }
 }
 
 // --- the stop gate (10.6) ---------------------------------------------------------------------------
@@ -332,7 +311,7 @@ async function raiseStall($: EngineInterface, marker: Marker): Promise<void> {
 // the container's slots for one stop gate's commands: the wrapper, the dir, the limit and the wait they share
 type GateSlots = { wrapper: string; dir: string; capacity: number; state: SlotState }
 
-async function runIn($: EngineInterface, slot: string, command: string, budgetMs: number, slots?: GateSlots): Promise<Ran> {
+async function runIn($: CompanionHost, slot: string, command: string, budgetMs: number, slots?: GateSlots): Promise<Ran> {
   try {
     if (slots !== undefined) {
       // each probe is its own host call (a wait of a short slice), so the handler's budget never runs
@@ -350,13 +329,13 @@ async function runIn($: EngineInterface, slot: string, command: string, budgetMs
   }
 }
 
-async function headSha($: EngineInterface, slot: string): Promise<string | null> {
+async function headSha($: CompanionHost, slot: string): Promise<string | null> {
   const r = await run($, ['git', '-C', slot, 'rev-parse', 'HEAD']).catch(() => null)
   return r !== null && r.exitCode === 0 ? r.stdout.trim() : null
 }
 
 // slotClean: whether `git status --porcelain` ran and printed nothing (null: it could not run or failed).
-async function slotClean($: EngineInterface, slot: string): Promise<boolean | null> {
+async function slotClean($: CompanionHost, slot: string): Promise<boolean | null> {
   const r = await run($, ['git', '-C', slot, 'status', '--porcelain']).catch(() => null)
   return r !== null && r.exitCode === 0 ? r.stdout.trim() === '' : null
 }
@@ -367,7 +346,7 @@ type GateTarget = Pick<WorkspaceAgent, 'slot' | 'gitDir' | 'issue' | 'life' | 's
 
 // sampleMemory: the gate's memory sampler over the cgroup files; a failure anywhere gives a sampler
 // that read nothing, never an error (a measurement must not change a gate)
-async function sampleMemory($: EngineInterface): Promise<{ stop: () => Promise<MemFields> }> {
+async function sampleMemory($: CompanionHost): Promise<{ stop: () => Promise<MemFields> }> {
   const none = { stop: async (): Promise<MemFields> => ({ memStartBytes: null, memPeakBytes: null, memLimitBytes: null, memSamples: 0 }) }
   try {
     const dir = (await $.env.get('FACTORY_GATE_CGROUP_DIR')) || DEFAULT_CGROUP_DIR
@@ -388,7 +367,7 @@ async function sampleMemory($: EngineInterface): Promise<{ stop: () => Promise<M
 // with no limit takes none), then the head and tree, the commands, factory-gate.json and the settling
 // line (with `rerun: true` for the recovery's). ran: false when `cut` said the engine ended the caller
 // while it waited, and no gate ran. A turn always goes back, so a stuck or crashed gate never blocks the others.
-export async function runStopGate($: EngineInterface, a: GateTarget, startedAt: string, opts: { rerun?: boolean; cut?: () => boolean } = {}): Promise<{ ran: true; result: GateResult } | { ran: false }> {
+export async function runStopGate($: CompanionHost, a: GateTarget, startedAt: string, opts: { rerun?: boolean; cut?: () => boolean } = {}): Promise<{ ran: true; result: GateResult } | { ran: false }> {
   const rerun = opts.rerun === true
   const limit = a.gateConcurrency
   let turn: Extract<Turn, { ok: true }> | null = null
@@ -444,7 +423,7 @@ export async function runStopGate($: EngineInterface, a: GateTarget, startedAt: 
 }
 
 // this process, as the handshake names it (undefined: no /proc/self/stat)
-async function ownProcess($: EngineInterface): Promise<string | undefined> {
+async function ownProcess($: CompanionHost): Promise<string | undefined> {
   return processIdOf(await readText($, '/proc/self/stat'))
 }
 
@@ -456,9 +435,9 @@ const checking = new Set<string>()
 
 // recoverGates: on a handshake beat, until it has run for each loop dir: the loop dirs of the config dir
 // whose act lock this session holds. The owner's own sessions hold none, so they never run it.
-async function recoverGates($: EngineInterface): Promise<void> {
+async function recoverGates($: CompanionHost): Promise<void> {
   const session = await $.session.id()
-  const base = `${await configDir($)}/factory-loop`
+  const base = `${await $.session.configDir()}/factory-loop`
   const entries = await $.fs.list(base).catch(() => [])
   for (const ent of entries) {
     if (ent.kind !== 'dir' || ent.name === 'workspace') continue
@@ -477,7 +456,7 @@ async function recoverGates($: EngineInterface): Promise<void> {
 
 // recoverDir: every gate of the loop dir's log that a restart cut (recover.ts), run again when its slot's
 // marker still names the attempt and given up otherwise, each one line (`gate-rerun` or `gate-cut`).
-async function recoverDir($: EngineInterface, loopDir: string): Promise<void> {
+async function recoverDir($: CompanionHost, loopDir: string): Promise<void> {
   const open = openGates(gateEntries(await readText($, `${loopDir}/companion.jsonl`), await $.clock.now()))
   if (open.length === 0) return
   const ownStart = startMs(await readText($, '/proc/self/stat'), bootMs(await readText($, '/proc/stat')))
@@ -505,146 +484,106 @@ async function recoverDir($: EngineInterface, loopDir: string): Promise<void> {
   }
 }
 
-// --- the hooks --------------------------------------------------------------------------------------
+// --- the events -------------------------------------------------------------------------------------
 
-export const register: Register = on => {
-
-  on('session.start', async ($, e, next) => {
-    const r = await next(e)
+// companionOf: the companion on an engine, by the name a refusal gives it.
+export const companionOf = (engine: string): CompanionEvents => ({
+  sessionStarted: async $ => {
     await beating($)
     await pruneHandshakes($).catch(() => undefined)
-    return r
-  })
+  },
 
-  // session.start does not fire for a plugin a /reload-plugins adds to a running session: the
-  // first row or turn after such a load starts the beat instead
-  on('session.append', async ($, e, next) => {
+  // a plugin added to a running session gets no sessionStarted: the first sign of life after such a
+  // load starts the beat instead
+  sessionActive: $ => {
     if (beat === null) void beating($).catch(() => undefined)
-    return next(e)
-  }).catch(($, e, next) => next(e))
+  },
 
-  on('turn.start', async ($, e, next) => {
-    if (beat === null) void beating($).catch(() => undefined)
-    return next(e)
-  }).catch(($, e, next) => next(e))
-
-  on('agent.spawn', async ($, e, next) => {
+  agentStarting: async ($, e) => {
     // a child of an agent in a slot: the same slot and rules, and its folder is inherited
     if (e.parentAgentId !== undefined) {
       const parent = await agentOf($, e.parentAgentId)
       if (parent !== null) {
-        const r = await next(e)
         // its own type; its transcript is its own too, learned when it starts
         const { transcript: _t, ...inherited } = parent
-        if (r.agentId !== undefined) await keep($, r.agentId, { ...inherited, agentType: e.subagentType })
-        return r
+        return { started: agentId => keep($, agentId, { ...inherited, agentType: e.type }) }
       }
     }
     const slot = slotLine(e.prompt)
-    if (slot === null) return next(e)
+    if (slot === null) return null
     const place = await placeOf($, slot)
     if ('deny' in place) return { deny: `${ME}: ${place.deny}` }
     const marker = parseMarker(await readText($, `${place.gitDir}/${MARKER_FILE}`))
     const why = mismatch(marker, e)
     if (why !== null || marker === null) return { deny: `${ME}: ${why ?? 'no marker'}` }
-    if (marker.role === 'writer' && marker.gateCommands.length > 0) await raiseStall($, marker)
-    const r = await next({ ...e, cwd: slot })
-    if (r.agentId !== undefined) {
-      const { v: _v, ...fields } = marker
-      const attempt = nameParts(e.name)?.attempt
-      await keep($, r.agentId, { ...fields, root: r.agentId, slot, real: place.real, roots: place.roots, gitDir: place.gitDir, agentType: e.subagentType, ...(attempt === undefined ? {} : { attempt }) })
-    }
-    return r
-  }).catch(($, e, next) => (next.called ? next(e) : slotLine(e.prompt) !== null ? { deny: `${ME}: its spawn hook failed, so the agent was not started outside its slot` } : next(e)))
+    // the writer's stall limit covers its gate's wait and run (10.6). A failure to set it is no
+    // reason to refuse the spawn; the gate then runs inside the engine's own limit
+    if (marker.role === 'writer' && marker.gateCommands.length > 0) await $.agent.allowStall(stallBoundMs(marker)).catch(() => undefined)
+    const { v: _v, ...fields } = marker
+    const attempt = nameParts(e.name)?.attempt
+    return { cwd: slot, started: agentId => keep($, agentId, { ...fields, root: agentId, slot, real: place.real, roots: place.roots, gitDir: place.gitDir, agentType: e.type, ...(attempt === undefined ? {} : { attempt }) }) }
+  },
 
-  on('tool.call', async ($, e, next) => {
-    if (e.agentId === undefined) return next(e)
-    const a = await agentOf($, e.agentId)
-    if (a === null) return next(e)
-    const input = e as unknown as Record<string, unknown>
-    const refused = await refusalOf($, a, input, e.tool)
+  agentTranscript: async ($, { agentId, path }) => {
+    transcripts.delete(agentId)
+    transcripts.set(agentId, path)
+    for (const old of [...transcripts.keys()].slice(0, Math.max(0, transcripts.size - TRANSCRIPTS_KEPT))) transcripts.delete(old)
+    const a = await agentOf($, agentId)
+    if (a !== null) await keep($, agentId, { ...a, transcript: path })
+  },
+
+  toolCalling: async ($, e) => {
+    const a = e.agentId === undefined ? null : await agentOf($, e.agentId)
+    if (a === null) return null
+    const refused = await refusalOf($, a, e)
     if (refused !== null) {
       await logLine($, a, refused.cause, `${e.tool}: ${refused.reason}`)
       return { deny: `${ME}: ${refused.reason}` }
     }
-    if (e.tool === 'Bash') {
-      // the guard judged the agent's own command; what runs has the scratch folder exported first
-      // and, with the container's gate slots on, the gate commands among its words call the wrapper first
-      const scratched = a.scratch !== undefined && typeof input.command === 'string' ? withScratch(input.command, a.scratch) : undefined
-      const prelude = a.gateConcurrency !== undefined && typeof input.command === 'string'
-        ? gatePrelude(a.gateCommands, { wrapper: `${$.plugin.root}/${WRAPPER}`, dir: slotDir(a.loopDir), capacity: a.gateConcurrency, waitMs: agentWaitMs(e.timeout ?? BASH_TIMEOUT_MS, a.gateTimeoutMs), log: `${a.loopDir}/companion.jsonl`, issue: a.issue, life: a.life, seq: a.seq })
-        : null
-      const command = prelude === null ? scratched : `${prelude}\n${scratched ?? (input.command as string)}`
-      if (command !== undefined || e.timeout === undefined) {
-        return next({ ...input, ...(command === undefined ? {} : { command }), ...(e.timeout === undefined ? { timeout: BASH_TIMEOUT_MS } : {}) } as unknown as typeof e)
-      }
-    }
-    return next(e)
-  }).catch(($, e, next) => (next.called || e.agentId === undefined ? next(e) : { deny: `${ME}: its guard failed, so the call is refused` }))
+    if (e.kind !== 'command') return null
+    // the guard judged the agent's own command; what runs has the scratch folder exported first
+    // and, with the container's gate slots on, the gate commands among its words call the wrapper first
+    const scratched = a.scratch !== undefined && e.command !== undefined ? withScratch(e.command, a.scratch) : undefined
+    const prelude = a.gateConcurrency !== undefined && e.command !== undefined
+      ? gatePrelude(a.gateCommands, { wrapper: `${$.plugin.root}/${WRAPPER}`, dir: slotDir(a.loopDir), capacity: a.gateConcurrency, waitMs: agentWaitMs(e.timeoutMs ?? COMMAND_TIMEOUT_MS, a.gateTimeoutMs), log: `${a.loopDir}/companion.jsonl`, issue: a.issue, life: a.life, seq: a.seq })
+      : null
+    const command = prelude === null ? scratched : `${prelude}\n${scratched ?? e.command}`
+    if (command === undefined && e.timeoutMs !== undefined) return null
+    return { command, timeoutMs: e.timeoutMs === undefined ? COMMAND_TIMEOUT_MS : undefined }
+  },
 
-  // the call Claude Code would ask a person about: a mapped agent has nobody to ask
-  on('tool.check', async ($, e, next) => {
-    const r = await next(e)
-    if (r.decision !== 'ask' || e.agentId === undefined) return r
-    const a = await agentOf($, e.agentId)
-    if (a === null) return r
-    return refusePrompt($, a, e, r)
-  }).catch(async ($, e, next) => {
-    // a failure after `ask` came back, for a mapped agent, is still a deny
-    const r = await next(e)
-    if (r.decision !== 'ask' || e.agentId === undefined) return r
-    const a = await agentOf($, e.agentId).catch(() => null)
-    return a === null ? r : { decision: 'deny', reason: promptReason(e.tool, e.input, r) }
-  })
-
-  // a subagent's transcript is beside the session's: the hook's transcript_path is the session's
-  on('classic.SubagentStart', async ($, e, next) => {
-    const transcript = transcriptOf((e as { transcript_path?: unknown }).transcript_path, e.agent_id)
-    if (transcript !== null) {
-      transcripts.delete(e.agent_id)
-      transcripts.set(e.agent_id, transcript)
-      for (const old of [...transcripts.keys()].slice(0, Math.max(0, transcripts.size - TRANSCRIPTS_KEPT))) transcripts.delete(old)
-      const a = await agentOf($, e.agent_id)
-      if (a !== null) await keep($, e.agent_id, { ...a, transcript })
-    }
-    return next(e)
-  }).catch(($, e, next) => next(e))
+  // the call the engine would ask a person about: a mapped agent has nobody to ask
+  permissionAsked: async ($, e, why) => {
+    const a = e.agentId === undefined ? null : await agentOf($, e.agentId)
+    return a === null ? null : refusePrompt($, a, e, why, engine)
+  },
 
   // a mapped agent's permission prompt, waiting: written, never answered
-  on('classic.Notification', async ($, e, next) => {
-    const agentId = (e as { agent_id?: unknown }).agent_id
-    if (typeof agentId === 'string' && PROMPT_NOTIFICATIONS.includes(e.notification_type)) {
-      const a = await agentOf($, agentId)
-      if (a !== null) {
-        const data = promptData('prompt_waiting', { ...(await promptFields($, a, agentId)), input: e.message })
-        await eventLine($, a, 'prompt_waiting', data)
-      }
-    }
-    return next(e)
-  }).catch(($, e, next) => next(e))
+  permissionWaiting: async ($, { agentId, message }) => {
+    const a = await agentOf($, agentId)
+    if (a === null) return
+    const data = promptData('prompt_waiting', { ...(await promptFields($, a, agentId)), input: message })
+    await eventLine($, a, 'prompt_waiting', data)
+  },
 
-  on('classic.SubagentStop', async ($, e, next) => {
-    cut.delete(e)
-    const a = await agentOf($, e.agent_id)
-    if (a === null || a.root !== e.agent_id || a.role !== 'writer' || a.gateCommands.length === 0) return next(e)
+  agentStopping: async ($, { agentId, isCut }) => {
+    const a = await agentOf($, agentId)
+    if (a === null || a.root !== agentId || a.role !== 'writer' || a.gateCommands.length === 0) return null
     // when the gate asked for its turn, before any wait, with or without a limit; the start line
     // is written before it asks, so a restart that cuts the gate leaves a trace of it (recovery)
     const startedAt = new Date(await $.clock.now()).toISOString()
     const started = ownProcess($).then(process => logLine($, a, 'gate-start', 'the stop gate started', { startedAt, slot: a.slot, gitDir: a.gitDir, ...(process === undefined ? {} : { process }) }))
-    const out = await runStopGate($, a, startedAt, { cut: () => cutOff(e, next) }).finally(() => started.catch(() => undefined))
-    if (out.ran && out.result.result === 'fail') return { block: blockText(out.result, a.slot, a.gateCommands) }
-    return next(e)
-  }).catch(async ($, e, next) => {
-    cut.add(e)
-    // the engine hands the catch the error on its next
-    const err = (next as unknown as { error?: unknown }).error
+    const out = await runStopGate($, a, startedAt, { cut: isCut }).finally(() => started.catch(() => undefined))
+    return out.ran && out.result.result === 'fail' ? { block: blockText(out.result, a.slot, a.gateCommands) } : null
+  },
+
+  agentStopFailed: async ($, { agentId, error }) => {
     // a gate that could not run is never passed silently
     try {
-      const a = await agentOf($, e.agent_id)
-      if (a !== null && a.root === e.agent_id && a.role === 'writer' && a.gateCommands.length > 0) await logLine($, a, 'gate-unknown', failedReason(err))
+      const a = await agentOf($, agentId)
+      if (a !== null && a.root === agentId && a.role === 'writer' && a.gateCommands.length > 0) await logLine($, a, 'gate-unknown', failedReason(error))
     } catch {
       // nothing more can be said
     }
-    return next(e)
-  })
-}
+  },
+})

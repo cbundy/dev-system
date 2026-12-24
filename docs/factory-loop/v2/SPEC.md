@@ -1969,7 +1969,8 @@ The loop owns each agent's workspace. The workspace spikes decided the design
 small companion plugin, `factory-loop-workspace`, starts each agent in its slot and carries the
 write guard, the Bash timeout and the stop gate. It must be a plugin of its own, because the
 engine skips a plugin's own hooks for everything its own code starts, and the loop starts its
-agents from its timer (the spike notes, above).
+agents from its timer (the spike notes, above). Its rules take a tool call in words no engine owns (its
+kind, paths and command), and its `hooks/claude.ts` alone holds the names of Claude Code's tools and hooks.
 
 ### 10.1 Slots: W1 leases, W2 frees
 

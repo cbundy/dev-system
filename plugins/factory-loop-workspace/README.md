@@ -14,6 +14,13 @@ is a plugin of its own.
 It acts only on a spawn whose prompt opens with `factory-slot: <absolute slot path>`, which the
 loop gives every agent step. Every other agent is left alone.
 
+The rules name no engine. `hooks/register.ts` answers each event and `hooks/guard.ts`, `gate.ts`,
+`marker.ts` and `prompt.ts` hold the rules, all in the words of `hooks/host.ts`: what the companion asks
+of its engine, and a tool call as its kind, paths and command. `hooks/claude.ts`, which `hooks.json`
+loads, is the Claude Code adapter. It hooks the events below and is the only file that knows Claude
+Code's tool, hook and variable names. `host.ts` is the same file as the loop's
+(`plugins/factory-loop/hooks/host.ts`): change the two together.
+
 | Hook | What it does |
 |---|---|
 | `agent.spawn` | Reads the slot line and the step marker `factory-step.json` that `factory-slot prepare` wrote into the slot's git dir. Starts the agent in the slot when the marker is the loop's agent's (its name `<step>-<N>-s<seq>-a<k>` and its type `factory-loop:*`); refuses the spawn when the marker is missing or names another step. Keeps the agent's id, and its children's, in `$.state`. |
@@ -80,7 +87,9 @@ gate.
 ## Develop it
 
 `npm test` runs `claude plugin test` on this folder: `tests/rules.test.ts` holds the rules,
-`tests/companion.test.ts` drives each hook as the engine does for an agent the loop starts.
+`tests/claude.test.ts` the Claude Code adapter's translation, and `tests/companion.test.ts` drives each
+hook as the engine does for an agent the loop starts. `tests/factory-loop-workspace-engine.test.js` in the
+repo root holds `host.ts` to the loop's copy and Claude Code's names to the adapter.
 
 Re-run the workspace probe (`docs/factory-loop/probes/workspace-probe/`) on each Claude Code
 upgrade. Its `companion` case runs this plugin for real beside a stand-in loop.

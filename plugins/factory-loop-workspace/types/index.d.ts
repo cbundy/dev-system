@@ -23,7 +23,7 @@ export type WorkspaceAgent = {
   gateTimeoutMs: number
   loopDir: string
   // from the step marker: the step attempt's scratch folder, exported as TMPDIR into the agent's
-  // Bash calls; absent for an older marker
+  // shell commands; absent for an older marker
   scratch?: string
   // from the step marker: the stop gates that run at once (absent: no limit) and the longest a
   // finished writer waits for its turn (absent: the default)
@@ -31,11 +31,11 @@ export type WorkspaceAgent = {
   gateWaitTimeoutMs?: number
   // from the step marker; an older marker has none
   pr?: number | null
-  // the spawn's subagentType, per agent (a child has its own)
+  // the type it was started as, per agent (a child has its own)
   agentType?: string
   // the step attempt, from the agent's name (`a<k>`)
   attempt?: number
-  // this agent's own transcript, learned from classic.SubagentStart
+  // this agent's own transcript, learned as it starts
   transcript?: string
 }
 
