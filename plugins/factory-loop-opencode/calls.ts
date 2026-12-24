@@ -30,8 +30,10 @@ export const ASKS = 'question'
 const HARMLESS = ['read', 'glob', 'grep', 'webfetch', 'websearch', 'skill', 'todowrite', 'execute', ASKS]
 const isKnown = (tool: string): boolean => KINDS.has(tool) || HARMLESS.includes(tool) || tool.startsWith(toolName(''))
 
-// the lines of a patch that name a file it writes, read as loosely as OpenCode reads them
-const PATCH_FILE = /^\s*\*\*\* (?:Add File|Update File|Delete File|Move to):(.*)$/gm
+// a line of a patch that names a file it writes, read as loosely as OpenCode reads it. Only `\n` ends a line there:
+// any other character is part of the name
+const PATCH_FILE = /^\s*\*\*\* (?:Add File|Update File|Delete File|Move to):(.*)$/s
+const patchFiles = (patch: string): string[] => patch.split('\n').flatMap(line => PATCH_FILE.exec(line)?.[1]?.trim() ?? [])
 
 // a path on another machine, `<machine>:/<path>`, which some configurations of OpenCode take
 const ELSEWHERE = /^[^/\s]{2,}:(~|\/(?!\/))/
@@ -46,7 +48,7 @@ export function placeOf(file: string, { folder, home }: Where): string {
 export function readCall(tool: string, input: unknown, agentId: string | undefined, where: Where): Read {
   const a = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const kind = KINDS.get(tool) ?? 'other'
-  const spelled = tool === 'patch' ? [...String(a.patchText ?? '').matchAll(PATCH_FILE)].map(m => (m[1] ?? '').trim()) : kind === 'write' ? [text(a.path) ?? ''] : []
+  const spelled = tool === 'patch' ? patchFiles(String(a.patchText ?? '')) : kind === 'write' ? [text(a.path) ?? ''] : []
   const command = kind === 'command' ? text(a.command) : undefined
   const workdir = kind === 'command' ? text(a.workdir) : undefined
 

@@ -90,7 +90,8 @@ What only OpenCode needs:
   it: a build tool, a test or a program that starts OpenCode by itself still gets through, and so does text that
   a command decodes as it runs. Only a server that runs as another user, or elsewhere, closes that.
 - **A clean environment.** `isSecret` in [shared.ts](shared.ts) names the variables that no command gets: the
-  server's password and the model keys. The key of another provider has to be added there.
+  server's password, by both names that OpenCode reads, and the model keys. The key of another provider has to be
+  added there.
 - **A command past its time limit is stopped**, with all that it started. OpenCode would move it to the background.
 - **A helper runs on its agent's model.** OpenCode would let the agent pick any other one, whatever it costs.
 

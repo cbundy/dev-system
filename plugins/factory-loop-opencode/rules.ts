@@ -19,7 +19,7 @@
 // Whose session it is: the slot rules are for the loop's agents and their helpers alone. The main conversation
 // and a person's own sessions, in a slot or not, meet the guard scripts and the server's guard, as every session
 // does on Claude Code, and are asked what OpenCode asks.
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { readFile, readlink, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -45,6 +45,8 @@ const GRACE_MS = 2_000
 const AGAIN_MS = 1_000
 // a larger script is not one that an agent wrote to get around a rule
 const SCRIPT_MAX = 1024 * 1024
+// as many links as the system follows
+const LINKS_MAX = 40
 
 // Ctx: what this uses of OpenCode's plugin context (Plugin.Context in @opencode/plugin 2.6.7).
 export type Ctx = SharedCtx & {
@@ -97,8 +99,25 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
   const machine: Machine = {
     home,
     variable: name => process.env[name],
-    text: async file => ((await stat(file).catch(() => null))?.size ?? Infinity) > SCRIPT_MAX ? null : readFile(file, 'utf8').catch(() => null),
+    // a pipe, or the server's own standard input, could keep the call waiting for ever
+    text: async file => {
+      const s = await stat(file).catch(() => null)
+      return s === null || !s.isFile() || s.size > SCRIPT_MAX ? null : readFile(file, 'utf8').catch(() => null)
+    },
     real,
+    isFolder: file => stat(file).then(s => s.isDirectory(), () => false),
+  }
+  // landing: the file that a write makes. A link to a file that is not there yet has it made where the link leads,
+  // and the rules follow only a link to what is there.
+  async function landing(file: string): Promise<string> {
+    for (let i = 0; i < LINKS_MAX; i++) {
+      // null: it is there, or it is no link
+      const to = await stat(file).then(() => null, () => readlink(file).catch(() => null))
+      if (to === null) break
+      const at = path.isAbsolute(to) ? to : `${path.dirname(file)}/${to}`
+      file = path.join(await real(path.dirname(at)), path.basename(at))
+    }
+    return file
   }
   const over = new AbortController()
 
@@ -155,6 +174,7 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
     const { call, cwd, unclear } = readCall(e.tool, e.input, isOurs ? e.sessionID : undefined, { folder, home })
     if (isOurs && unclear !== null) return `${ME}: ${unclear}`
     if (isOurs && e.tool === ASKS) return unanswered(call, 'this tool puts a question to a person')
+    call.paths = await Promise.all(call.paths.map(landing))
     const r = isOurs ? await companion.toolCalling(host, call) : null
     if (r !== null && 'deny' in r) return r.deny
     const agent = isOurs || who.isChild ? { id: e.sessionID, type: who.agent } : undefined

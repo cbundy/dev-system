@@ -212,7 +212,8 @@ async function startServer(binary: string, dir: string, o: ServeOptions, started
     TERM: 'xterm-256color',
     OPENCODE_DISABLE_MODELS_FETCH: '1',
     OPENCODE_DISABLE_FILEWATCHER: '1',
-    ...(password === undefined ? {} : { OPENCODE_SERVER_PASSWORD: password }),
+    // OpenCode reads its password under either name
+    ...(password === undefined ? {} : { OPENCODE_PASSWORD: password, OPENCODE_SERVER_PASSWORD: password }),
     ...o.env,
   }
   const out = openSync(path.join(home, 'server.log'), 'a')

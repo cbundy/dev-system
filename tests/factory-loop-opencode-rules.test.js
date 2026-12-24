@@ -338,11 +338,47 @@ test("a call that nobody can judge is refused, with a reason", async () => {
 
   // each file of a patch, however its line is indented, the new name of one too
   const patch = (...heads) => ({ patchText: ["*** Begin Patch", ...heads, "*** End Patch"].join("\n") });
-  for (const head of [`*** Add File: ${main}/x`, `*** Update File: ${main}/x`, `*** Delete File: ../../../../x`, `  *** Update File: ${main}/x`, `*** Update File: a.txt\n*** Move to: ${main}/x`])
+  for (const head of [`*** Add File: ${main}/x`, `*** Update File: ${main}/x`, `*** Delete File: ../../../../x`, `  *** Update File: ${main}/x`, `*** Update File: a.txt\n*** Move to: ${main}/x`, "*** Add File: x\u2028/../../../../../x", "*** Add File: x\r/../../../../../x"])
     await refused("patch", patch("*** Add File: in.txt", "+x", head), /outside your slot/);
   assert.equal((await o.call(id, "patch", patch("*** Update File: a.txt", "*** Move to: b.txt"))).deny, undefined);
   // a path as OpenCode reads it
   await refused("write", { path: "~/../dev-system/x", content: "x" }, /outside your slot/);
+});
+
+test("a write through a link to a file that is not there yet is judged by where it makes the file", async () => {
+  prepare();
+  const o = await opencode();
+  const { id } = await o.open();
+  const links = { "to-main": `${main}/new.txt`, "to-link": "to-main", "by-link": "link/../new.txt", "to-slot": "sub/new.txt", "to-itself": "to-itself" };
+  for (const [name, to] of Object.entries(links)) fs.symlinkSync(to, path.join(slot, name));
+  try {
+    for (const name of ["to-main", "to-link", "by-link"]) {
+      assert.match((await o.call(id, "write", { path: name, content: "x" })).deny ?? "it goes ahead", /outside your slot/, name);
+      assert.match((await o.call(id, "patch", { patchText: `*** Begin Patch\n*** Add File: ${name}\n+x\n*** End Patch` })).deny ?? "it goes ahead", /outside your slot/, name);
+    }
+    for (const name of ["to-slot", "to-itself"]) assert.equal((await o.call(id, "write", { path: name, content: "x" })).deny, undefined, name);
+  } finally {
+    for (const name of Object.keys(links)) fs.rmSync(path.join(slot, name));
+  }
+});
+
+test("a command that runs a pipe is judged without waiting for what comes through it", async () => {
+  prepare();
+  const o = await opencode();
+  const { id } = await o.open();
+  const pipe = path.join(slot, "pipe");
+  execFileSync("mkfifo", [pipe]);
+  let late;
+  try {
+    const waited = new Promise((resolve) => (late = setTimeout(resolve, 10_000, "still waiting")));
+    const r = await Promise.race([o.call(id, "shell", { command: "bash ./pipe" }), waited]);
+    assert.equal(r.input?.command.includes("bash ./pipe"), true, JSON.stringify(r));
+  } finally {
+    clearTimeout(late);
+    // whoever still waits for it gets its end
+    fs.closeSync(fs.openSync(pipe, fs.constants.O_RDWR | fs.constants.O_NONBLOCK));
+    fs.rmSync(pipe);
+  }
 });
 
 test("a judge that fails refuses the call, and a gate that fails is written down", async () => {
@@ -487,7 +523,7 @@ test("each copy takes the tool away and cleans the environment, and the main che
   for (const at of [main, slot]) {
     const o = await opencode({ folder: at, storage });
     assert.deepEqual(o.removed, ["opencode_worktree_remove"]);
-    const env = { OPENCODE_SERVER_PASSWORD: "p", OPENROUTER_API_KEY: "k", OPENCODE_API_KEY: "k", OPENCODE_AUTH_CONTENT: "{}", GH_TOKEN: "t", HOME: "/h", TMPDIR: "/t" };
+    const env = { OPENCODE_PASSWORD: "p", OPENCODE_SERVER_PASSWORD: "p", OPENROUTER_API_KEY: "k", OPENCODE_API_KEY: "k", GH_TOKEN: "t", HOME: "/h", TMPDIR: "/t" };
     o.hooks["create.before"]({ env });
     assert.deepEqual(Object.entries(env).filter(([, value]) => value !== undefined).map(([name]) => name), ["GH_TOKEN", "HOME", "TMPDIR"]);
     assert.equal(fs.existsSync(folder), at === main);

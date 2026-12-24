@@ -44,6 +44,7 @@ before(async () => {
     variable: () => undefined,
     text: async (file) => fs.promises.readFile(file, "utf8").catch(() => null),
     real: async (file) => fs.promises.realpath(file).catch(() => file),
+    isFolder: async (file) => fs.promises.stat(file).then((s) => s.isDirectory(), () => false),
   };
 });
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -101,6 +102,7 @@ test("refuses to start OpenCode, however the command is written", async () => {
       "FOO=1 opencode run hi",
       "env FOO=1 opencode run hi",
       "env -S 'opencode run hi'",
+      "env - opencode run hi",
       "sudo opencode run hi",
       "timeout 60 opencode run hi",
       "nohup opencode run hi",
@@ -113,16 +115,34 @@ test("refuses to start OpenCode, however the command is written", async () => {
       "find . -name x -exec opencode run {} ;",
       "tmux new-session -d 'opencode run hi'",
       "script -c 'opencode run hi' /dev/null",
+      "trap 'opencode run hi' EXIT",
+      "unbuffer opencode run hi",
       "npx opencode-ai run hi",
       "npx -y @opencode/cli@2.6.7 run hi",
       "bunx @opencode/cli run hi",
       "npm exec -- @opencode/cli run hi",
       "pnpm dlx opencode run hi",
+      "npx -p @opencode/cli -- opencode run hi",
+      "npx --package=@opencode/cli -c 'opencode run hi'",
+      "npx cross-env FOO=1 opencode run hi",
+      "npx sh -c 'opencode run hi'",
+      "deno run -A npm:opencode-ai run hi",
+      // one that the repository has
+      "npx opencode run hi",
+      "yarn opencode run hi",
+      "yarn run opencode run hi",
+      "pnpm opencode run hi",
+      "pnpm --dir x exec opencode run hi",
+      "bun run opencode run hi",
+      "corepack yarn opencode run hi",
       // inside a shell of its own
       "sh -c 'opencode run hi'",
       'bash -lc "cd x; opencode run hi"',
       `sh -c "sh -c 'opencode run hi'"`,
       'eval "opencode run hi"',
+      "$SHELL -c 'opencode run hi'",
+      "echo 'opencode run hi' | ${SHELL:-bash}",
+      "fish -c 'opencode run hi'",
       "bash <<EOF\nopencode run hi\nEOF",
       "bash <<< 'opencode run hi'",
       "echo 'opencode run hi' | sh",
@@ -140,6 +160,7 @@ test("refuses to start OpenCode, however the command is written", async () => {
       // under another name
       "ln -s /usr/local/bin/opencode oc && ./oc run hi",
       "cp $(which opencode) oc && ./oc run hi",
+      "mv ./node_modules/.bin/opencode oc && ./oc run hi",
       "alias oc='opencode run'; oc hi",
       // from another language
       `python3 -c 'import subprocess; subprocess.run(["${NAME}", "run", "hi"])'`,
@@ -169,6 +190,7 @@ test("refuses a script that an earlier call wrote, and a link to OpenCode", asyn
 
 test("leaves text that only mentions OpenCode alone, and what the repository's own work needs", async () => {
   write("ok.sh", "#!/bin/sh\necho 'not opencode' | grep opencode\n");
+  fs.mkdirSync(path.join(slot, "docs", "opencode"), { recursive: true });
   await each(
     [
       "echo opencode",
@@ -189,6 +211,18 @@ test("leaves text that only mentions OpenCode alone, and what the repository's o
       "node plugins/factory-loop-opencode/tests/engine.ts rules",
       "sed -i s/opencode/x/ a.txt",
       "mkdir -p opencode",
+      "cp -r docs/opencode out",
+      "cd docs && mv opencode engine",
+      // by its own name it is refused when it is run
+      "cp -r elsewhere/opencode out/",
+      "mv opencode opencode2",
+      "npx jest opencode",
+      "npx jest -t 'opencode run is refused'",
+      "yarn test opencode",
+      "npm install opencode-ai",
+      "pnpm --filter opencode build",
+      "trap 'rm -rf opencode' EXIT",
+      "$SHELL -c 'echo opencode'",
       "cat > notes.md <<'EOF'\nRun it:\nopencode run hi\nEOF",
       "sh ok.sh",
       "./ok.sh",

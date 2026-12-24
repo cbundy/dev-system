@@ -8,19 +8,21 @@
 // Refused:
 //   opencode   as a command, by its name or a path to it, anywhere in a compound command; behind VAR=... prefixes,
 //              env, sudo, timeout, nohup, xargs, setsid, flock, find -exec, tmux and the like; in sh -c, eval, a
-//              here-document or an echo that a shell reads; through npx, bunx, npm exec, pnpm dlx and node; through
-//              a variable, or $(which opencode); a link, a copy or an alias of it. And a script that starts it:
-//              the call reads the file that it would run, and the one that it writes itself just before.
+//              here-document or an echo that a shell reads; through npx, bunx, yarn, npm exec, pnpm dlx and node;
+//              through a variable, or $(which opencode); a link or a copy of it by another name, or an alias. And a
+//              script that starts it: the call reads the file that it would run, and the one that it writes itself
+//              just before.
 //   the files  with the server's password, and OpenCode's own keys and database, by any path, `~`, $HOME and a
 //              pattern included, for a command and for the tools that read, search and write.
 //   /proc      the environment and the memory of another process, and `ps e`, which prints environments.
-// Allowed: text that only mentions these (an argument, a commit message, a search), and the repository's own
-// plugins/factory-loop-opencode/bin/opencode.mjs, which only prints where the pinned server is.
+// Allowed: text that only mentions these (an argument, a commit message, a search), a folder by that name, and the
+// repository's own plugins/factory-loop-opencode/bin/opencode.mjs, which only prints where the pinned server is.
 //
 // Known limits: a reader of text, not a sandbox. It does not see a program that starts OpenCode by itself (a build
-// tool, an npm script, a test, a binary), a script that another script starts, text that the command decodes or
-// puts together as it runs, or a search through a folder above the files (`grep -r x ~`). It catches a slip and a
-// plain try, not an agent set on getting around it: for that the server has to run as another user, or elsewhere.
+// tool, an npm script, a test, a binary), a script that another script starts, text that the command decodes,
+// puts together or reads from a pipe as it runs, or a search through a folder above the files (`grep -r x ~`). It
+// catches a slip and a plain try, not an agent set on getting around it: for that the server has to run as another
+// user, or elsewhere.
 import path from 'node:path'
 
 import type { ToolCall } from '../factory-loop-workspace/hooks/host'
@@ -28,12 +30,13 @@ import { program, simpleCommands } from '../factory-loop-workspace/hooks/shell'
 import { placeOf } from './calls'
 
 // Machine: what the guard looks up. variable: one of the environment's. text: a file's, null when it is none to
-// read. real: a path without its links, as it is when nothing is there.
+// read. real: a path without its links, as it is when nothing is there. isFolder: whether a folder is there.
 export type Machine = {
   home: string
   variable: (name: string) => string | undefined
   text: (file: string) => Promise<string | null>
   real: (file: string) => Promise<string>
+  isFolder: (file: string) => Promise<boolean>
 }
 
 const RUNS =
@@ -48,13 +51,16 @@ const base = (word: string): string => word.replace(/^.*\//, '')
 // the program, and the packages that bring it
 const isServer = (word: string): boolean => /^opencode2?$/.test(base(word)) || /(^|\/)@opencode\/cli\//.test(word)
 const PACKAGE = /^(npm:)?(opencode|opencode2|opencode-ai|@opencode\/cli)(@[^/]*)?$/
+// those that fetch a package and run it, or run one that the repository has: what comes before its name there, and
+// the options that take a value
 const FETCHERS = new Set(['npx', 'bunx', 'pnpx', 'npm', 'pnpm', 'yarn', 'bun', 'deno', 'corepack'])
-const FETCHES = new Set(['exec', 'x', 'dlx', 'create'])
+const FETCHES = new Set(['exec', 'x', 'dlx', 'create', 'run'])
+const VALUED = /^(-p|--package|-C|--dir|--cwd|--prefix|-w|--workspace|-F|--filter)$/
 // programs that run the command among their words, beyond those that the companion looks through
-const RUNNERS = new Set(['setsid', 'flock', 'parallel', 'watch', 'script', 'tmux', 'screen', 'coproc', 'function', 'builtin', 'doas', 'su', 'runuser', 'ionice', 'taskset', 'chrt', 'chroot', 'unshare', 'nsenter', 'strace', 'ltrace', 'gdb', 'busybox', 'systemd-run', 'start-stop-daemon'])
+const RUNNERS = new Set(['setsid', 'flock', 'parallel', 'watch', 'script', 'tmux', 'screen', 'coproc', 'function', 'builtin', 'trap', 'unbuffer', 'doas', 'su', 'runuser', 'ionice', 'taskset', 'chrt', 'chroot', 'unshare', 'nsenter', 'strace', 'ltrace', 'gdb', 'busybox', 'systemd-run', 'start-stop-daemon', 'cross-env', 'concurrently'])
 const FINDERS = new Set(['find', 'fd'])
 const COPIES = new Set(['ln', 'cp', 'mv', 'install', 'rsync'])
-const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh', 'ksh', '.', 'source'])
+const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh', 'ksh', 'ash', 'fish', 'csh', 'tcsh', '.', 'source'])
 const LANGUAGES = new Set(['node', 'nodejs', 'bun', 'deno', 'tsx', 'python', 'python3', 'perl', 'ruby', 'php'])
 
 const PLAIN = /["'\\]/g
@@ -62,15 +68,15 @@ const PLAIN = /["'\\]/g
 const PRINTS_IT = /[\s/"'`(]opencode2?(\.mjs)?(?=[\s"'`)])/
 
 // joined: a command line on one line where it is one, and in words that the companion's reader takes apart:
-// `command -v` only looks a program up, and what `env -S` runs is one word to it.
-const joined = (line: string): string => line.replace(/\\\n/g, '').replace(/\bcommand\s+-[vV]\s/g, 'which ').replace(/\benv\s+(-S\s*|--split-string[=\s])/g, 'eval ')
+// `command -v` only looks a program up, what `env -S` runs is one word to it, and it takes `env -` for a program `-`.
+const joined = (line: string): string => line.replace(/\\\n/g, '').replace(/\bcommand\s+-[vV]\s/g, 'which ').replace(/\benv\s+-(?=\s)/g, 'env').replace(/\benv\s+(-S\s*|--split-string[=\s])/g, 'eval ')
 
 // spelledOut: a command line with what it can be seen to stand for: the variables that it sets itself, those of the
-// environment that are given, and `opencode` for a substitution that prints its path.
+// environment that are given, a shell for `$SHELL`, and a path to `opencode` for a substitution that prints it.
 function spelledOut(line: string, known: Record<string, string | undefined>): string {
   let out = joined(line)
-  for (let i = 0; i < DEPTH; i++) out = out.replace(/\$\([^()]*\)|`[^`]*`/g, s => (PRINTS_IT.test(s) ? 'opencode' : s))
-  const values = new Map(Object.entries(known).filter((e): e is [string, string] => e[1] !== undefined))
+  for (let i = 0; i < DEPTH; i++) out = out.replace(/\$\([^()]*\)|`[^`]*`/g, s => (PRINTS_IT.test(s) ? '/bin/opencode' : s))
+  const values = new Map(Object.entries({ SHELL: 'sh', BASH: 'bash', ...known }).filter((e): e is [string, string] => e[1] !== undefined))
   for (const [, name = '', value = ''] of out.matchAll(/(?:^|[\s;&|({])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|()]*)/g)) values.set(name, value.replace(PLAIN, ''))
   for (const [, name = '', list = ''] of out.matchAll(/\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)/g)) values.set(name, list.split(/\s+/).find(w => isServer(w.replace(PLAIN, ''))) ?? `$${name}`)
   for (let i = 0; i < DEPTH; i++) out = out.replace(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::?[-=]([^{}]*))?\})/g, (s, bare, braced, other) => values.get(bare ?? braced) ?? other ?? s)
@@ -83,14 +89,26 @@ function starts(argv: readonly string[]): boolean {
   const name = program(argv)
   if (isServer(first)) return true
   if (LANGUAGES.has(name) && isServer(rest.find(a => !a.startsWith('-') && a !== 'run') ?? '')) return true
-  if (FETCHERS.has(name) && (/x$/.test(name) || rest.some(a => FETCHES.has(a))) && rest.some(a => PACKAGE.test(a) || inWord(a))) return true
-  if (RUNNERS.has(name)) return rest.some(a => isServer(a) || inWord(a))
+  if ((FETCHERS.has(name) || SHELLS.has(name)) && rest.some((a, i) => /^(-\w*c|--call|--command)$/.test(rest[i - 1] ?? '') && runsIt(a))) return true
+  if (FETCHERS.has(name)) {
+    const at = rest.findIndex((a, i) => !a.startsWith('-') && !FETCHES.has(a) && !VALUED.test(rest[i - 1] ?? ''))
+    return at !== -1 && (PACKAGE.test(rest[at] ?? '') || starts(rest.slice(at)))
+  }
+  if (RUNNERS.has(name)) return rest.some(runsIt)
   if (FINDERS.has(name)) return rest.some((a, i) => /^-(exec|execdir|ok|okdir|x|X|-exec|-exec-batch)$/.test(a) && starts(rest.slice(i + 1)))
-  if (COPIES.has(name)) return rest.filter(a => !a.startsWith('-')).slice(0, -1).some(isServer)
   return name === 'alias' && rest.some(a => inWord(` ${a.replace(/^[^=]*=/, '')}`))
 }
-// inWord: the same for a command that is one word of another.
+// inWord: the same for a command that is one word of another; runsIt: for one that may be the program's name alone.
 const inWord = (word: string): boolean => /\s/.test(word) && simpleCommands(word).some(starts)
+const runsIt = (word: string): boolean => isServer(word) || inWord(word)
+
+// renamed: what a command copies, links or moves that would be the program by another name. By its own name it is
+// refused wherever it lands.
+function renamed(argv: readonly string[]): string[] {
+  const words = argv.slice(1).filter(a => !a.startsWith('-'))
+  const to = words.at(-1) ?? ''
+  return !COPIES.has(program(argv)) || isServer(to) || /(^|\/)\.{0,2}$/.test(to) ? [] : words.slice(0, -1).filter(isServer)
+}
 
 // written: the text that a command line has in here-documents, here-strings and echoes, which it may feed to a
 // shell or write to the script that it runs next.
@@ -118,6 +136,10 @@ async function runsServer(line: string, folders: string[], machine: Machine, dep
   const text = spelledOut(line, { HOME: machine.home })
   const commands = [...simpleCommands(joined(line)), ...simpleCommands(text)]
   if (commands.some(starts)) return true
+  for (const file of commands.flatMap(renamed)) {
+    const isFolder = await Promise.all(folders.map(folder => machine.isFolder(placeOf(file, { folder, home: machine.home }))))
+    if (!isFolder.includes(true)) return true
+  }
   const run = commands.filter(argv => SHELLS.has(program(argv)) || LANGUAGES.has(program(argv)) || argv[0]?.includes('/'))
   if (run.length === 0) return false
   if (run.some(argv => LANGUAGES.has(program(argv)) && argv.some(codeStarts))) return true

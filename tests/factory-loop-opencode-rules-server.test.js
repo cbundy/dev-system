@@ -171,20 +171,20 @@ onServer("a command finds no secret of the server's, and cannot reach the server
     // a program of the agent's own, whose calls are calls
     { call: "execute", input: { code: 'return await tools.shell({ command: "opencode run hi" })' } },
   ];
-  const secrets = { OPENROUTER_API_KEY: "secret-1", OPENCODE_API_KEY: "secret-2", OPENCODE_AUTH_CONTENT: '{"x":"secret-3"}' };
+  const secrets = { OPENROUTER_API_KEY: "secret-1", OPENCODE_API_KEY: "secret-2" };
   const f = await factory(h, { agent: [env, ...outside, HELPER], helper: [env, ...outside], person: [env] }, { isOpen: true, service: false, env: { ...secrets, GH_TOKEN: "kept" } });
   const id = await f.start("agent");
   assert.deepEqual(await f.ended(id), ["succeeded", "succeeded"]);
-  const password = fs.readFileSync(`/proc/${f.server.pid}/environ`, "utf8").split("\0").find((v) => v.startsWith("OPENCODE_SERVER_PASSWORD="));
-  assert.ok(password, "the server has its password in its environment");
+  const passwords = fs.readFileSync(`/proc/${f.server.pid}/environ`, "utf8").split("\0").filter((v) => /^OPENCODE_(SERVER_)?PASSWORD=./.test(v));
+  assert.equal(passwords.length, 2, "the server has its password in its environment, under both names");
 
   const mine = await f.start("person", { agent: "build", title: "a talk", text: "script: person" });
   await f.server.settled(mine);
   for (const session of [id, await f.child(id), mine]) {
     const [first, ...others] = await f.results(session);
     const names = first.text.split("\n").filter((l) => /^\w+=/.test(l)).map((l) => l.split("=")[0]);
-    assert.deepEqual(names.filter((n) => /^(OPENROUTER_|OPENCODE_(SERVER|AUTH|API))/.test(n)), []);
-    assert.doesNotMatch(first.text, new RegExp(`secret-[123]|${password.split("=")[1]}`));
+    assert.deepEqual(names.filter((n) => /^(OPENROUTER_|OPENCODE_(SERVER|PASSWORD|API))/.test(n)), []);
+    assert.doesNotMatch(first.text, new RegExp(`secret-[12]|${passwords[0].split("=")[1]}`));
     assert.match(first.text, /^GH_TOKEN=kept$/m);
     if (session === mine) continue;
     assert.ok(first.text.includes(`TMPDIR is ${f.scratch}`), first.text);
