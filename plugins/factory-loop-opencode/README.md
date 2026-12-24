@@ -2,7 +2,7 @@
 
 The factory loop inside an [OpenCode](https://opencode.ai) server, beside the Claude Code one (epic #1404,
 [handover](../../docs/spikes/opencode-port/HANDOVER.md)). It is being built: the adapter itself is not here
-yet, only the pinned OpenCode and the checks that the adapter must pass.
+yet, only the pinned OpenCode, the agents and skills, and the checks that the adapter must pass.
 
 ## The pinned OpenCode
 
@@ -20,6 +20,37 @@ editor, run `npm install` in this folder; nothing here needs it to run.
 
 `npm test` runs the checks below when that server is installed, and names them when it is not. With
 `TEST_REQUIRE_OPENCODE=1`, as in CI, it installs the server first.
+
+## The agents and skills
+
+`agents/` and `skills/` are generated: edit [the sources](../factory-loop/src), which make Claude Code's too,
+then run `npm run build:agents`. `npm run lint` fails while one is out of date.
+
+An agent may do what its source's `can:` line says. Its permission rules refuse everything first and then allow
+that by name, so a tool that OpenCode adds later is refused as well, and no call waits for a person. No agent
+says which model it runs on: that is a setting. `helper` is what a builder or fixer hands work to. OpenCode's
+own `general` may do anything, and asks a person about some of it.
+
+OpenCode finds none of them by itself. [agents.ts](agents.ts) is what the adapter calls, in every copy of the
+plugin:
+
+- `defineAgents(ctx)` and `defineSkills(ctx)` add them. Neither the owner's `opencode.json` nor a branch's own
+  `.opencode/` can change an agent's instructions or its rules after that.
+- `REMOVED_TOOLS` names the tools that no rule takes from an agent that writes. The adapter takes them away with
+  `ctx.tool.transform`.
+
+[words.ts](words.ts) says what the loop's prompts and wakes call OpenCode's things, and names the tools that the
+adapter adds: `factory_step_answer` for an agent's answer, `factory_answer` and `factory_control` for the main
+conversation.
+
+What the adapter must still do:
+
+- **Refuse a file written by a shell command.** The designer, reviewer and triage have no tool that writes, but
+  they run commands, and `echo x > file` is one (#1411).
+- **Start the server with `OPENCODE_DISABLE_PROJECT_CONFIG=1`.** Without it OpenCode runs the plugins in a
+  branch's `.opencode/plugins`, inside the server, and a branch's settings can take one of our agents away. With
+  it OpenCode no longer shows an agent the repository's `CLAUDE.md`; the prompts tell it to read that.
+- **Give the main conversation an agent.** None here is meant for it.
 
 ## The engine checks
 

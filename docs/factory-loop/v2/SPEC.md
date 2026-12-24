@@ -2120,8 +2120,8 @@ ways inside the plugins. No image or template change is needed:
 
 A foreground test run then finishes instead of being moved to the background after 120 seconds,
 which is what led agents to write polling loops that matched themselves. The
-prompts carry `FOREGROUND_RULE` (`prompts.ts`) and the `COMMAND_RULE` of `prompts-triage.ts`, which
-has no no-mistakes exception.
+prompts carry the engine's rule on waiting (`hooks/claude-words.ts` `waiting`) and `commandRule`
+(`prompts.ts`), which has no no-mistakes exception.
 
 ### 10.6 The stop gate
 
@@ -3133,7 +3133,8 @@ the `pr-merged` hand merge, and one that did not merge reads unknown; it is neve
 reload marks the running entry `lost` (13.7.5).
 
 The loop's agents are v2's: the designer, builder, fixer, reviewer and triage definitions in
-`plugins/factory-loop/agents/` (10.3). An `agent.offer` hook keeps the loop's own types out of the
+`plugins/factory-loop/agents/` (10.3), generated from `src/agents/` as OpenCode's form of them is
+(`scripts/build-agents.js`). An `agent.offer` hook keeps the loop's own types out of the
 model's agent listing, except while the loop's own repair message to one is on its way
 (13.7.3a). A spawn's name carries the step and the issue, and its description names the issue
 (D-11). A spawn denied, one that throws, or one that starts with no agent id is a failed attempt. An
@@ -3163,8 +3164,8 @@ subdirectory (I-95), and how to answer: the answer script with its answer file (
 `answerChannel`). A prompt for an issue with a `model:` label says to pass that model to the
 agent's own sub-agents.
 
-- **Command restrictions.** Every role's opening instructions include `COMMAND_RULE` (defined once
-  in `hooks/v2/prompts-triage.ts` for every v2 prompt and definition), the authoritative wording
+- **Command restrictions.** Every role's opening instructions include `commandRule` (defined once
+  in `hooks/prompts.ts` for every v2 prompt and definition), the authoritative wording
   for command bounds, prohibited processes and handoff cleanup. `tests/prompts.test.ts` checks its
   presence in every role prompt; the root `tests/factory-loop-agents.test.js` checks that the
   loop's agent definitions retain the same paragraph.

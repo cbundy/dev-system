@@ -59,6 +59,7 @@ scripts/lint-file.sh              checks one file (shellcheck, sh/bash -n or nod
 scripts/test.sh                   test entrypoint (npm test); see Test runner below
 scripts/test-reporter.js          node:test reporter: failing test, file:line and assertion only
 scripts/build-skills.js           generates doc-backed skills, e.g. onboard (npm run build:skills)
+scripts/build-agents.js           generates the factory loop's agents and skills for Claude Code and OpenCode (npm run build:agents)
 scripts/agent-stack-sync.sh       copies the agent-stack base's files from the release the Dockerfile pins; --check runs in lint
 scripts/release-bump.js           sets the release version everywhere and refreshes the stamp
 scripts/release-notes.js          validates release-notes/vX.Y.Z.md and builds the release body

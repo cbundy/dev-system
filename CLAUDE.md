@@ -114,7 +114,8 @@ sandbox and the database tests. `TEST_JOBS` sizes a run.
   under `images/base/`, `features/src/callum-tools/`, `features/test/`,
   `plugins/fabriek/hooks/`, `coder/` and `scripts/`, runs `node --check` on the
   JavaScript under `bin/`, `plugins/` and `scripts/`, and fails if a generated skill is
-  out of date (`scripts/build-skills.js --check`) or the factory event docs, version lock and
+  out of date (`scripts/build-skills.js --check`) or an agent or skill of the factory loop is
+  (`scripts/build-agents.js --check`) or the factory event docs, version lock and
   shapes are stale or a schema breaks its rules (`scripts/build-event-docs.js --check`; fix with
   `npm run build:events`) or a copy of an agent-stack base file under `images/base/` differs
   from the release the Dockerfile pins (`scripts/agent-stack-sync.sh --check`; fix with
@@ -178,6 +179,9 @@ architecture). Rules specific to working here:
 - The `onboard` skill's `SKILL.md` is generated from `docs/onboarding.md` (plus
   `SKILL.src.md` beside it) by `scripts/build-skills.js`. Edit those, then run
   `npm run build:skills`; `npm run lint` fails while the generated file is stale.
+- The factory loop's agents and its `judge` and `foreman` skills are generated for each engine,
+  Claude Code and OpenCode, from `plugins/factory-loop/src/` by `scripts/build-agents.js`. Edit
+  those, then run `npm run build:agents`; `npm run lint` fails while a generated file is stale.
 - The factory event reference, version lock and reader shapes are generated from
   `docs/factory-events/schemas/` by `scripts/build-event-docs.js`. Edit the schemas, then run
   `npm run build:events`; `npm run lint` fails while they are stale (docs/factory-events/README.md).
