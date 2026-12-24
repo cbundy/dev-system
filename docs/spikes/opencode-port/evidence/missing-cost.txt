@@ -1,42 +1,45 @@
-16:45:22.076 problem: builderModel: "paid/unpriced" is not a model OpenCode has a price for, which the budget needs (OpenCode's config can give it a cost, 0 when it's free)
-16:45:22.076 ANSWER YES A model with no price is reported among the config's problems, a free one is not
-16:45:22.249 a model with a price | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"succeeded"} its first call: {"cost":0.12,"began":true}
-16:45:22.249   the factory's reading: {"cost_usd":0.12,"input_tokens":100000,"problem":null} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:22.397 a free model | OpenCode's session: {"model":"free","cost":0,"input":100000,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
-16:45:22.397   the factory's reading: {"cost_usd":0,"input_tokens":100000,"problem":null} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:22.397 ANSWER YES A priced model's cost and a free one's $0 are taken as they are
-16:45:22.540 a model without a price | OpenCode's session: {"model":"unpriced","cost":0,"input":100000,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
-16:45:22.540   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"unpriced model paid/unpriced; OpenCode counted $0"} budget: spend:no-session-cost
-16:45:22.540 ANSWER YES A model without a price: the cost is not known, and the budget holds new work
-16:45:22.685 the same as the folder's default | OpenCode's session: {"model":"not named","cost":0,"input":100000,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
-16:45:22.685   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"unpriced model paid/unpriced; OpenCode counted $0"} budget: spend:no-session-cost
-16:45:22.685 ANSWER YES The same as the folder's default: the cost is not known, and the budget holds new work
-16:45:22.835 the same, and the service says what it charged | OpenCode's session: {"model":"unpriced","cost":0.25,"input":100000,"outcome":"succeeded"} its first call: {"cost":0.25,"began":true}
-16:45:22.835   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"unpriced model paid/unpriced; OpenCode counted $0.25"} budget: spend:no-session-cost
-16:45:22.835 ANSWER YES The same, and the service says what it charged: the cost is not known, and the budget holds new work
-16:45:22.994 a service that gives no token counts | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
-16:45:22.994   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"unpriced model paid/priced (its provider gives no token counts); OpenCode counted $0"} budget: spend:no-session-cost
-16:45:22.994 ANSWER YES A service that gives no token counts: the cost is not known, and the budget holds new work
-16:45:25.636 stopped while it wrote | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"interrupted"} its first call: {"cost":"absent","began":true,"error":"aborted"}
-16:45:25.636   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0"} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:25.636 ANSWER YES A call stopped while it wrote: the cost is not known, and the budget goes on
-16:45:28.274 stopped before its first word | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"interrupted"} its first call: {"cost":"absent","began":false,"error":"aborted"}
-16:45:28.274   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0"} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:28.274 ANSWER YES A call stopped before its first word: the cost is not known, and the budget goes on
-16:45:30.578 the answer broke off, and OpenCode called again | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"succeeded"} its first call: {"cost":"absent","began":true,"error":"provider.invalid-output"}
-16:45:30.579   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0.12"} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:30.579 ANSWER YES An answer that broke off: the cost is not known, and what was counted is kept
-16:45:33.212 stopped while its command ran | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"interrupted"} its first call: {"cost":0.12,"began":true,"error":"aborted"}
-16:45:33.213   the factory's reading: {"cost_usd":0.12,"input_tokens":100000,"problem":null} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:33.213 ANSWER YES A call stopped while its command ran was counted
-16:45:33.360 the service refused the call | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"failed"} its first call: {"cost":"absent","began":false,"error":"provider.invalid-request"}
-16:45:33.361   the factory's reading: {"cost_usd":0,"input_tokens":0,"problem":null} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:33.361 ANSWER YES A refused call cost nothing
-16:45:36.731 the server was killed while it wrote | OpenCode's session: {"model":"priced","cost":0,"input":0} its first call: {"cost":"absent","began":true}
-16:45:36.731   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0"} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:36.896 and it carried on | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"succeeded"} its first call: {"cost":"absent","began":true,"error":"aborted"}
-16:45:36.896   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0.12"} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
-16:45:36.896 ANSWER YES A call that a killed server lost: the cost is not known, before and after the agent carries on
+16:51:29.015 problem: builderModel: "paid/unpriced" is not a model OpenCode has a price for, which the budget needs (OpenCode's config can give it a cost, 0 when it's free)
+16:51:29.015 ANSWER YES A model with no price is reported among the config's problems, a free one is not
+16:51:29.202 a model with a price | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"succeeded"} its first call: {"cost":0.12,"began":true}
+16:51:29.202   the factory's reading: {"cost_usd":0.12,"input_tokens":100000,"problem":null} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:29.346 a free model | OpenCode's session: {"model":"free","cost":0,"input":100000,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
+16:51:29.346   the factory's reading: {"cost_usd":0,"input_tokens":100000,"problem":null} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:29.346 ANSWER YES A priced model's cost and a free one's $0 are taken as they are
+16:51:29.520 a model without a price | OpenCode's session: {"model":"unpriced","cost":0,"input":100000,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
+16:51:29.520   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"unpriced model paid/unpriced; OpenCode counted $0"} budget: spend:no-session-cost
+16:51:29.520 ANSWER YES A model without a price: the cost is not known, and the budget holds new work
+16:51:29.664 the same as the folder's default | OpenCode's session: {"model":"not named","cost":0,"input":100000,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
+16:51:29.664   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"unpriced model paid/unpriced; OpenCode counted $0"} budget: spend:no-session-cost
+16:51:29.664 ANSWER YES The same as the folder's default: the cost is not known, and the budget holds new work
+16:51:29.812 the same, and the service says what it charged | OpenCode's session: {"model":"unpriced","cost":0.25,"input":100000,"outcome":"succeeded"} its first call: {"cost":0.25,"began":true}
+16:51:29.812   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"unpriced model paid/unpriced; OpenCode counted $0.25"} budget: spend:no-session-cost
+16:51:29.812 ANSWER YES The same, and the service says what it charged: the cost is not known, and the budget holds new work
+16:51:29.954 a service that gives no token counts | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
+16:51:29.954   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"unpriced model paid/priced (its provider gives no token counts); OpenCode counted $0"} budget: spend:no-session-cost
+16:51:29.954 ANSWER YES A service that gives no token counts: the cost is not known, and the budget holds new work
+16:51:30.106 the same with a free model | OpenCode's session: {"model":"free","cost":0,"input":0,"outcome":"succeeded"} its first call: {"cost":0,"began":true}
+16:51:30.106   the factory's reading: {"cost_usd":0,"input_tokens":0,"problem":null} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:30.106 ANSWER YES The same with a free model: it cost nothing, and the budget goes on
+16:51:32.760 stopped while it wrote | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"interrupted"} its first call: {"cost":"absent","began":true,"error":"aborted"}
+16:51:32.760   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0"} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:32.760 ANSWER YES A call stopped while it wrote: the cost is not known, and the budget goes on
+16:51:35.398 stopped before its first word | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"interrupted"} its first call: {"cost":"absent","began":false,"error":"aborted"}
+16:51:35.399   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0"} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:35.399 ANSWER YES A call stopped before its first word: the cost is not known, and the budget goes on
+16:51:37.735 the answer broke off, and OpenCode called again | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"succeeded"} its first call: {"cost":"absent","began":true,"error":"provider.invalid-output"}
+16:51:37.735   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0.12"} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:37.735 ANSWER YES An answer that broke off: the cost is not known, and what was counted is kept
+16:51:40.386 stopped while its command ran | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"interrupted"} its first call: {"cost":0.12,"began":true,"error":"aborted"}
+16:51:40.386   the factory's reading: {"cost_usd":0.12,"input_tokens":100000,"problem":null} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:40.386 ANSWER YES A call stopped while its command ran was counted
+16:51:40.591 the service refused the call | OpenCode's session: {"model":"priced","cost":0,"input":0,"outcome":"failed"} its first call: {"cost":"absent","began":false,"error":"provider.invalid-request"}
+16:51:40.592   the factory's reading: {"cost_usd":0,"input_tokens":0,"problem":null} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:40.592 ANSWER YES A refused call cost nothing
+16:51:43.959 the server was killed while it wrote | OpenCode's session: {"model":"priced","cost":0,"input":0} its first call: {"cost":"absent","began":true}
+16:51:43.959   the factory's reading: {"cost_usd":null,"input_tokens":null,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0"} budget: {"usd":0,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:44.113 and it carried on | OpenCode's session: {"model":"priced","cost":0.12,"input":100000,"outcome":"succeeded"} its first call: {"cost":"absent","began":true,"error":"aborted"}
+16:51:44.113   the factory's reading: {"cost_usd":null,"input_tokens":100000,"problem":"1 call cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0.12"} budget: {"usd":0.12,"budgetUsd":1,"resetsAt":1798761600000}
+16:51:44.113 ANSWER YES A call that a killed server lost: the cost is not known, before and after the agent carries on
 
 RESULT
 YES A model with no price is reported among the config's problems, a free one is not
@@ -45,6 +48,7 @@ YES A model without a price: the cost is not known, and the budget holds new wor
 YES The same as the folder's default: the cost is not known, and the budget holds new work
 YES The same, and the service says what it charged: the cost is not known, and the budget holds new work
 YES A service that gives no token counts: the cost is not known, and the budget holds new work
+YES The same with a free model: it cost nothing, and the budget goes on
 YES A call stopped while it wrote: the cost is not known, and the budget goes on
 YES A call stopped before its first word: the cost is not known, and the budget goes on
 YES An answer that broke off: the cost is not known, and what was counted is kept

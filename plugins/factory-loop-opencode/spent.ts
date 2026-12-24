@@ -6,7 +6,7 @@
 // counts, or for a call that was cut off. Each may have cost something, so a cost with one in it is not known.
 import type { Host, TokenFields, TokenReading } from '../factory-loop/hooks/host'
 import { nameOf } from './models'
-import type { ModelRef } from './models'
+import type { ModelRef, Pricing } from './models'
 
 // Usage: OpenCode's own shape (TokenUsage.Info in @opencode/schema 2.6.7).
 export type Usage = { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
@@ -18,13 +18,13 @@ export type UsedSession = { id: string; model?: ModelRef; cost: number; tokens: 
 export type UsedMessage = { time: { created: number; firstToken?: number }; model?: ModelRef; cost?: number; tokens?: Usage; error?: { type: string } }
 
 // SessionReads: the calls of OpenCode's that this needs. children: every session with that parent;
-// messages: every message of the session, however many pages OpenCode gives them in; hasPrice: as
+// messages: every message of the session, however many pages OpenCode gives them in; pricing: as
 // OpenCodeModels has it (models.ts), from the list as it is now.
 export type SessionReads = {
   get: (id: string) => Promise<UsedSession>
   children: (id: string) => Promise<readonly UsedSession[]>
   messages: (id: string) => Promise<readonly UsedMessage[]>
-  hasPrice: (model: ModelRef) => Promise<boolean | null>
+  pricing: (model: ModelRef) => Promise<Pricing>
 }
 
 type Part = { cost: number; tokens: Usage }
@@ -71,12 +71,10 @@ async function unpriced(io: SessionReads, work: readonly (Pick<UsedMessage, 'mod
   const names = new Set<string>()
   for (const { model, cost, tokens, time } of work) {
     if (model === undefined || tokens === undefined) continue
+    const price = await io.pricing(model)
     if (isNothing(tokens)) {
-      if (cost === 0 && time?.firstToken !== undefined) names.add(`${nameOf(model)} (its provider gives no token counts)`)
-      continue
-    }
-    const has = await io.hasPrice(model)
-    if (has === false || (has === null && cost === 0)) names.add(nameOf(model))
+      if (cost === 0 && price !== 'free' && time?.firstToken !== undefined) names.add(`${nameOf(model)} (its provider gives no token counts)`)
+    } else if (price === 'none' || (price === null && cost === 0)) names.add(nameOf(model))
   }
   return names.size === 0 ? null : `unpriced model ${[...names].join(', ')}`
 }

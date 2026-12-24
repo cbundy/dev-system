@@ -21,10 +21,12 @@ export type ListedModel = {
 // ModelRef: a model as OpenCode's calls name it.
 export type ModelRef = { providerID: string; id: string }
 
-// OpenCodeModels: refOf: the model to start an agent on, from a setting's text. hasPrice: whether OpenCode
-// has a price for a model, a free one's $0 included; null: its list doesn't say (the model has left it, or
-// is one of OpenRouter's that stand for another).
-export type OpenCodeModels = EngineModels & { refOf: (model: string) => ModelRef; hasPrice: (model: ModelRef) => boolean | null }
+// Pricing: how OpenCode prices a model's calls. none: it has no price for it; null: its list doesn't say (the
+// model has left it, or is one of OpenRouter's that stand for another).
+export type Pricing = 'paid' | 'free' | 'none' | null
+
+// OpenCodeModels: refOf: the model to start an agent on, from a setting's text.
+export type OpenCodeModels = EngineModels & { refOf: (model: string) => ModelRef; pricing: (model: ModelRef) => Pricing }
 
 const SHAPE = /^[a-z0-9~][\w.~-]*(\/[\w.~:-]+)+$/i
 
@@ -93,9 +95,11 @@ export function openCodeModels(listed: readonly ListedModel[] | null, why = 'no 
       const at = find(model)
       return at === undefined ? (readings(model)[0] as ModelRef) : { providerID: at.providerID, id: at.id }
     },
-    hasPrice: model => {
+    pricing: model => {
       const at = list?.find(m => m.providerID === model.providerID && m.id === model.id)
-      return at === undefined || isRouter(at) ? null : priceOf(at) !== undefined
+      if (at === undefined || isRouter(at)) return null
+      if (priceOf(at) === undefined) return 'none'
+      return at.cost.every(c => c.input === 0 && c.output === 0) ? 'free' : 'paid'
     },
   }
 }

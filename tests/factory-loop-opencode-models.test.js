@@ -98,10 +98,10 @@ test("a model OpenCode has no price for is reported, and a free one is taken", (
     'designerModel: "some/other" is not a model OpenCode offers (none of its 10 starts with some/)',
   ]);
   assert.deepEqual([cfg.builderModel, cfg.fixerModel], [FLASH, "ollama/local-free"]);
-  const { hasPrice } = models.openCodeModels(LIST);
+  const { pricing } = models.openCodeModels(LIST);
   assert.deepEqual(
-    [["openrouter", "some/unpriced"], ["ollama", "local-free"], ["openrouter", FLASH], ["openrouter", "not/listed"], ["openrouter", "openrouter/auto"]].map(([providerID, id]) => hasPrice({ providerID, id })),
-    [false, true, true, null, null],
+    [["openrouter", "some/unpriced"], ["ollama", "local-free"], ["openrouter", FLASH], ["openrouter", "not/listed"], ["openrouter", "openrouter/auto"]].map(([providerID, id]) => pricing({ providerID, id })),
+    ["none", "free", "paid", null, null],
   );
 });
 
@@ -220,7 +220,7 @@ function server() {
     get: async (id) => sessions[id] ?? Promise.reject(new Error(`no session ${id}`)),
     children: async (id) => Object.values(sessions).filter((s) => s.parent === id),
     messages: async (id) => byId[id] ?? [{ time: { created: 100, firstToken: 101 }, model: sessions[id].model, cost: sessions[id].cost, tokens: sessions[id].tokens }],
-    hasPrice: async (model) => models.openCodeModels(LIST).hasPrice(model),
+    pricing: async (model) => models.openCodeModels(LIST).pricing(model),
   };
   return { io, sessions, messages, byId };
 }
@@ -305,7 +305,11 @@ test("answers that come without token counts leave the cost unknown, and stop th
     problem: `${why}; OpenCode counted $0`,
   });
   await assert.rejects(spent.costOf(io, ["main", "build"]), { message: why });
-  // a session that has not answered yet cost nothing
+  // a free model, such as a local server's, cost nothing with or without counts
+  byId.build = [{ ...byId.build[0], model: { providerID: "ollama", id: "local-free" } }];
+  assert.equal((await spent.spentOn(io).byAgent("build")).fields.cost_usd, 0);
+  assert.equal(await spent.costOf(io, ["main", "build"]), 0.5);
+  // nor did a session that has not answered yet
   byId.build = [{ time: { created: 200 } }, { time: { created: 201 }, model }];
   assert.equal(await spent.costOf(io, ["main", "build"]), 0.5);
 });

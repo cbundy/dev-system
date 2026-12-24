@@ -34,7 +34,7 @@ answer("A model with no price is reported among the config's problems, a free on
 
 // ---- the readings, of one agent per case
 const get = async (id: string) => (await s.api("GET", `/api/session/${id}`)).data
-const io = { get, children: async (id: string) => (await s.api("GET", `/api/session?parentID=${id}&limit=100`)).data, messages: (id: string) => s.messages(id), hasPrice: async (m: any) => models.hasPrice?.(m) ?? null }
+const io = { get, children: async (id: string) => (await s.api("GET", `/api/session?parentID=${id}&limit=100`)).data, messages: (id: string) => s.messages(id), pricing: async (m: any) => models.pricing?.(m) ?? null }
 const start = async (model: string | undefined, how: Next) => { next = how
   const x = (await s.api("POST", "/api/session", { title: how, ...(model ? { model: { providerID: "paid", id: model } } : {}), location: { directory: w.main } })).data
   await s.api("POST", `/api/session/${x.id}/prompt`, { text: "Say done." }); return x.id as string }
@@ -53,6 +53,7 @@ answer("A priced model's cost and a free one's $0 are taken as they are", priced
 for (const [what, model, how] of [["a model without a price", "unpriced", "answers"], ["the same as the folder's default", undefined, "answers"], ["the same, and the service says what it charged", "unpriced", "answers and says the charge"]] as const) {
   const r = await run(what, model, how); answer(`${what[0]!.toUpperCase()}${what.slice(1)}: the cost is not known, and the budget holds new work`, r.cost_usd === null && r.input_tokens! > 0 && r.problem !== null && r.held) }
 const bare = await run("a service that gives no token counts", "priced", "answers without counts"); answer("A service that gives no token counts: the cost is not known, and the budget holds new work", bare.cost_usd === null && bare.input_tokens === null && bare.problem !== null && bare.held)
+const local = await run("the same with a free model", "free", "answers without counts"); answer("The same with a free model: it cost nothing, and the budget goes on", local.cost_usd === 0 && local.spent === 0)
 for (const [what, how] of [["stopped while it wrote", "keeps writing"], ["stopped before its first word", "keeps silent"]] as const) {
   const r = await stop(what, how); answer(`A call ${what}: the cost is not known, and the budget goes on`, r.cost_usd === null && r.input_tokens === null && r.problem !== null && !r.held) }
 const lost = await start("priced", "breaks off"); await until(async () => (await s.messages(lost)).some(m => m.time.completed)); next = "answers"; await ended(lost)
