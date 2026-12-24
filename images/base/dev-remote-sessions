@@ -332,7 +332,7 @@ cmd_cwds() {
 }
 
 launch() {
-  local sid cwd name mode effort model
+  local sid cwd name mode effort model pmode
   sid=$(jq -r .sessionId <<< "$1") cwd=$(jq -r .cwd <<< "$1") name=$(jq -r .name <<< "$1")
   mode=$(jq -r .permissionMode <<< "$1") effort=$(jq -r .effort <<< "$1") model=$(jq -r .model <<< "$1")
   if [ ! -d "$cwd" ]; then
@@ -347,10 +347,11 @@ launch() {
     args=(remote-control --session-id "cse_$(jq -r '.bridgeSessionId | ltrimstr("session_")' <<< "$1")")
     if [ "${DEV_REMOTE_CONTROL_SKIP_PERMISSIONS:-0}" = 1 ]; then
       prepare_claude_config "$cwd" 1
-      args+=(--permission-mode bypassPermissions)
     else
       prepare_claude_config "$cwd"
     fi
+    pmode=$(server_permission_mode)
+    [ -z "$pmode" ] || args+=(--permission-mode "$pmode")
   else
     prepare_claude_config "$cwd"
     args=(--resume "$sid" --remote-control "$name")

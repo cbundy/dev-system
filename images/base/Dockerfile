@@ -23,7 +23,7 @@
 # files (images/base/AGENT_STACK_FILES) at the git tag of the same version. To move to
 # a newer base, raise it here and run `sh scripts/agent-stack-sync.sh`. The image tag
 # is mutable: the base rebuilds each released version weekly with fresh OS packages.
-ARG AGENT_STACK_VERSION=1.0.0
+ARG AGENT_STACK_VERSION=1.1.1
 FROM ghcr.io/cbundy/agent-stack/base:${AGENT_STACK_VERSION}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

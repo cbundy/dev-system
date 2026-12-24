@@ -148,6 +148,11 @@ seed_claude_config() {
 seed_hindsight_mcp() {
   hindsight_seed_mcp "${CLAUDE_CONFIG_DIR:-/persist/claude}/.claude.json"
 }
+#     Its three hooks are kept in Claude's user settings (settings.json), where every session runs
+#     them; with the client not configured they do nothing.
+seed_hindsight_hooks() {
+  hindsight_seed_hooks "${CLAUDE_CONFIG_DIR:-/persist/claude}/settings.json"
+}
 
 # 2b. A runtime that opts in to a shared Claude login sets
 #     CLAUDE_SECURESTORAGE_CONFIG_DIR (/persist/claude-auth, a shared volume).
@@ -634,6 +639,7 @@ setup_coder_login
 resume_restart_self
 seed_claude_config
 seed_hindsight_mcp
+seed_hindsight_hooks
 adopt_claude_login
 seed_codex_config
 configure_codex_otel
