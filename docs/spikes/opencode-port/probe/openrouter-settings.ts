@@ -66,7 +66,7 @@ charge = 0.000123
 const paid = await prompt(FLASH, "build #2"), p = await get(paid)
 answer("A call that comes back with a cost is counted at that", Math.abs(p.cost - charge) < 1e-9, `$${p.cost}`)
 const helper = await prompt(KIMI, "helper of build #2", paid)
-const io = { get, children: async (id: string) => (await s.api("GET", `/api/session?parentID=${id}&limit=100`)).data, messages: (id: string) => s.messages(id) }
+const io = { get, children: async (id: string) => (await s.api("GET", `/api/session?parentID=${id}&limit=100`)).data, messages: (id: string) => s.messages(id), hasPrice: async (m: any) => models.hasPrice(m) }
 const told = await until(async () => { const m = await s.messages(paid), at = m.findIndex(x => x.type === "synthetic"); return at > 0 && m.slice(at).some(x => x.type === "idle") ? m[at] : undefined })
 answer("A finished helper makes the session above it call the model once more", told?.metadata?.childID === helper, `it gets ${told?.text?.split("\n")[0]}`)
 answer("A session's own cost leaves its helper's out", Math.abs((await get(paid)).cost - 2 * charge) < 1e-9)

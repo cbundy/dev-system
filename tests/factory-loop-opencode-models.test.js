@@ -29,12 +29,14 @@ let models;
 let openrouter;
 let spent;
 let config;
+let spend;
 
 before(async () => {
   models = await import(path.join(PLUGINS, "factory-loop-opencode", "models.ts"));
   openrouter = await import(path.join(PLUGINS, "factory-loop-opencode", "openrouter.ts"));
   spent = await import(path.join(PLUGINS, "factory-loop-opencode", "spent.ts"));
   config = await import(path.join(PLUGINS, "factory-loop", "hooks", "config.ts"));
+  spend = await import(path.join(PLUGINS, "factory-loop", "hooks", "spend.ts"));
 });
 
 // A server's answer to `GET /api/model`, cut down to what is read of it.
@@ -47,7 +49,9 @@ const LIST = [
   listed("z-ai/glm-6", 0.5, 2),
   listed("z-ai/glm-6-max", 3, 12, { cost: [{ input: 6, output: 24, tier: { size: 200000 } }, { input: 3, output: 12 }] }),
   listed("some/unpriced", 0, 0, { cost: [] }),
+  listed("openrouter/auto", 0, 0),
   listed("local-coder", 0.2, 0.8, { providerID: "ollama" }),
+  listed("local-free", 0, 0, { providerID: "ollama" }),
 ];
 
 // The test config for OpenCode, as a `.claude/factory-loop.json` holds it: a model for every role.
@@ -80,11 +84,35 @@ test("a wrong ID is reported among the config's problems, with what the server d
   const { problems, config: cfg } = load({ builderModel: "deepseek/deepseek-v4.1-flash-1241", fixerModel: "deepseek/deepseek-old", designerModel: "nobody/nothing", reviewerModel: "opus" });
   assert.deepEqual(problems.sort(), [
     'builderModel: "deepseek/deepseek-v4.1-flash-1241" is not a model OpenCode offers (it offers deepseek/deepseek-v4.1, deepseek/deepseek-v4.1-flash-1214)',
-    'designerModel: "nobody/nothing" is not a model OpenCode offers (none of its 8 starts with nobody/)',
+    'designerModel: "nobody/nothing" is not a model OpenCode offers (none of its 10 starts with nobody/)',
     'fixerModel: "deepseek/deepseek-old" is not a model OpenCode offers (it offers deepseek/deepseek-v4.1, deepseek/deepseek-v4.1-flash-1214)',
     'reviewerModel: "opus" is not a full model ID (like moonshotai/kimi-k3.1-pro)',
   ]);
   assert.deepEqual([cfg.builderModel, cfg.fixerModel, cfg.designerModel, cfg.reviewerModel], [FLASH, FLASH, KIMI, KIMI]);
+});
+
+test("a model OpenCode has no price for is reported, and a free one is taken", () => {
+  const { problems, config: cfg } = load({ builderModel: "some/unpriced", fixerModel: "ollama/local-free", designerModel: "some/other" });
+  assert.deepEqual(problems, [
+    'builderModel: "some/unpriced" is not a model OpenCode has a price for, which the budget needs (OpenCode\'s config can give it a cost, 0 when it\'s free)',
+    'designerModel: "some/other" is not a model OpenCode offers (none of its 10 starts with some/)',
+  ]);
+  assert.deepEqual([cfg.builderModel, cfg.fixerModel], [FLASH, "ollama/local-free"]);
+  const { hasPrice } = models.openCodeModels(LIST);
+  assert.deepEqual(
+    [["openrouter", "some/unpriced"], ["ollama", "local-free"], ["openrouter", FLASH], ["openrouter", "not/listed"], ["openrouter", "openrouter/auto"]].map(([providerID, id]) => hasPrice({ providerID, id })),
+    [false, true, true, null, null],
+  );
+});
+
+test("a name that lets OpenRouter pick the model is refused for that, in either spelling", () => {
+  for (const name of ["openrouter/auto", "openrouter/openrouter/auto"]) {
+    const { problems, config: cfg } = load({ builderModel: name });
+    assert.deepEqual(problems, [`builderModel: "${name}" is not one model: OpenRouter picks one for each call, each at its own price`]);
+    assert.equal(cfg.builderModel, FLASH);
+  }
+  // a wrong ID with the provider before it is compared with its own maker's models
+  assert.deepEqual(load({ builderModel: "openrouter/z-ai/glm-9" }).problems, ['builderModel: "openrouter/z-ai/glm-9" is not a model OpenCode offers (it offers z-ai/glm-6, z-ai/glm-6-max)']);
 });
 
 test("a default the server does not offer is reported for every role that has it", () => {
@@ -171,6 +199,8 @@ test("pinModels sets the pinned models that OpenCode offers, and adds none that 
 const tokens = (input, output, reasoning = 0, read = 0, write = 0) => ({ input, output, reasoning, cache: { read, write } });
 const at = { session: "main", cwd: "/repo" };
 
+const answer = (created, id, cost, used) => ({ time: { created, firstToken: created + 1 }, model: { providerID: "openrouter", id }, cost, tokens: used });
+
 // A server with a main session, and a builder that has a helper, which has one of its own.
 function server() {
   const sessions = {
@@ -181,16 +211,28 @@ function server() {
   };
   const messages = [
     { time: { created: 100 } },
-    { time: { created: 200 }, cost: 0.2, tokens: tokens(400, 40) },
-    { time: { created: 300 }, cost: 0.3, tokens: tokens(600, 60) },
+    answer(200, KIMI, 0.2, tokens(400, 40)),
+    answer(300, KIMI, 0.3, tokens(600, 60)),
   ];
+  // a session's messages; of the ones not here, one answer that holds all the session's figures
+  const byId = { main: messages };
   const io = {
     get: async (id) => sessions[id] ?? Promise.reject(new Error(`no session ${id}`)),
     children: async (id) => Object.values(sessions).filter((s) => s.parent === id),
-    messages: async () => messages,
+    messages: async (id) => byId[id] ?? [{ time: { created: 100, firstToken: 101 }, model: sessions[id].model, cost: sessions[id].cost, tokens: sessions[id].tokens }],
+    hasPrice: async (model) => models.openCodeModels(LIST).hasPrice(model),
   };
-  return { io, sessions, messages };
+  return { io, sessions, messages, byId };
 }
+
+// what OpenCode 2.6.7 leaves of a call that was stopped, that lost its connection, and that was refused
+// (docs/spikes/opencode-port/evidence/missing-cost.txt)
+const model = { providerID: "openrouter", id: FLASH };
+const stopped = { time: { created: 150, firstToken: 151 }, model, error: { type: "aborted" } };
+const stoppedEarly = { time: { created: 150 }, model, error: { type: "aborted" } };
+const dropped = { time: { created: 150, firstToken: 151 }, model, error: { type: "provider.transport" } };
+const refused = { time: { created: 150 }, model, error: { type: "provider.invalid-request" } };
+const UNPRICED = { providerID: "openrouter", id: "some/unpriced" };
 
 test("an agent's tokens and cost include every helper under it, and name the agent's own model", async () => {
   const { io } = server();
@@ -210,7 +252,7 @@ test("the main session's minute is what was added since the last one, and the fi
   };
   assert.deepEqual(await minute(250), [600, 60, 0.3]); // the loop loaded at 250: the answer at 200 is not its own
   assert.deepEqual(await minute(250), [0, 0, 0]);
-  messages.push({ time: { created: 400 }, cost: 0.1, tokens: tokens(50, 5) });
+  messages.push(answer(400, KIMI, 0.1, tokens(50, 5)));
   sessions.main = { ...sessions.main, cost: 0.6, tokens: tokens(1050, 105) };
   assert.deepEqual(await minute(250), [50, 5, 0.1]);
 });
@@ -231,4 +273,105 @@ test("the budget's figure counts every session once, helpers included", async ()
   assert.equal(await spent.costOf(io, ["main", "build"]), 0.53);
   assert.equal(await spent.costOf(io, ["main", "build", "helper", "build"]), 0.53);
   await assert.rejects(spent.costOf(io, ["main", "gone"]), /no session gone/);
+});
+
+// ---- what OpenCode counts as nothing, and may have cost something
+
+const budgetOn = (costUsd) => spend.tallyStep(null, { costUsd, process: "p", session: "main" }, Date.UTC(2026, 11, 24), { budgetUsd: "1", resetDay: "1" }).usage;
+
+test("a model OpenCode has no price for leaves the cost unknown, and stops the budget from counting on", async () => {
+  const { io, sessions } = server();
+  // a helper that its agent started on such a model: OpenCode says 0, as it does for a free one
+  sessions.helper = { ...sessions.helper, model: UNPRICED, cost: 0, tokens: tokens(6000000, 1500000) };
+  const { fields, problem } = await spent.spentOn(io).byAgent("build");
+  assert.deepEqual([fields.cost_usd, fields.input_tokens, fields.model], [null, 6000101, FLASH]);
+  assert.equal(problem, "unpriced model some/unpriced; OpenCode counted $0.01");
+  await assert.rejects(spent.costOf(io, ["main", "build"]), /^Error: unpriced model some\/unpriced$/);
+  assert.equal(budgetOn(null).unavailable, true);
+  // the same helper on a free model
+  sessions.helper = { ...sessions.helper, model: { providerID: "ollama", id: "local-free" } };
+  assert.deepEqual((await spent.spentOn(io).byAgent("build")).problem, null);
+  assert.equal(budgetOn(await spent.costOf(io, ["main", "build"])).spend.usd, 0.51);
+});
+
+test("answers that come without token counts leave the cost unknown, and stop the budget too", async () => {
+  const { io, sessions, byId } = server();
+  sessions.build = { ...sessions.build, cost: 0, tokens: tokens(0, 0) };
+  delete sessions.helper;
+  byId.build = [answer(200, FLASH, 0, tokens(0, 0))];
+  const why = `unpriced model ${FLASH} (its provider gives no token counts)`;
+  assert.deepEqual(await spent.spentOn(io).byAgent("build"), {
+    fields: { input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, model: FLASH, cost_usd: null },
+    problem: `${why}; OpenCode counted $0`,
+  });
+  await assert.rejects(spent.costOf(io, ["main", "build"]), { message: why });
+  // a session that has not answered yet cost nothing
+  byId.build = [{ time: { created: 200 } }, { time: { created: 201 }, model }];
+  assert.equal(await spent.costOf(io, ["main", "build"]), 0.5);
+});
+
+test("a main session that moves to a model without a price is noticed, also when it names no model", async () => {
+  for (const named of [true, false]) {
+    const { io, sessions, messages } = server();
+    if (!named) delete sessions.main.model;
+    const read = spent.spentOn(io);
+    assert.equal((await read.sinceLast(at, { since: 0 })).fields.cost_usd, 0.5);
+    assert.equal(await spent.costOf(io, ["main"]), 0.5);
+    messages.push(answer(400, UNPRICED.id, 0, tokens(5000, 500)));
+    sessions.main = { ...sessions.main, ...(named ? { model: UNPRICED } : {}), tokens: tokens(6000, 600) };
+    const minute = await read.sinceLast(at, { since: 0 });
+    assert.deepEqual([minute.fields.cost_usd, minute.fields.input_tokens, minute.problem], [null, 5000, "unpriced model some/unpriced; OpenCode counted $0"]);
+    assert.deepEqual((await read.sinceLast(at, { since: 0 })).fields.cost_usd, 0, "a minute with no call cost nothing");
+    assert.equal((await read.between(at, { from: 350, to: 450 })).problem, "unpriced model some/unpriced; OpenCode counted $0");
+    assert.equal((await read.between(at, { from: 0, to: 350 })).fields.cost_usd, 0.5);
+    await assert.rejects(spent.costOf(io, ["main"]), /unpriced model some\/unpriced/);
+  }
+});
+
+test("a model that has left the list keeps the cost it had, unless that is nothing", async () => {
+  const { io, sessions } = server();
+  sessions.build = { ...sessions.build, model: { providerID: "openrouter", id: "gone/model" } };
+  assert.equal(await spent.costOf(io, ["build"]), 0.03);
+  assert.equal((await spent.spentOn(io).byAgent("build")).problem, null);
+  sessions.build = { ...sessions.build, cost: 0 };
+  await assert.rejects(spent.costOf(io, ["build"]), /unpriced model gone\/model/);
+});
+
+test("a call that was cut off leaves the cost unknown and says so, and the budget goes on without it", async () => {
+  const { io, sessions, messages, byId } = server();
+  const counted = await io.messages("build");
+  for (const [calls, n] of [[[stopped], "1 call"], [[stoppedEarly], "1 call"], [[dropped, dropped], "2 calls"]]) {
+    byId.build = [...counted, ...calls];
+    const { fields, problem } = await spent.spentOn(io).byAgent("build");
+    assert.deepEqual([fields.cost_usd, fields.input_tokens], [null, 111]);
+    assert.equal(problem, `${n} cut off before OpenCode counted what was used, which the budget leaves out too; OpenCode counted $0.03`);
+  }
+  assert.equal(await spent.costOf(io, ["main", "build"]), 0.53);
+  messages.push(stopped);
+  assert.equal((await spent.spentOn(io).between(at, { from: 0, to: 175 })).fields.cost_usd, null);
+  assert.equal((await spent.spentOn(io).between(at, { from: 175, to: 400 })).fields.cost_usd, 0.5);
+  // nothing counted at all: no zeros
+  sessions.alone = { id: "alone", model, cost: 0, tokens: tokens(0, 0) };
+  byId.alone = [stopped];
+  const alone = await spent.spentOn(io).byAgent("alone");
+  assert.deepEqual(alone.fields, { input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, model: FLASH, cost_usd: null });
+  assert.match(alone.problem, /^1 call cut off/);
+});
+
+test("a call that the provider refused cost nothing", async () => {
+  const { io, sessions, byId } = server();
+  sessions.alone = { id: "alone", model, cost: 0, tokens: tokens(0, 0) };
+  byId.alone = [refused];
+  const { fields, problem } = await spent.spentOn(io).byAgent("alone");
+  assert.deepEqual([fields.cost_usd, fields.input_tokens, problem], [0, 0, null]);
+});
+
+test("a session that comes without a cost is an error, not $0", async () => {
+  for (const cost of [null, undefined]) {
+    const { io, sessions } = server();
+    sessions.helper = { ...sessions.helper, cost };
+    await assert.rejects(spent.costOf(io, ["build"]), /session helper has no cost/);
+    const { fields, problem } = await spent.spentOn(io).byAgent("build");
+    assert.deepEqual([fields.cost_usd, problem], [null, "OpenCode did not say what was used: session helper has no cost"]);
+  }
 });

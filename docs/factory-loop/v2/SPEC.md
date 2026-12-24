@@ -3382,7 +3382,8 @@ and `loop_passes`, as `fabriek-event --type <type> --data <json> [--issue N]`:
   Tokens and cost come from the engine (`Host.spent`, `hooks/host.ts`, dev-system#1408), and the event names it
   (`engine`). What is said here of transcripts and prices is Claude Code's side (`hooks/claude-spent.ts`). OpenCode
   keeps both per session, and its cost is what the provider charged
-  (`plugins/factory-loop-opencode/spent.ts`).
+  (`plugins/factory-loop-opencode/spent.ts`). There `cost_usd` is also null when a call was cut off before OpenCode
+  counted it.
   The step also carries `cost_usd` (dev-system#1334): what the step would have cost at Anthropic's
   public API prices, not a bill. Each request is priced at its own transcript model with the table in
   `plugins/factory-loop/hooks/v2/prices.ts` (rates per million tokens for input, output, 5-minute and
@@ -4689,7 +4690,7 @@ have ops of their own) and `shadowDevice` (a plugin option), and `help config` l
 | `designerModel` | `none` | 7.1: the designer's model. `none` (null) leaves the pick to `fabriek-designer-route`; a set model is used for every design except on an issue whose `model:` label names one, no route tool runs, and the loop logs the `designer_routed` event itself (reason `setting` or `label`); applied `next-pass` |
 | `builderModel` | `none` | 7.1: the same for the builder, with `fabriek-implementer-route` and `implementer_routed`; applied `next-pass` |
 | `fixerModel` | `none` | 7.1: the fixer's model; `none` (null): the issue's `model:` label, else the agent's own; applied `next-pass` |
-| `triageModel` | `opus` | 5.2. A model setting takes what the engine offers (`EngineModels`, `hooks/host.ts`): Claude Code its four names, OpenCode a full model ID from its server's own list. Anything else is named in the config problems and the default stands. The defaults here are Claude Code's; OpenCode's are in `plugins/factory-loop-opencode/models.ts` |
+| `triageModel` | `opus` | 5.2. A model setting takes what the engine offers (`EngineModels`, `hooks/host.ts`): Claude Code its four names, OpenCode a full model ID from its server's own list, with a price there. Anything else is named in the config problems and the default stands. The defaults here are Claude Code's; OpenCode's are in `plugins/factory-loop-opencode/models.ts` |
 | `regime` | `factory_loop_v2` | `factory_loop_v2` or `testbed` (anything else, `manual` included, is refused and read as `factory_loop_v2`): the `regime` every event the loop's commands write carries, passed as `FACTORY_REGIME` (13.4.1); applied `next-pass` |
 | `intakeStamp` | `off` | `off` or `on` (anything else is refused): the intake stamp's factors score (3.5) and the `paths` source reads (2.4); off changes nothing of the claim order and runs no reader (13.4.4: on, rule I1 also stamps each ready issue once per body version and sets `area:*` and `needs-decision` with the owner's precedence), and `/factory stamp <N>` (13.4.3) still dry-runs the reader |
 | `intakeModel` | `haiku` | the intake agent's model; when larger than `triageModel` by the engine's own ranking (Claude Code: haiku < sonnet < opus < fable; OpenCode: by price) it is named in the config problems and `triageModel` is used |

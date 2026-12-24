@@ -3595,7 +3595,9 @@ ORDER BY m.merged_at, m.issue, regime;
 ## What-if cost per merged issue
 
 An ended agent step's `loop_entry` and an `intake_stamp` carry `cost_usd`
-([REFERENCE.md](factory-events/REFERENCE.md)). On an event whose `engine` is `opencode` it is what the provider charged.
+([REFERENCE.md](factory-events/REFERENCE.md)). On an event whose `engine` is `opencode` it is what the provider charged,
+and null when OpenCode had no price for a model, got no token counts, or a call was cut off before it was counted (the
+tokens are then those that OpenCode did count, and the decision log says which it was).
 On `claude-code`, and on older events, which name no engine, it is what the step would have cost at Anthropic's public
 API prices, not a bill (the loop runs on a subscription), and the rest of this paragraph is about those. The loop prices each request of the step agent and of every agent nested
 under it at that request's own model, from the table in `plugins/factory-loop/hooks/v2/prices.ts` (rates per
@@ -3707,7 +3709,8 @@ ORDER BY m.merged_at, m.issue;
 ```
 
 The table lagging behind a new model: per model, the ended agent steps (and intake stamps) that have tokens but no
-cost, with the newest such end. A model in this list needs a row in `prices.ts`:
+cost, with the newest such end. A model in this list needs a row in `prices.ts`, or on `opencode` a cost in OpenCode's
+config, unless the decision log says that a call was cut off:
 
 ```sql
 SELECT e.repo, coalesce(e.model, 'unknown') AS model, count(*) AS unpriced_steps, max(e.ts) AS last_seen
