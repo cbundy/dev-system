@@ -50,10 +50,10 @@ async function firstPass(configDir, what) {
 
 // inCommon: all that a pass logs, but for what is the engine's own: how long it took, the settings that name a model
 // (each engine has its own, and a scripted one none of the defaults), its session and its process (which the digest
-// counts in), and in a problem its folder.
-function inCommon({ ms: _ms, digest: _digest, config: _config, state, problems, ...line }) {
+// counts in), and in a problem its folder. Commands that run side by side come in any order.
+function inCommon({ ms: _ms, digest: _digest, config: _config, state, problems, commands, ...line }) {
   const { session: _session, process: _process, ...workspace } = state.v2.workspace;
-  return { ...line, state: { ...state, v2: { ...state.v2, workspace } }, problems: problems?.map((p) => p.replace(/\/\S+\/factory-loop\//g, "<config>/factory-loop/").replace(/tmp\.\d+/g, "tmp")) };
+  return { ...line, commands: commands.toSorted(), state: { ...state, v2: { ...state.v2, workspace } }, problems: problems?.map((p) => p.replace(/\/\S+\/factory-loop\//g, "<config>/factory-loop/").replace(/tmp\.\d+/g, "tmp")) };
 }
 
 const configure = (configDir, config) => {
