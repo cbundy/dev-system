@@ -305,5 +305,6 @@ export async function attach(ctx: Ctx, events: LoopEvents): Promise<() => Promis
     withdraw()
     await stop()
     await release()
+    await note('the loop has stopped: OpenCode has unloaded the main checkout, or is going down')
   }
 }

@@ -31,7 +31,7 @@ through its executor, starts its agents (its own, `agents/`), and wakes the mode
 | Wakes and the answer tool | `hooks/wake.ts` | done |
 | The loop's agent definitions, one source for each engine's form | `src/agents/`; generated: `agents/` here and in [factory-loop-opencode](../factory-loop-opencode/README.md) | done |
 | What the texts call the engine's own tools and commands | `hooks/host.ts` (`EngineWords`), `hooks/claude-words.ts` | done |
-| The answer script and the contract it shares with the loop (a temporary workaround, D-74) | `bin/factory-answer`, `hooks/contract.mjs` | done; not yet run by real agents |
+| The answer script and the contract it shares with the loop (a temporary workaround, D-74) | `bin/factory-answer`, `lib/record-answer.mjs`, `hooks/contract.mjs` | done; not yet run by real agents |
 | Safety rails | `hooks/rails.ts` | done |
 | `/factory` and the control tool | `hooks/control.ts` | done |
 | The judge skill, generated the same way, as `foreman` is | `src/skills/judge.md`; generated: `skills/judge/SKILL.md` | drafted; not yet tried on a real wake |
