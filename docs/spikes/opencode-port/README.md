@@ -35,7 +35,7 @@ the permission hook, plugin commands and plugin storage. Pi was compared from it
 
 - `probe/one-agent.ts`: write guard, stop gate, cost fields, retitle and interrupt.
 - `probe/six-agents.ts`: a loop plugin starts six agents from a timer, each in its own worktree.
-- `evidence/*.log`: the output of the run below, with the run folder's path shortened to `.`.
+- `evidence/*.txt`: the output of the run below, with the run folder's path shortened to `.`.
 
 ## Run it again
 
