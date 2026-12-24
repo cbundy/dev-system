@@ -3,8 +3,9 @@
 // `fabriek-event --type`, docs/factory-events/schemas), so the rules test covers them without
 // the engine.
 import { oneLine } from './gate'
+import type { ToolCall } from './host'
 
-// the most of a call's input an event carries (a Bash command, else the input as JSON)
+// the most of a call's input an event carries (a shell command, else the input as JSON)
 export const INPUT_CLIP = 2000
 const ME = 'factory-loop-workspace'
 
@@ -13,7 +14,7 @@ export function clip(text: string, max = INPUT_CLIP): string {
   return text.length > max ? text.slice(0, max) : text
 }
 
-// What Claude Code's own check said (the result of `next(e)` for a tool.check).
+// What the engine's own check said of the call.
 export type Decided = { reason?: unknown; rule?: unknown; decider?: unknown }
 
 const say = (v: unknown): string | null => {
@@ -21,19 +22,18 @@ const say = (v: unknown): string | null => {
   return typeof v === 'string' ? v : JSON.stringify(v)
 }
 
-// whyOf: Claude Code's reason, rule and decider as one line; null when it said none.
+// whyOf: the engine's reason, rule and decider as one line; null when it said none.
 export function whyOf(d: Decided): string | null {
   const parts = [say(d.reason), say(d.rule) === null ? null : `rule ${say(d.rule)}`, say(d.decider) === null ? null : `decided by ${say(d.decider)}`]
   const text = parts.filter((p): p is string => p !== null).join('; ')
   return text === '' ? null : oneLine(text, 500)
 }
 
-// inputOf: what the event says of the call: a Bash command, else the input as JSON; clipped.
-export function inputOf(tool: string, input: unknown): string {
-  const command = tool === 'Bash' && input !== null && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined
-  if (typeof command === 'string') return clip(command)
+// inputOf: what the event says of the call: a shell command, else the input as JSON; clipped.
+export function inputOf(call: Pick<ToolCall, 'kind' | 'command' | 'input'>): string {
+  if (call.kind === 'command' && call.command !== undefined) return clip(call.command)
   try {
-    return clip(JSON.stringify(input) ?? '')
+    return clip(JSON.stringify(call.input) ?? '')
   } catch {
     return ''
   }
@@ -43,11 +43,11 @@ export function inputOf(tool: string, input: unknown): string {
 // `rm -f /*`. Group 1: the variable's name.
 const VARIABLE_GLOB = /\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))[^\s;|&]*[*?]/
 
-// unguardedGlob: the variable of a Bash command that removes a glob under an unguarded variable;
+// unguardedGlob: the variable of a shell command that removes a glob under an unguarded variable;
 // null for any other call.
-export function unguardedGlob(tool: string, input: unknown): string | null {
-  const command = inputOf(tool, input)
-  if (tool !== 'Bash' || !/\brm\b/.test(command)) return null
+export function unguardedGlob(call: Pick<ToolCall, 'kind' | 'command' | 'input'>): string | null {
+  const command = inputOf(call)
+  if (call.kind !== 'command' || !/\brm\b/.test(command)) return null
   const m = VARIABLE_GLOB.exec(command)
   return m === null ? null : (m[1] ?? m[2] ?? null)
 }
@@ -55,14 +55,14 @@ export function unguardedGlob(tool: string, input: unknown): string | null {
 // rmHint: the safe rewrite, with the command's own variable.
 export const rmHint = (name: string): string => `Never \`rm\` a glob under an unguarded variable: use \`"\${${name}:?}"/*\` or a literal path.`
 
-// promptReason: what the agent is told when its call is refused, because Claude Code would have
-// asked a person.
-export function promptReason(tool: string, input: unknown, decided: Decided): string {
+// promptReason: what the agent is told when its call is refused, because the engine (by its name)
+// would have asked a person.
+export function promptReason(call: ToolCall, decided: Decided, engine: string): string {
   const why = whyOf(decided)
-  const glob = unguardedGlob(tool, input)
+  const glob = unguardedGlob(call)
   return [
-    `${ME}: this ${tool} call would wait on a person nobody watches, so it is refused.`,
-    why === null ? null : `Claude Code's own reason: ${why}.`,
+    `${ME}: this ${call.tool} call would wait on a person nobody watches, so it is refused.`,
+    why === null ? null : `${engine}'s own reason: ${why}.`,
     glob === null ? null : rmHint(glob),
     'Find another way to do it or, failing that, end your step saying what you needed.',
   ]
@@ -113,13 +113,3 @@ export function promptData(kind: 'prompt_denied' | 'prompt_waiting', f: PromptFi
     pr: orNull(f.pr) ?? null,
   }
 }
-
-// transcriptOf: an agent's own transcript, beside the session's:
-// <session transcript without .jsonl>/subagents/agent-<id>.jsonl. null: the session's is not known.
-export function transcriptOf(sessionTranscript: unknown, agentId: string): string | null {
-  if (typeof sessionTranscript !== 'string' || sessionTranscript === '') return null
-  return `${sessionTranscript.replace(/\.jsonl$/, '')}/subagents/agent-${agentId}.jsonl`
-}
-
-// the notification types that mean a prompt waits on a person
-export const PROMPT_NOTIFICATIONS: readonly string[] = ['permission_prompt', 'worker_permission_prompt']

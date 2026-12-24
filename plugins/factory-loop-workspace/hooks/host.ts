@@ -1,0 +1,206 @@
+// What the factory asks of the engine it runs in, and what the engine tells it. The loop's code and
+// the companion's name no engine: they take a Host, which their plugin's adapter builds
+// (hooks/claude.ts for Claude Code), and answer the events in LoopEvents and CompanionEvents, which
+// the adapter calls. A name that only one engine has (a tool, a hook, a variable it reads) is spelled
+// in that engine's adapter alone. The calls keep the shape the loop first made them in, Claude
+// Code's `$`.
+//
+// The companion (plugins/factory-loop-workspace) carries this file byte for byte, since a plugin
+// cannot import from another plugin's folder: change the two together. Types alone: nothing here runs.
+
+type Ms = number
+
+export type Timer = { cancel: () => void }
+export type AgentStatus = 'pending' | 'running' | 'waiting' | 'idle' | 'completed' | 'failed' | 'killed'
+
+// --- the calls ------------------------------------------------------------------------------------
+
+// SharedHost: the calls the loop and the companion both make. A call that fails rejects.
+export type SharedHost = {
+  clock: {
+    // milliseconds since the epoch
+    now: () => Promise<Ms>
+    after: (ms: Ms, fn: () => void) => Timer
+    every: (ms: Ms, fn: () => void) => Timer
+  }
+  env: {
+    // a variable of the session's environment; undefined: not set. The Claude Code adapter answers
+    // only the names it lists, and rejects any other
+    get: (name: string) => Promise<string | undefined>
+  }
+  process: {
+    // one command, no shell. It resolves once the command exits, whatever its code, and rejects when
+    // it could not start (the message says ENOENT) or was still running at timeoutMs
+    run: (argv: readonly string[], init?: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: Ms }) => Promise<{ exitCode: number; stdout: string; stderr: string }>
+  }
+  fs: {
+    // rejects when the file is not there
+    read: (path: string) => Promise<string>
+    // makes the file's folder when there is none
+    write: (path: string, text: string) => Promise<void>
+    list: (path: string) => Promise<{ name: string; kind: 'file' | 'dir' | 'other'; size: number }[]>
+  }
+  session: {
+    id: () => Promise<string>
+    // the folder the engine keeps its own settings in, with no doubled or trailing /; the loop's
+    // folder is under it
+    configDir: () => Promise<string>
+    // what the session has used: the account's limits, its cost (the process's, so far) and the
+    // model's context window; the last two only when the engine knows them
+    usage: () => Promise<{ rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[]; cost?: { usd: number }; context?: { window: number } }>
+  }
+  state: {
+    // values kept for the session, through a reload of the plugin, that other plugins may read:
+    // `lastPass` (the loop's), `agents` (the companion's, one per agent id). undefined: none kept
+    get: (key: string, id?: string) => Promise<unknown>
+    set: (key: string, value: unknown, id?: string) => Promise<void>
+  }
+  plugin: {
+    // the folder the plugin was loaded from
+    root: string
+  }
+}
+
+// Host: what the loop runs on.
+export type Host = SharedHost & {
+  fs: { exists: (path: string) => Promise<boolean> }
+  store: {
+    // the plugin's own JSON values, kept across sessions
+    get: (key: string) => Promise<unknown>
+    set: (key: string, value: unknown) => Promise<void>
+    delete: (key: string) => Promise<void>
+  }
+  session: {
+    rename: (title: string) => Promise<void>
+    // the variables that tell a command which session started it, `id` being the session's; {} for
+    // a session with no id
+    env: (id: string) => Record<string, string>
+    // a message to an agent, which starts a turn of its own when it has ended one. It resolves once
+    // the message is queued
+    send: (message: { to: { agentId: string }; text: string }) => Promise<{ isDelivered: true } | { isDelivered: false; reason: string }>
+  }
+  prompt: {
+    // a turn of the main conversation. It resolves once that turn starts, which waits for the
+    // session to be idle; drop: why the engine let the prompt go
+    submit: (prompt: { text: string }) => Promise<{ drop?: string }>
+  }
+  agent: {
+    list: () => Promise<{ id: string; type: string; status: AgentStatus }[]>
+    // resolves once the agent started; its answer comes as its turnEnded. deny: why it did not start
+    spawn: (agent: { type: string; prompt: string; description: string; name?: string; model?: string; cwd?: string }) => Promise<{ agentId?: string; deny?: string }>
+    stop: (agentId: string) => Promise<{ stopped: boolean; error?: string }>
+  }
+  tool: {
+    // a tool of the loop's own for the model; its calls come as toolCalled
+    register: (tool: ToolSpec) => Promise<void>
+    // what the model calls the loop's tool `name`, for a text that names it
+    nameOf: (name: string) => string
+  }
+  command: {
+    // a slash command for the person; its runs come as commandRun
+    register: (command: CommandSpec) => Promise<void>
+  }
+}
+
+// CompanionHost: what the companion runs on.
+export type CompanionHost = SharedHost & {
+  fs: {
+    // realPath: where the path leads with every link followed
+    stat: (path: string, options: { resolve: true }) => Promise<{ kind: 'file' | 'dir' | 'other'; realPath?: string }>
+  }
+  agent: {
+    // lets an agent started from now on go this long without progress before the engine ends it;
+    // it never lowers what stands
+    allowStall: (ms: Ms) => Promise<void>
+  }
+}
+
+export type ToolSpec = {
+  name: string
+  description: string
+  // a JSON schema
+  inputSchema: Record<string, unknown>
+  // the model sees the name alone until it asks for the schema
+  isDeferred?: boolean
+}
+
+export type CommandSpec = {
+  name: string
+  description: string
+  argumentHint?: string
+  // it runs at once, also while a turn does
+  immediate?: true
+}
+
+// --- the events -----------------------------------------------------------------------------------
+
+// The adapter hands each event a Host that is good for as long as the plugin stays loaded, and
+// decides what the engine does when a handler throws or takes too long.
+
+// LoopEvents: what the loop does when something happens in its session.
+export type LoopEvents = {
+  // the plugin was loaded, with the options its person set
+  loaded: (options: Readonly<Record<string, unknown>>) => void
+  // isInteractive: a person can reach the session
+  sessionStarted: ($: Host, e: { cwd: string; isInteractive: boolean }) => Promise<void>
+  // something was added to the conversation: the first sign of life for a plugin that was loaded into a
+  // session already running, which gets no sessionStarted
+  sessionActive: ($: Host) => void
+  sessionEnding: ($: Host, e: { sessionId: string }) => Promise<void>
+  // a turn of the main conversation or of any agent
+  turnStarted: ($: Host, e: { turnId: string; text: string }) => Promise<void>
+  // agentId: whose turn it was; absent for the main conversation's
+  turnEnded: ($: Host, e: TurnEnded) => Promise<void>
+  // the person ran the loop's command: args is what follows its name, and the text its answer
+  commandRun: ($: Host, args: string) => Promise<{ text: string }>
+  // the model called one of the loop's tools, by the name it was registered under; ok false: refused, the
+  // text saying why. agentId: the agent that called it; absent for the main conversation
+  toolCalled: ($: Host, e: { tool: string; input: Record<string, unknown>; agentId?: string }) => Promise<{ ok: boolean; text: string }>
+}
+
+export type TurnEnded = { turnId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error'; agentId?: string }
+
+// CompanionEvents: what the companion does around the agents the loop starts. Each answer is null
+// when it has nothing to say, and the engine goes on as it would without it.
+export type CompanionEvents = {
+  sessionStarted: ($: CompanionHost) => Promise<void>
+  // as the loop's
+  sessionActive: ($: CompanionHost) => void
+  // an agent is about to start: deny refuses it, cwd is the folder it starts in, and started is
+  // called with its id once it runs
+  agentStarting: ($: CompanionHost, e: AgentStarting) => Promise<{ deny: string } | { cwd?: string; started: (agentId: string) => Promise<void> } | null>
+  // where a running agent's transcript is kept
+  agentTranscript: ($: CompanionHost, e: { agentId: string; path: string }) => Promise<void>
+  // an agent is about to call a tool: deny refuses the call, and the other two replace the call's own
+  toolCalling: ($: CompanionHost, e: ToolCall) => Promise<{ deny: string } | { command?: string; timeoutMs?: Ms } | null>
+  // the engine would ask a person whether this call may run; the reason to refuse it instead
+  permissionAsked: ($: CompanionHost, e: ToolCall, why: { reason?: unknown; rule?: unknown; decider?: unknown }) => Promise<{ deny: string } | null>
+  // an agent waits on a question only a person can answer
+  permissionWaiting: ($: CompanionHost, e: { agentId: string; message: string }) => Promise<void>
+  // an agent is about to end its turn: block sends it back to work with that text. isCut: the engine
+  // stopped waiting for the answer
+  agentStopping: ($: CompanionHost, e: { agentId: string; isCut: () => boolean }) => Promise<{ block: string } | null>
+  // agentStopping failed or was cut short, so the agent ends its turn
+  agentStopFailed: ($: CompanionHost, e: { agentId: string; error: unknown }) => Promise<void>
+}
+
+// parentAgentId: the agent that starts it; absent when the loop or the main conversation does
+export type AgentStarting = { type: string; prompt: string; name?: string; parentAgentId?: string }
+
+// ToolCall: a tool call, in words no engine owns. The adapter reads them from its engine's tools.
+export type ToolCall = {
+  // the tool as the engine names it and the call's own arguments, for a message or a log line
+  tool: string
+  input: unknown
+  // absent for the main conversation's calls
+  agentId?: string
+  // write: it changes the files in `paths`, spelled as the call spells them; command: it runs
+  // `command` in a shell; agent: it starts an agent
+  kind: 'write' | 'command' | 'agent' | 'other'
+  paths: string[]
+  command?: string
+  timeoutMs?: Ms
+  isBackground: boolean
+  // agent: how the call asks to be kept apart (a worktree, a remote machine)
+  isolation?: unknown
+}

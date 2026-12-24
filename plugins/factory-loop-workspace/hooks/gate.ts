@@ -10,13 +10,11 @@ export const TAIL_LINES = 150
 // gateWaitTimeoutMs)
 export const DEFAULT_GATE_WAIT_MS = 30 * 60_000
 
-// Claude Code ends an async agent that makes no progress for CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS
-// (600000 by default on 2.1.304), aborting the signal of the agent's stop hook, so a gate that waits
-// for its turn and then runs outlives its handler at 10 minutes in all (v2 SPEC 10.6; the gate-queue case
-// of docs/factory-loop/probes/workspace-probe). The companion raises the limit for a writer with gates.
-// (register.ts spells the variable out: the engine wants a literal name in $.env.get and $.env.set)
-// what Claude Code uses when the variable is unset
-export const STALL_DEFAULT_MS = 600_000
+// An engine may end an agent that makes no progress for a while and cut its stop hook off (Claude Code:
+// after 10 minutes), so a gate that waits for its turn and then runs outlives its handler (v2 SPEC 10.6;
+// the gate-queue case of docs/factory-loop/probes/workspace-probe). The companion asks the engine to
+// allow a writer with gates more (host.ts agent.allowStall).
+
 // the room left past a gate's longest wait and run
 export const STALL_MARGIN_MS = 5 * 60_000
 
