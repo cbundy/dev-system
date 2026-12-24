@@ -5,7 +5,7 @@
 // (stand-in.ts), Claude Code's (each plugin's tests/engine/claude.ts) and OpenCode's
 // (plugins/factory-loop-opencode/tests/rig.ts).
 //
-// The companion (plugins/factory-loop-workspace) carries this file, machine.ts and stand-in.ts byte
+// The companion (plugins/factory-loop-workspace) carries this file, machine.ts, stand-in.ts and claude.ts byte
 // for byte, since a plugin cannot import from another plugin's folder: change each two together.
 
 import type { Host, TurnEnded } from '../../hooks/host'
@@ -169,7 +169,7 @@ export type NotRun = Record<string, string>
 
 // split: the cases that run here, and the ones that do not with the reason each has in `notRun`. A
 // reason for a case that does not exist is an error, so that a renamed case cannot drop out unseen.
-export function split<R extends Rig>(cases: readonly Case<R>[], notRun: NotRun): { run: Case<R>[]; named: [string, string][] } {
+export function split<C extends { id: string }>(cases: readonly C[], notRun: NotRun): { run: C[]; named: [string, string][] } {
   const unknown = Object.keys(notRun).filter(id => !cases.some(c => c.id === id))
   if (unknown.length > 0) throw new Error(`no such engine check: ${unknown.join(', ')}`)
   return { run: cases.filter(c => notRun[c.id] === undefined), named: cases.filter(c => notRun[c.id] !== undefined).map(c => [c.id, notRun[c.id] ?? '']) }

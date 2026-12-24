@@ -196,11 +196,14 @@ export const loopCases: readonly Case<LoopRig>[] = [
   },
   {
     id: 'tool-malformed',
-    what: 'a malformed call of the loop\'s own tool is refused to the agent, which can then correct it',
+    what: 'a malformed call of the loop\'s own tool is refused to the agent, by its schema or by the loop, and the agent can then correct it',
     run: async e => {
-      const id = await started(e, { name: 'corrects', moves: [{ do: 'tool', name: TOOL, input: { choice: 7 } }, { do: 'tool', name: TOOL, input: { choice: 'C' } }, { do: 'say', text: 'corrected' }] })
+      const calls = [7, '', 'C'].map(choice => ({ do: 'tool' as const, name: TOOL, input: { choice } }))
+      const id = await started(e, { name: 'corrects', moves: [...calls, { do: 'say', text: 'corrected' }] })
       await onlyEnd(e, id, 'corrected')
-      same((await e.results('corrects')).map(r => r.ok), [false, true], 'what the agent was told')
+      const results = await e.results('corrects')
+      same(results.map(r => r.ok), [false, false, true], 'what the agent was told')
+      check(results[1]?.text.includes('not recorded: '), `the loop's own reason did not reach the agent: ${results[1]?.text}`)
       same(e.heard.filter(h => h.kind === 'tool' && h.ok).map(h => h.kind === 'tool' && h.input.choice), ['C'], 'the answers the loop took')
     },
   },

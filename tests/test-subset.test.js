@@ -14,7 +14,7 @@ const root = path.join(__dirname, '..')
 function cleanEnv(extra = {}) {
   const env = { ...process.env }
   for (const k of ['FACTORY_TEST_PG_ADMIN_URL', 'CALLUM_EVENTS_DIR',
-    'AGENTSVIEW_DATA_DIR', 'TEST_SANDBOX', 'TEST_RESULTS_DIR', 'TEST_NODE_FILES', 'TEST_JOB_FAILED', 'TEST_REQUIRE_POSTGRES', 'TEST_REQUIRE_TAGS', 'NODE_TEST_CONTEXT']) delete env[k]
+    'AGENTSVIEW_DATA_DIR', 'TEST_SANDBOX', 'TEST_RESULTS_DIR', 'TEST_NODE_FILES', 'TEST_JOB_FAILED', 'TEST_REQUIRE_POSTGRES', 'TEST_REQUIRE_TAGS', 'TEST_REQUIRE_OPENCODE', 'NODE_TEST_CONTEXT']) delete env[k]
   return { ...env, ...extra }
 }
 
@@ -50,6 +50,22 @@ test('named node files run as one subset job and the last line says it is not th
   const m = last.match(/^test: subset of 1 jobs ok \((\d+) node tests\) - not the gate; run npm test/)
   assert.ok(m, last)
   assert.ok(Number(m[1]) > 0)
+})
+
+test('a job\'s notes come above the summary line: here, that OpenCode is missing and which checks did not run', () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'subset-no-opencode-'))
+  try {
+    const r = spawnSync('sh', ['scripts/test.sh', 'tests/engine-checks-opencode.test.js'], { cwd: root, encoding: 'utf8', env: cleanEnv({ XDG_CACHE_HOME: empty }) })
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr)
+    const lines = r.stdout.trim().split('\n')
+    assert.match(lines.pop(), /^test: subset of 1 jobs ok /)
+    for (const line of lines) assert.match(line, /^note: /)
+    assert.ok(lines.some((l) => /^note: OpenCode harness: none ran, OpenCode \d+\.\d+\.\d+ is not installed \(install it with: node .* --install\)$/.test(l)), r.stdout)
+    assert.ok(lines.some((l) => /^note: engine checks, OpenCode, the loop: /.test(l)), r.stdout)
+    assert.deepStrictEqual(fs.readdirSync(empty), [], 'nothing was installed unasked')
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true })
+  }
 })
 
 test('a failing node file in TEST_NODE_FILES prints the reporter failure and exits 1', () => {

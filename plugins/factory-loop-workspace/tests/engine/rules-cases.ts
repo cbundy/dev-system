@@ -132,7 +132,9 @@ export const rulesCases: readonly Case<RulesRig>[] = [
     run: async e => {
       await writer(e, 'asks', [{ do: 'ask' }, { do: 'write', path: 'after.txt', text: 'after' }])
       const [asked] = await e.results('asks')
-      check(asked && !asked.ok && asked.text.length > 20, `the agent was told: ${JSON.stringify(asked)}`)
+      // the companion's own reason: an engine that nobody can answer may refuse the call by itself, in words
+      // that do not tell the agent what to do
+      check(asked && !asked.ok && asked.text.includes('Find another way to do it'), `the agent was told: ${JSON.stringify(asked)}`)
       same(await e.read(`${e.slot}/after.txt`), 'after', 'what it did next')
       same(await causes(e), ['prompt-denied'], 'the companion\'s log')
     },

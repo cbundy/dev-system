@@ -14,7 +14,7 @@ export function bench(note: ($: Host, heard: Heard) => void | Promise<void>): Lo
     sessionStarted: async $ => {
       await $.tool.register({
         name: TOOL,
-        description: 'Records your answer. Call it with choice, a text, and why, a text you may leave out.',
+        description: 'Records your answer. Call it with choice, a text that is not empty, and why, a text you may leave out.',
         inputSchema: { type: 'object', properties: { choice: { type: 'string' }, why: { type: 'string' } }, required: ['choice'], additionalProperties: false },
       })
       await $.command.register({ name: COMMAND, description: 'The engine checks', immediate: true })
@@ -28,9 +28,10 @@ export function bench(note: ($: Host, heard: Heard) => void | Promise<void>): Lo
       return { text: `heard: ${args}` }
     },
     toolCalled: async ($, { tool, input, agentId }) => {
-      const ok = tool === TOOL && typeof input.choice === 'string'
+      // an engine may hold a call to the schema itself; that the text is not empty, only the loop can say
+      const ok = tool === TOOL && typeof input.choice === 'string' && input.choice !== ''
       await note($, { kind: 'tool', tool, input, agentId, ok })
-      return ok ? { ok, text: `recorded: ${input.choice as string}` } : { ok, text: 'not recorded: choice must be a text' }
+      return ok ? { ok, text: `recorded: ${input.choice as string}` } : { ok, text: 'not recorded: choice must be a text that is not empty' }
     },
   }
 }
