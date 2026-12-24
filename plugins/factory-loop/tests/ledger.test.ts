@@ -477,7 +477,7 @@ describe("the loop's own events (D-09, v2 SPEC 13.7.4)", () => {
       ['design:70:x', 'timed-out'],
       ['stop:a70', 'done'],
     ])
-    expect(changed.map(loopEvent).filter(e => e !== null)).toHaveLength(1)
+    expect(changed.map(e => loopEvent(e)).filter(e => e !== null)).toHaveLength(1)
   })
 })
 

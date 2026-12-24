@@ -260,8 +260,8 @@ export const loopCases: readonly Case<LoopRig>[] = [
       await ended(e, id)
       const [tokens, spent] = [e.tokens(), e.spent() - spent0]
       check((await e.told('counted-too')).length > 0, 'its helper never worked')
-      const { spent: counted, session } = e.host()
-      const { fields, problem } = await counted.byAgent(id, { session: await session.id(), cwd: e.main }, {})
+      const { spent: counted, session, process, fs } = e.host()
+      const { fields, problem } = await counted.byAgent(id, { session: await session.id(), cwd: e.main }, { run: process.run, readFile: path => fs.read(path).catch(() => null) })
       same(problem, null, 'what it says it does not know')
       same([fields.input_tokens, fields.output_tokens], [tokens.input - tokens0.input, tokens.output - tokens0.output], 'the tokens, in and out')
       check(Math.abs((fields.cost_usd ?? 0) - spent) < spent / 1000, `it reports a cost of ${fields.cost_usd}, and the service charged ${spent}`)

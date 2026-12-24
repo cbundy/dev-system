@@ -8,11 +8,11 @@
 // `faults` beside the cases).
 //
 // Carried byte for byte by both plugins: suite.ts.
-import type { AgentStarting, CompanionEvents, CompanionHost, CommandSpec, Host, LoopEvents, SharedHost, ToolCall, ToolSpec } from '../../hooks/host'
+import type { AgentStarting, CompanionEvents, CompanionHost, CommandSpec, Host, LoopEvents, SharedHost, TokenReading, ToolCall, ToolSpec } from '../../hooks/host'
 import { BRANCH, CONFIG, GIT_DIR, MAIN, SLOT, machine } from './machine.ts'
 import type { Agent } from './machine'
 import { scriptLine } from './suite.ts'
-import type { Call, Counted, Heard, LoopRig, Result, RulesRig } from './suite'
+import type { Call, Heard, LoopRig, Result, RulesRig } from './suite'
 
 // as in suite.ts: what the types Claude Code gives a plugin leave out
 declare function setTimeout(fn: () => void, ms: number): number
@@ -25,6 +25,12 @@ const LOOP_DIR = `${CONFIG}/factory-loop/o__r`
 // the agent types it can start, and the model it uses when none is asked for
 const TYPES = ['factory-loop:builder', 'factory-loop:reviewer', 'helper']
 const MODEL = 'stand-in/default'
+
+// what the main conversation used by itself, which no check asks yet
+const UNCOUNTED: TokenReading = {
+  fields: { input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, model: null, cost_usd: null },
+  problem: 'the stand-in does not count the main conversation by itself',
+}
 
 export type StandIn = ReturnType<typeof standIn>
 
@@ -84,8 +90,20 @@ export function standIn(o: { loop?: LoopEvents; companion?: CompanionEvents; hea
     plugin: { root: '/plugin' },
   }
 
-  const host: Host & Counted = {
+  const host: Host = {
     ...shared,
+    // it takes any model, and has no opinion on them
+    engine: {
+      name: 'stand-in',
+      isPaidPerToken: true,
+      models: async () => ({
+        defaults: { designerModel: null, builderModel: null, fixerModel: null, reviewerModel: null, triageModel: null, intakeModel: null },
+        wrong: () => null,
+        isLarger: () => false,
+        fromLabel: text => text,
+        unchecked: null,
+      }),
+    },
     fs: m.fs,
     store: {
       get: async key => (store.has(key) ? JSON.parse(store.get(key) ?? '') : undefined),
@@ -135,6 +153,8 @@ export function standIn(o: { loop?: LoopEvents; companion?: CompanionEvents; hea
         const { input, output } = m.used(all)
         return { fields: { input_tokens: input, output_tokens: output, cache_read_tokens: 0, cache_creation_tokens: 0, model: all[0]?.model ?? null, cost_usd: m.spent(all) }, problem: null }
       },
+      sinceLast: async () => UNCOUNTED,
+      between: async () => UNCOUNTED,
     },
     tool: { register: async tool => void tools.set(tool.name, tool), nameOf: name => `factory_${name}` },
     command: { register: async command => void commands.set(command.name, command) },
