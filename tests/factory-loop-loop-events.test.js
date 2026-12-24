@@ -200,6 +200,38 @@ test("the minute's pass summary is a native loop_passes the real writer takes, w
   assert.ok(!fs.existsSync(oldLogPath()), "nothing goes to the old log");
 });
 
+test("every event the loop writes with the engine's name is one the real writer takes, on either engine; without a name it has no such field", async () => {
+  const spend = await import(path.join(HOOKS, "spend.ts"));
+  const { designerFallbackArgv, routedArgv } = await import(path.join(HOOKS, "v2", "argv.ts"));
+  const ended = { ...entries[1], key: "i470/l1/s6/fix/a1", status: "done", agentId: "ses_1" };
+  const summary = passes.closeMinute(new Map(), NOW, { mode: "act", passEveryMs: 60_000 });
+  const usage = (reading) => (engine) => ["fabriek-event", "--type", "usage", "--data", JSON.stringify(spend.spendEventData(reading, engine))];
+  const builders = [
+    (engine) => ledger.loopEvent(ended, undefined, engine),
+    (engine) => passes.passesEventArgv(summary, engine),
+    usage({ spend: { usd: 1.5, budgetUsd: 10, resetsAt: NOW } }),
+    usage({ spend: null, reason: "spend:bad-budget" }),
+    (engine) => routedArgv("design", 470, "moonshotai/kimi-k3.1-pro", "setting", engine),
+    (engine) => routedArgv("build", 470, "deepseek/deepseek-v4.1-flash-1214", "label", engine),
+    (engine) => designerFallbackArgv(470, "opus", engine),
+  ];
+  for (const build of builders) {
+    for (const engine of [undefined, "claude-code", "opencode"]) {
+      const argv = build(engine);
+      const before = newLines().length;
+      const r = log(argv);
+      assert.equal(r.status, 0, `${argv.join(" ")}: exit ${r.status}: ${r.stderr}`);
+      assert.equal(r.stderr, "", `${argv[2]} passes strict validation`);
+      assert.equal(newLines()[before].data.engine, engine);
+      assert.equal(Object.hasOwn(newLines()[before].data, "engine"), engine !== undefined);
+    }
+  }
+  const reader = await import(path.join(HOOKS, "v2", "event-reader.ts"));
+  const strict = (engine) => reader.validateStrict("loop_passes", 1, JSON.parse(passes.passesEventArgv(summary, engine)[4]));
+  assert.deepEqual(strict("opencode"), []);
+  assert.equal(strict("another").length, 1, "the schema knows the two engines by name");
+});
+
 test("no hooks file builds a `fabriek-event loop` argv", () => {
   const hits = [];
   const walk = (d) => {

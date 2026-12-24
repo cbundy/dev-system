@@ -152,7 +152,7 @@ test("merged: the merge-train fields lift as columns, and an older merged row re
   assert.equal(db.query("SELECT train || ' ' || tested_tree || ' ' || tree_matched || ' ' || (train_reason IS NULL) FROM factory.event_log WHERE device_seq = 2", "reader"), `rode ${tree} false true`);
   assert.equal(db.query("SELECT train || ' ' || train_reason || ' ' || (tested_tree IS NULL) FROM factory.event_log WHERE device_seq = 3", "reader"), "dropped train-red true");
   const cols = db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'factory_public' AND table_name = 'event_log' ORDER BY ordinal_position").split("\n");
-  assert.deepEqual(cols.slice(-8, -3), ["merged_at", "train", "train_reason", "tested_tree", "tree_matched"], "the public view appends them after merged_at, before the usage tier and the cost");
+  assert.deepEqual(cols.slice(-9, -4), ["merged_at", "train", "train_reason", "tested_tree", "tree_matched"], "the public view appends them after merged_at, before the usage tier, the cost and the engine");
 });
 
 test("released: issues, issues_closed and headlines lift as jsonb arrays, and read NULL on every other type", opts, (t) => {
@@ -218,8 +218,23 @@ test("cost_usd is numeric on both event types, null for an old row, the value fo
   assert.equal(read(2), "1.234567");
   assert.equal(read(3), "0.000397");
   const cols = db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'factory_public' AND table_name = 'event_log' ORDER BY ordinal_position").split("\n");
-  assert.equal(cols[cols.length - 1], "cost_usd", "the public view appends it last");
+  assert.ok(cols.includes("cost_usd"), "the public view has it too");
   assert.equal(db.query("SELECT pg_typeof(cost_usd)::text FROM factory.event_log LIMIT 1", "reader"), "numeric");
+});
+
+test("engine: null where an event does not say, the engine's name where it does, and last in both views", opts, (t) => {
+  const db = createDb(t);
+  const entry = load("loop_entry.v1.json").examples.find((e) => e.kind === "agent-step");
+  const rows = [entry, { ...entry, engine: "opencode" }, { ...entry, engine: "claude-code" }];
+  rows.forEach((data, i) => {
+    db.query(`INSERT INTO factory.event_store (envelope, event_id, ts, type, type_version, repo, device, actor, issue, device_seq, data)
+      VALUES (1, gen_random_uuid(), now(), 'loop_entry', 1, 'o/r', 'd', 'a', 7, ${i + 1}, $j$${JSON.stringify(data)}$j$::jsonb)`, "writer");
+  });
+  assert.equal(db.query("SELECT string_agg(coalesce(engine, 'null'), '|' ORDER BY device_seq) FROM factory.event_log", "reader"), "null|opencode|claude-code");
+  for (const schema of ["factory", "factory_public"]) {
+    const cols = db.query(`SELECT column_name FROM information_schema.columns WHERE table_schema = '${schema}' AND table_name = 'event_log' ORDER BY ordinal_position`).split("\n");
+    assert.deepEqual(cols.slice(-2), ["cost_usd", "engine"], `${schema}.event_log appends it after 0037's column`);
+  }
 });
 
 test("a re-push of the same event_id makes no second row", opts, (t) => {
@@ -308,5 +323,5 @@ test("regime: rows from before the migration read NULL, and a new row's regime r
   insert(after, ", regime", ", 'testbed'");
   assert.equal(db.query(`SELECT regime FROM factory.event_log WHERE event_id = '${after}'`, "reader"), "testbed");
   const cols = db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'factory' AND table_name = 'event_log' ORDER BY ordinal_position").split("\n");
-  assert.deepEqual(cols.slice(-13, -7), ["regime", "file_lines", "issues", "issues_closed", "headlines", "merged_at"], "OR REPLACE appends: regime keeps its place, 0028's file_lines, 0029's release columns and 0031's merged_at follow it");
+  assert.deepEqual(cols.slice(-14, -8), ["regime", "file_lines", "issues", "issues_closed", "headlines", "merged_at"], "OR REPLACE appends: regime keeps its place, 0028's file_lines, 0029's release columns and 0031's merged_at follow it");
 });

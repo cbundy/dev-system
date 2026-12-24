@@ -9,6 +9,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { ctxOf } from '../hooks/act'
 import type { ActEnv } from '../hooks/act'
+import { CLAUDE_MODELS } from '../hooks/claude-models'
 import { jobPathOf, parseJob } from '../hooks/contract.mjs'
 import type { ActIo, SpawnInput } from '../hooks/exec'
 import { start } from '../hooks/ledger'
@@ -650,7 +651,7 @@ function rt(): Runtime {
 
 // harness: the act step's world for one record's agent step: a recording ActIo whose commands
 // answer by reply, a file system, and the state the pass planned from.
-function harness(r: IssueRecord, reply: (argv: string[]) => Reply = () => ({}), ledger: LedgerEntry[] = [], over: Partial<State> = {}) {
+function harness(r: IssueRecord, reply: (argv: string[]) => Reply = () => ({}), ledger: LedgerEntry[] = [], over: Partial<State> = {}, runtime: Partial<Runtime> = {}) {
   const files = new Map<string, string>()
   const spawns: SpawnInput[] = []
   const runs: { argv: string[]; cwd: string | undefined }[] = []
@@ -671,7 +672,7 @@ function harness(r: IssueRecord, reply: (argv: string[]) => Reply = () => ({}), 
     readFile: async path => files.get(path) ?? null,
     writeFile: async (path, text) => void files.set(path, text),
   }
-  const env: ActEnv = { io, rt: rt(), live: { ledger: [] }, commands: [], wakeId: () => 'w1', session: 's', save: async () => true, holds: async () => true, killed: async () => false, problems: [] }
+  const env: ActEnv = { io, rt: { ...rt(), ...runtime }, live: { ledger: [] }, commands: [], wakeId: () => 'w1', session: 's', save: async () => true, holds: async () => true, killed: async () => false, problems: [] }
   const s = withLedger(world([r], over), ledger)
   const action = (step: AgentStep): Extract<Action, { kind: 'agent-step' }> => ({
     kind: 'agent-step',
@@ -934,6 +935,48 @@ describe('the fix step (8.6, 9.7, 10.8)', () => {
     const exec = await h.early(e)
     expect(exec === null ? null : resultOf(exec)).toMatchObject({ event: 'not-ok', reason: 'unchanged', head: null, data: { notes: ['the fixer fixed r2-1 without a code change: edited the description'] } })
     expect(h.runs.filter(x => x.argv[0] === 'git')).toEqual([])
+  })
+})
+
+describe("a role's model from its setting (#1408)", () => {
+  const design = rec(340, { state: 'designing', step: 'design' })
+  const build = rec(340, { state: 'building', step: 'build', brief: BRIEF_URL(340) })
+  const fix = rec(340, { state: 'fixing', step: 'fix', round: 2, pr: 740, head: SHA('a') })
+  const set = { config: { ...CFG, designerModel: 'fable', builderModel: 'sonnet', fixerModel: 'haiku' } }
+  const labelled = (label: string) => ({ issues: [issue(340, { labels: [label, 'ready'] })] })
+  const routed = (type: string, data: object) => ['fabriek-event', '--type', type, '--issue', '340', '--data', JSON.stringify(data)]
+
+  test('the setting picks the model, no route tool runs, and the loop logs the choice of a design and a build', async () => {
+    const d = harness(design, undefined, [], {}, set)
+    await d.spawn('design')
+    expect(d.spawns[0]?.model).toBe('fable')
+    expect(d.runs.map(x => x.argv)).toEqual([routed('designer_routed', { model: 'fable', reason: 'setting', bucket: null, sonnet_pct: null })])
+
+    const b = harness(build, undefined, [], {}, { ...set, engine: 'claude-code' })
+    await b.spawn('build')
+    expect(b.spawns[0]?.model).toBe('sonnet')
+    expect(b.runs.map(x => x.argv)).toEqual([routed('implementer_routed', { model: 'sonnet', reason: 'setting', bucket: null, opus_pct: 0, engine: 'claude-code' })])
+
+    const f = harness(fix, undefined, [], {}, set)
+    await f.spawn('fix')
+    expect(f.spawns[0]?.model).toBe('haiku')
+  })
+
+  test("the issue's model label stands before the setting; a label the engine does not take is no pick", async () => {
+    const b = harness(build, undefined, [], labelled('model:opus'), set)
+    await b.spawn('build')
+    expect(b.spawns[0]?.model).toBe('opus')
+    expect(b.runs.map(x => x.argv)).toEqual([routed('implementer_routed', { model: 'opus', reason: 'label', bucket: null, opus_pct: 0 })])
+
+    const other = harness(build, undefined, [], labelled('model:opus'), { ...set, models: { ...CLAUDE_MODELS, fromLabel: () => null } })
+    await other.spawn('build')
+    expect(other.spawns[0]?.model).toBe('sonnet')
+  })
+
+  test('an event that cannot be written stops no step', async () => {
+    const h = harness(design, () => { throw new Error('boom') }, [], {}, set)
+    await h.spawn('design')
+    expect(h.spawns[0]?.model).toBe('fable')
   })
 })
 

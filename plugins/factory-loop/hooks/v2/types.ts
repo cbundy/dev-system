@@ -592,9 +592,5 @@ export type V2Io = {
 
 // --- settings (appendix A) ------------------------------------------------------------------------
 
-// the model aliases the agent tool accepts; a setting named *Model takes one of them
-export const MODELS = ['sonnet', 'opus', 'haiku', 'fable'] as const
-export type Model = (typeof MODELS)[number]
-
 // The timeouts and tell periods of 4.4, by step and waiting state.
 export type StateTimeouts = { design: Ms; build: Ms; review: Ms; fix: Ms; triage: Ms; queued: Ms; queueWait: Ms; parked: Ms; waiting: Ms }

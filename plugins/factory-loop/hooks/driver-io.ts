@@ -13,6 +13,7 @@ import type { ActIo } from './exec'
 import type { Io, Runtime } from './observe'
 import { noteRun, writeGithubHealth } from './github-health'
 import { spendKey, tallyStep } from './spend'
+import type { ApiKeySettings } from './spend'
 import { actLockPath, parseLease } from './rails'
 import type { LockIo } from './rails'
 import { lockTimed } from './trace'
@@ -66,15 +67,13 @@ export async function runtime($: Host): Promise<Runtime & ViewInputs> {
   // the repo-local settings, durations and all (v2 SPEC 13.4.2), then the workspace file's over them.
   // The repo's are origin's default branch's. What either gets wrong is logged.
   const over = Object.fromEntries(Object.entries(file).filter(([key]) => !RUNTIME_KEYS.includes(key)))
-  const loaded = await repoLoaded(settingsIo($), settingsCache, checkout, jsonObject(await text($, `${checkout}/.claude/factory-loop.json`)), over)
+  const models = await $.engine.models()
+  const loaded = await repoLoaded(settingsIo($), settingsCache, checkout, jsonObject(await text($, `${checkout}/.claude/factory-loop.json`)), over, models)
   const config: Config = { ...loaded.config, mode: mode as Config['mode'] }
   const loopDir = loopDirOf(dir, repo)
   const sink = mode === 'act' ? null : `${loopDir}/sink-events`
   const session = await $.session.id()
-  // API-key mode (the Coder template sets these in the container, claude_login=api-key)
-  const apiKey = (await $.env.get('DEV_CLAUDE_AUTH')) === 'api-key'
-    ? { budgetUsd: (await $.env.get('DEV_CLAUDE_BUDGET_USD')) || '', resetDay: (await $.env.get('DEV_CLAUDE_BUDGET_RESET_DAY')) || '' }
-    : undefined
+  const apiKey = await apiKeySettings($)
   const env: Record<string, string> = {
     ...settingPair('REPO', repo),
     FACTORY_REGIME: config.regime,
@@ -95,7 +94,8 @@ export async function runtime($: Host): Promise<Runtime & ViewInputs> {
     poolSize: typeof file.poolSize === 'number' ? file.poolSize : DEFAULT_POOL_SIZE,
     cwd: checkout,
     loopDir,
-    configDir: dir,
+    engine: $.engine.name,
+    models,
     sessionCwd: S.cwd,
     workspace: { session, process: processIdOf(await text($, '/proc/self/stat')) },
     sink,
@@ -112,6 +112,18 @@ export async function runtime($: Host): Promise<Runtime & ViewInputs> {
     workspaceRaw: file,
     deviceFrom,
     pluginVersion: str(jsonObject(await text($, `${$.plugin.root}/.claude-plugin/plugin.json`)).version) || 'unknown',
+  }
+}
+
+// apiKeySettings: API-key mode's budget and reset day, undefined on a subscription. Each variable is
+// read under its fabriek name, then under the Claude Code one it had first, which the Coder template
+// still sets (claude_login=api-key). An engine that is always paid per token has no other mode.
+async function apiKeySettings($: Host): Promise<ApiKeySettings | undefined> {
+  const auth = (await $.env.get('FABRIEK_MODEL_AUTH')) || (await $.env.get('DEV_CLAUDE_AUTH'))
+  if (auth !== 'api-key' && !$.engine.isPaidPerToken) return undefined
+  return {
+    budgetUsd: (await $.env.get('FABRIEK_BUDGET_USD')) || (await $.env.get('DEV_CLAUDE_BUDGET_USD')) || '',
+    resetDay: (await $.env.get('FABRIEK_BUDGET_RESET_DAY')) || (await $.env.get('DEV_CLAUDE_BUDGET_RESET_DAY')) || '',
   }
 }
 
@@ -229,6 +241,7 @@ export function actIo($: Host): ActIo {
       const pct = (kind: string) => limits.find(l => l.kind === kind)?.percentUsed ?? null
       return { fiveHour: pct('five_hour'), sevenDay: pct('seven_day') }
     },
+    spent: $.spent,
     readFile: path => text($, path),
     writeFile: (path, body) => $.fs.write(path, body),
     v2: v2Io($),

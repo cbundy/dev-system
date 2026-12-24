@@ -57,6 +57,26 @@ describe('hostOf', () => {
     expect(host.tool.nameOf('control')).toBe('mcp__factory-loop__control')
   })
 
+  test('the engine names itself, its four models and a subscription; an API key is for the environment to say', async () => {
+    const { engine } = fake({}).host
+    expect({ name: engine.name, isPaidPerToken: engine.isPaidPerToken }).toEqual({ name: 'claude-code', isPaidPerToken: false })
+    const models = await engine.models()
+    expect(['sonnet', 'opus', 'haiku', 'fable'].map(models.wrong)).toEqual([null, null, null, null])
+    expect(models.wrong('gpt')).toBe('sonnet, opus, haiku or fable')
+  })
+
+  test("what an agent used is read from its transcript under the config folder", async () => {
+    const line = JSON.stringify({ type: 'assistant', requestId: 'r', message: { model: 'claude-opus-5-6', usage: { input_tokens: 1_000_000, output_tokens: 0 } } })
+    const read: string[] = []
+    const { host } = fake({ CLAUDE_CONFIG_DIR: '/cfg' })
+    const via = { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }), readFile: async (path: string) => (read.push(path), path.endsWith('/agent-a1.jsonl') ? line : null) }
+    expect(await host.spent.byAgent('a1', { session: 's1', cwd: '/w' }, via)).toEqual({
+      fields: { input_tokens: 1_000_000, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, model: 'claude-opus-5-6', cost_usd: 4 },
+      problem: null,
+    })
+    expect(read).toContain('/cfg/projects/-w/s1/subagents/agent-a1.jsonl')
+  })
+
   test('a stop that is refused or fails says why', async () => {
     expect(await fake({}, { stop: { deny: 'not allowed' } }).host.agent.stop('a1')).toEqual({ stopped: false, error: 'not allowed' })
     expect(await fake({}, { stop: { isError: true, text: 'no such task' } }).host.agent.stop('a1')).toEqual({ stopped: false, error: 'no such task' })

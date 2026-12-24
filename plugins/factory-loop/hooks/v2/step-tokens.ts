@@ -6,30 +6,17 @@
 // agent nested under the step agent (its `.meta.json` names its `parentAgentId`); the model is the
 // step agent's own. Reading never throws: a failure is a reason, and the fields stay null.
 import type { ActIo, RunInit, RunResult } from '../exec'
+import type { TokenFields, TokenReading } from '../host'
+import { NO_TOKENS } from '../tokens'
 import { priceOf } from './prices'
 
 export type StepTokens = { input: number; output: number; cacheRead: number; cacheCreation: number; model: string | null }
-
-// The six loop_entry fields, null when nothing was read.
-export type TokenFields = {
-  input_tokens: number | null
-  output_tokens: number | null
-  cache_read_tokens: number | null
-  cache_creation_tokens: number | null
-  model: string | null
-  // the what-if cost at public API prices, null when a model is unpriced (#1334)
-  cost_usd: number | null
-}
-
-export const NO_TOKENS: TokenFields = { input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, model: null, cost_usd: null }
-
-// A reading: the fields, and why they are null when they are.
-export type TokenReading = { fields: TokenFields; problem: string | null }
 
 const LOOKUP_TIMEOUT_MS = 5_000
 const NESTED_DEPTH = 6
 const SAFE_ID = /^[A-Za-z0-9_-]+$/
 
+// fieldsOf: the event's six fields; the cost is null when a model is unpriced (#1334).
 export function fieldsOf(t: StepTokens, sum: Omit<StepTokens, 'model'> = t, cost: number | null = null): TokenFields {
   return { input_tokens: sum.input, output_tokens: sum.output, cache_read_tokens: sum.cacheRead, cache_creation_tokens: sum.cacheCreation, model: t.model, cost_usd: cost }
 }

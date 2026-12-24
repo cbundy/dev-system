@@ -9,6 +9,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { PassSummary } from '../types'
+import { CLAUDE_MODELS } from './claude-models'
+import { spentIn } from './claude-spent'
 import { resuming } from './driver-state'
 import type { Host } from './host'
 import { CLAUDE_WORDS } from './claude-words'
@@ -31,8 +33,11 @@ function variables($: EngineInterface): Record<string, () => Promise<string | un
     DEV_FACTORY_DB_MIGRATE_STATUS: () => $.env.get('DEV_FACTORY_DB_MIGRATE_STATUS'),
     DEV_MACHINE_NAME: () => $.env.get('DEV_MACHINE_NAME'),
     DEV_ROLE: () => $.env.get('DEV_ROLE'),
+    FABRIEK_BUDGET_RESET_DAY: () => $.env.get('FABRIEK_BUDGET_RESET_DAY'),
+    FABRIEK_BUDGET_USD: () => $.env.get('FABRIEK_BUDGET_USD'),
     FABRIEK_DESIGN_SESSION_PCT: () => $.env.get('FABRIEK_DESIGN_SESSION_PCT'),
     FABRIEK_IMPLEMENTER_OPUS_PCT: () => $.env.get('FABRIEK_IMPLEMENTER_OPUS_PCT'),
+    FABRIEK_MODEL_AUTH: () => $.env.get('FABRIEK_MODEL_AUTH'),
     ORCHESTRATOR_WATCH_LOCK_DIR: () => $.env.get('ORCHESTRATOR_WATCH_LOCK_DIR'),
     PATH: () => $.env.get('PATH'),
     TMPDIR: () => $.env.get('TMPDIR'),
@@ -52,6 +57,8 @@ async function configDir($: EngineInterface): Promise<string> {
 export function hostOf($: EngineInterface): Host {
   const env = variables($)
   return {
+    // a subscription, unless the environment says that an API key pays (driver-io.ts apiKeySettings)
+    engine: { name: 'claude-code', isPaidPerToken: false, models: async () => CLAUDE_MODELS },
     clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn), every: (ms, fn) => $.clock.every(ms, fn) },
     env: { get: name => env[name]?.() ?? unlisted(`the variable ${name}`) },
     process: { run: (argv, init) => $.process.run(argv, init) },
@@ -84,6 +91,7 @@ export function hostOf($: EngineInterface): Host {
         return { stopped: true }
       },
     },
+    spent: spentIn(() => configDir($)),
     tool: { register: async tool => void (await $.tool.register(tool)), nameOf: name => `mcp__factory-loop__${name}` },
     command: {
       // the loop's one command, each field written out, so the validator reads the hook below as one

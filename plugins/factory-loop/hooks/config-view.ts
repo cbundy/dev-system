@@ -1,6 +1,8 @@
 // `/factory config` (#698): the settings the loop runs with, grouped, each with where its value
 // came from. Pure: it renders the Runtime the last pass used (viewOf) and the control state, and
 // reads no file, so it shows what the pass runs with, not what the files say now.
+import { CLAUDE_MODELS } from './claude-models'
+import type { EngineModels } from './host'
 import { budgetOf } from './spend'
 import type { ApiKeySettings } from './spend'
 import { GATE_CPUS, resolveGateConcurrency, shortDuration } from './config'
@@ -29,6 +31,8 @@ export type ConfigView = {
   repoRaw: Record<string, unknown>
   workspaceRaw: Record<string, unknown>
   problems: readonly string[]
+  // the models the settings were checked against (host.ts)
+  models: EngineModels
   modeFrom: Source
   deviceFrom: Source
   pluginVersion: string
@@ -108,6 +112,7 @@ export function viewOf(rt: Runtime & Partial<ViewInputs>, gates?: readonly GateL
     repoRaw: rt.repoSettings ?? {},
     workspaceRaw: file,
     problems: rt.configProblems,
+    models: rt.models ?? CLAUDE_MODELS,
     modeFrom: originOf(file, 'mode'),
     deviceFrom: rt.deviceFrom ?? (rt.device === '' ? 'default' : 'env'),
     pluginVersion: rt.pluginVersion ?? 'unknown',
@@ -134,8 +139,8 @@ function together(sources: Source[]): Source | 'mixed' {
   return sources.every(s => s === first) ? first : 'mixed'
 }
 
-// apiKeyRows: API-key mode's budget and reset day, which come from the workspace's parameters
-// (claude_budget_usd, claude_budget_reset_day), not from a config file.
+// apiKeyRows: API-key mode's budget and reset day, which come from the container's environment (on
+// Coder the workspace's parameters claude_budget_usd and claude_budget_reset_day), not from a config file.
 function apiKeyRows(k: ApiKeySettings): string[] {
   const budget = budgetOf({ budgetUsd: k.budgetUsd, resetDay: '1' })
   const day = budgetOf({ budgetUsd: '1', resetDay: k.resetDay })
@@ -257,6 +262,7 @@ export function configText(view: ConfigView | null, control: Control, now: Ms): 
         ...render(row('reviewer', 'reviewer', c.reviewer)),
         ...render(row('reviewerModel', 'reviewerModel', c.reviewerModel)),
         ...render(row('uiCapture', 'uiCapture', c.uiCapture ?? 'unset')),
+        ...(['designerModel', 'builderModel', 'fixerModel'] as const).flatMap(key => render(row(key, key, c[key] ?? 'picked per issue'))),
         ...render(row('triageModel', 'triageModel', c.triageModel)),
         ...render(row('intakeModel', 'intakeModel', c.intakeModel)),
         ...render({ label: 'gateCommands', value: c.gateCommands.length === 0 ? 'none' : '', source: src('gateCommands') }),

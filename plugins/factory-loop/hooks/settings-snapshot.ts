@@ -12,7 +12,7 @@ import { WIND_DOWN_WRITE_SCRIPT } from './v2/wind-down-files'
 
 export const SNAPSHOT_VERSION = 1
 
-// the agents whose `model:` line the snapshot reports, and the file each is read from
+// the agents whose `model:` line the snapshot reports when no setting names their model, and the file each is read from
 export const AGENT_FILES = { designer: 'designer-v2', builder: 'builder', fixer: 'fixer' } as const
 export type AgentModels = Partial<Record<keyof typeof AGENT_FILES, string | null>>
 
@@ -109,9 +109,9 @@ export function snapshotOf(rt: Runtime & Partial<ViewInputs>, control: Control, 
       memoryBytes: rt.memoryBytes ?? null,
       effectiveCap: cap?.effective ?? null,
       models: {
-        designer: agentModels.designer ?? null,
-        builder: agentModels.builder ?? null,
-        fixer: agentModels.fixer ?? null,
+        designer: rt.config.designerModel ?? agentModels.designer ?? null,
+        builder: rt.config.builderModel ?? agentModels.builder ?? null,
+        fixer: rt.config.fixerModel ?? agentModels.fixer ?? null,
         triage: rt.config.triageModel ?? null,
         reviewer: rt.config.reviewerModel ?? null,
         // no v2 agent has this model: the reviewer's model is `reviewer`

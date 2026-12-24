@@ -46,12 +46,12 @@ export type PassSummary = {
   observeCommandsMean: number | null
   observeInProcessMean: number | null
   observeInProcessMax: number | null
-  // the orchestrator session's tokens of the minute (hooks/session-tokens.ts), null when unread
+  // the orchestrator session's tokens of the minute (host.ts `spent`), null when unread
   inputTokens: number | null
   outputTokens: number | null
   cacheReadTokens: number | null
   cacheCreationTokens: number | null
-  // the what-if cost of the same requests, null when unread or a model is unpriced
+  // the cost of the same requests, null when unread or a model is unpriced
   costUsd: number | null
   // the tier in force at the minute's end: that of the last pass with a plan; null when none
   usageTier: Tier | null
@@ -158,8 +158,9 @@ export function passesNote(s: PassSummary): string {
 }
 
 // passesEventArgv: the native call that logs a summary as a `loop_passes` event: the data the
-// translator makes of passesNote(s).
-export function passesEventArgv(s: PassSummary): string[] {
+// translator makes of passesNote(s). engine: the one the loop runs in (host.ts); undefined, as in a
+// test's Runtime, writes no field.
+export function passesEventArgv(s: PassSummary, engine?: string): string[] {
   const iso = (ms: number) => new Date(ms).toISOString()
   const data = {
     from_at: iso(s.from),
@@ -188,6 +189,7 @@ export function passesEventArgv(s: PassSummary): string[] {
     cost_usd: s.costUsd,
     usage_tier: s.usageTier,
     usage_tier_overridden: s.usageTierOverridden,
+    ...(engine === undefined ? {} : { engine }),
   }
   return ['fabriek-event', '--type', 'loop_passes', '--data', JSON.stringify(data)]
 }

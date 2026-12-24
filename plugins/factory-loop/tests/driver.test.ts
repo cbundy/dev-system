@@ -2163,6 +2163,17 @@ describe('API-key mode: the spend tally', () => {
     expect(h.store.has(KEY)).toBe(false)
   })
 
+  test("the budget goes by fabriek's own names too, and they stand before the old ones", ENGINE_TEST, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const env = { FABRIEK_MODEL_AUTH: 'api-key', FABRIEK_BUDGET_USD: '40', FABRIEK_BUDGET_RESET_DAY: '1', DEV_CLAUDE_BUDGET_USD: '100' }
+    const h = host(on, { config: { ...ACT }, env, run: factory({ queue: [470] }).run })
+    h.cost = 12
+    await $.session.start(START)
+    await clock.advance(6_000)
+    expect(h.store.get(KEY)).toMatchObject({ v: 1, spentUsd: 12 })
+    expect(h.native('usage').at(-1)?.data).toMatchObject({ source: 'spend', auth: 'api-key', spend_usd: 12, budget_usd: 40, engine: 'claude-code' })
+  })
+
   test('without DEV_CLAUDE_AUTH the pass is a subscription pass: usage-check.sh runs, nothing is stored', ENGINE_TEST, async ($, on) => {
     const clock = mock.clock(on, { now: NOW })
     const base = factory({ queue: [470] }).run
