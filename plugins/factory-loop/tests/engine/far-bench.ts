@@ -11,8 +11,9 @@ import type { HostCall } from './suite'
 async function callHost($: Host, { path, args }: HostCall): Promise<unknown> {
   const names = path.split('.')
   const last = names.pop() ?? ''
-  const at = names.reduce<unknown>((o, name) => (o as Record<string, unknown>)[name], $) as Record<string, (...a: unknown[]) => unknown>
-  return at[last]?.(...args)
+  const at = names.reduce<unknown>((o, name) => (o as Record<string, unknown> | undefined)?.[name], $) as Record<string, (...a: unknown[]) => unknown> | undefined
+  if (at?.[last] === undefined) throw new Error(`the adapter's Host has no ${path}`)
+  return at[last](...args)
 }
 
 export function farBench(far: string): LoopEvents {

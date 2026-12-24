@@ -86,9 +86,17 @@ export type Heard =
   | { kind: 'tool'; tool: string; input: Record<string, unknown>; agentId?: string; ok: boolean }
   | { kind: 'person'; args: string }
 
+// Counted: the call of the Host that says what an agent used, with every agent under it, null for what is
+// not known and `problem` for why. The interface (hooks/host.ts `spent`) gets it with #1418, and this type
+// can go then. `via` is for an engine that reads its counts from disk, and empty in a check.
+export type Counted = { spent: { byAgent: (agentId: string, at: { session: string; cwd: string }, via: object) => Promise<{ fields: Used; problem: string | null }> } }
+type Used = { input_tokens: number | null; output_tokens: number | null; cache_read_tokens: number | null; cache_creation_tokens: number | null; model: string | null; cost_usd: number | null }
+
+export type Tokens = { input: number; output: number }
+
 export type LoopRig = Rig & {
   // the Host the adapter hands the loop, as it stands: a restart makes a new one
-  host: () => Host
+  host: () => Host & Counted
   heard: Heard[]
   // a model to start agents on that is not the engine's default, and the one a script's agent ran on
   model: string
@@ -96,8 +104,9 @@ export type LoopRig = Rig & {
   // the person runs the loop's command; the text they are shown
   person: (args: string) => Promise<string>
   title: () => Promise<string | undefined>
-  // what the engine's model service has charged so far, in dollars
+  // what the engine's model service has charged so far, in dollars, and the tokens it did so for
   spent: () => number
+  tokens: () => Tokens
   // an agent's turn is stopped, but not by the loop
   interrupt: (agentId: string) => Promise<void>
 }
@@ -106,7 +115,7 @@ export type LoopRig = Rig & {
 // bench loop there (far-bench.ts). What cannot travel as JSON, a timer's function, cannot be called so.
 export type HostCall = { path: string; args: unknown[] }
 export type HostAnswer = { answer?: unknown; error?: string }
-export function farHost(ask: (call: HostCall) => Promise<HostAnswer>): Host {
+export function farHost(ask: (call: HostCall) => Promise<HostAnswer>): Host & Counted {
   const made = async (path: string, args: unknown[]) => {
     const { answer, error } = await ask({ path, args })
     if (error !== undefined) throw new Error(error)
@@ -114,7 +123,7 @@ export function farHost(ask: (call: HostCall) => Promise<HostAnswer>): Host {
   }
   const at = (path: string[]): unknown =>
     new Proxy(() => undefined, { get: (_, name) => at([...path, String(name)]), apply: (_, __, args: unknown[]) => made(path.join('.'), args) })
-  return at([]) as Host
+  return at([]) as Host & Counted
 }
 // farFolders: where such calls, their answers and what that loop heard are kept, a file each, and how
 // often it looks for a call

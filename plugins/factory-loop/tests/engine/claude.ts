@@ -25,11 +25,14 @@ const NO_TOOL = 'Claude Code has no such tool'
 export const LOOP_NOT_RUN: NotRun = {
   'helper-running': LIVE,
   'command-running': LIVE,
+  // it reads them from the transcripts that Claude Code keeps
+  tokens: LIVE,
   'store-stop': LIVE,
   'store-kill': LIVE,
   'work-stop': LIVE,
   'work-kill': LIVE,
   'end-unwatched': LIVE,
+  'end-told': LIVE,
   'broken-plugin': LIVE,
 }
 export const RULES_NOT_RUN: NotRun = { 'after-restart': LIVE, 'program-outside': NO_TOOL, 'patch-inside': NO_TOOL, 'patch-outside': NO_TOOL }
@@ -193,6 +196,7 @@ export function claude($: Engine, on: On): LoopRig & RulesRig {
     person: async args => (await $.command.run({ command: 'factory', args } as Parameters<Engine['command']['run']>[0])).text ?? '',
     title: async () => title,
     spent: m.spent,
+    tokens: m.used,
     interrupt: async agentId => {
       const a = m.agents.find(x => x.id === agentId)
       if (a !== undefined) await m.interrupt(a)

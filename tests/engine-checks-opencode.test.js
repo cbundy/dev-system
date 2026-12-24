@@ -22,11 +22,13 @@ const AT_ONCE = 3;
 const harness = import(path.join(TESTS, "harness.ts"));
 const engine = import(path.join(TESTS, "engine.ts"));
 
-// without: skips the test, and says why, when the server is missing.
-async function without(t, what) {
+// without: skips the test, and says why, when the server is missing. wrong: what is wrong all the same, which
+// fails the test instead.
+async function without(t, what, wrong = null) {
   const why = await (await harness).missing();
   if (why === null) return false;
   console.log(`note: ${what}: none ran, ${why}`);
+  assert.equal(wrong, null, wrong);
   t.skip(why);
   return true;
 }
@@ -213,7 +215,7 @@ for (const part of ["loop", "rules"]) {
     const { report } = await import(path.join(TESTS, "..", "..", "factory-loop", "tests", "engine", "suite.ts"));
     const { title } = PARTS[part];
     const { run, named, wrong } = plan(part, source(), waitingFor(part));
-    if (run.length > 0 && (await without(t, `engine checks, OpenCode, ${title}`))) return;
+    if (run.length > 0 && (await without(t, `engine checks, OpenCode, ${title}`, wrong))) return;
     report("OpenCode", title, run.length, named);
     await Promise.all(run.map(({ id, what }) => t.test(`${id}: ${what}`, { timeout: 180_000 }, () => runCase(part, id))));
     assert.equal(wrong, null, wrong);

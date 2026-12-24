@@ -164,6 +164,7 @@ export async function loopRig(h: Harness, adapter: string): Promise<LoopRig> {
     },
     title: async () => (await mine()).at(-1)?.title,
     spent: model.spent,
+    tokens: model.tokens,
     interrupt: async agentId => void (await server().api('POST', `/api/session/${agentId}/interrupt`)),
   }
 }

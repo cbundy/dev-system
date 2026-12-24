@@ -5,7 +5,11 @@ import { test } from 'claude-code/testing'
 
 import { LOOP_NOT_RUN, claude } from './claude.ts'
 import { loopCases } from './loop-cases.ts'
-import { report, split } from './suite.ts'
+import { patience, report, split } from './suite.ts'
+
+// shorter than elsewhere: the cases run one after another here, and the test that runs this file stops it
+// after a while. If the adapter breaks so that every case waits in vain, each must still get to say so
+patience.ms = 10_000
 
 const { run, named } = split(loopCases, LOOP_NOT_RUN)
 
