@@ -34,3 +34,22 @@ prepare_claude_config() {
   fi
   rm -f "$tmp"
 }
+
+# server_permission_mode: the --permission-mode `claude remote-control` gives
+# the sessions it spawns (and that a reattach of one of them gets back).
+# DEV_REMOTE_CONTROL_SKIP_PERMISSIONS=1 wins: bypassPermissions. Otherwise
+# DEV_REMOTE_CONTROL_PERMISSION_MODE, default auto; `default` (or empty) prints
+# nothing, so no flag is passed and Claude's own settings decide. An unknown
+# mode is logged and ignored, rather than make every start fail.
+server_permission_mode() {
+  if [ "${DEV_REMOTE_CONTROL_SKIP_PERMISSIONS:-0}" = 1 ]; then
+    echo bypassPermissions
+    return 0
+  fi
+  local mode="${DEV_REMOTE_CONTROL_PERMISSION_MODE-auto}"
+  case $mode in
+    "" | default) ;;
+    acceptEdits | auto | dontAsk | plan) echo "$mode" ;;
+    *) log "WARNING: unknown DEV_REMOTE_CONTROL_PERMISSION_MODE '$mode' - spawned sessions use Claude's default mode" ;;
+  esac
+}

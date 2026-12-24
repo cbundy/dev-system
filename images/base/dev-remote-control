@@ -78,6 +78,11 @@
 #                            (server mode: --permission-mode bypassPermissions
 #                            for the sessions it spawns, with the disclaimer
 #                            accepted in .claude.json)
+#   DEV_REMOTE_CONTROL_PERMISSION_MODE
+#                            server mode: the permission mode of the sessions
+#                            it spawns (default auto; acceptEdits, dontAsk,
+#                            plan, or default for Claude's own settings);
+#                            DEV_REMOTE_CONTROL_SKIP_PERMISSIONS=1 wins
 #   DEV_REMOTE_CONTROL_POLL  seconds between login checks (default 30)
 #   DEV_LOGIN_TOOLS          the tools considered by dev-login (default
 #                            claude,codex,gh; empty: none), see dev-login
@@ -299,7 +304,7 @@ on_signal() {
 }
 
 supervise() {
-  local ws name spawn started ran status session backoff=$BACKOFF_MIN last_snapshot
+  local ws name spawn pmode started ran status session backoff=$BACKOFF_MIN last_snapshot
   local emode=$MODE headless=0
   local status_file=/tmp/dev-remote-control.status
   local -a args
@@ -355,9 +360,8 @@ supervise() {
       fi
       [ "$spawn" != worktree ] || prune_worktrees "$ws"
       args=(remote-control --name "$name" --spawn "$spawn")
-      if [ "${DEV_REMOTE_CONTROL_SKIP_PERMISSIONS:-0}" = 1 ]; then
-        args+=(--permission-mode bypassPermissions)
-      fi
+      pmode=$(server_permission_mode)
+      [ -z "$pmode" ] || args+=(--permission-mode "$pmode")
     else
       args=()
       [ "$headless" = 1 ] || args=(--remote-control "$name")
