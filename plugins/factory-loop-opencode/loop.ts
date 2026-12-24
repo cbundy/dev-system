@@ -29,7 +29,7 @@ type Command = { name: string; description: string; execute: (e: { sessionID: st
 // options.mainModel: the model of the main conversation; absent: OpenCode's default.
 export type Ctx = SessionCtx & {
   model: { list: () => Promise<{ data: readonly ListedModel[] }> }
-  tool: { transform: (edit: (tools: { add: (tool: Tool) => void }) => void) => Promise<unknown>; reload: () => Promise<void> }
+  tool: { transform: (edit: (tools: { add: (tool: Tool) => void; remove: (name: string) => void }) => void) => Promise<unknown>; reload: () => Promise<void> }
   command: { transform: (edit: (commands: { add: (command: Command) => void }) => void) => Promise<unknown>; reload: () => Promise<void> }
 }
 

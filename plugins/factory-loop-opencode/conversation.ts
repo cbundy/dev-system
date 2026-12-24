@@ -87,8 +87,9 @@ export function conversationOf({ ctx, model, refOf, workOf, turnStarted, turnEnd
   async function look(): Promise<void> {
     const s = await session()
     const { busy = 0, idle = 0 } = s.time
-    // one that has never worked has nothing to do either
-    const work = busy === 0 ? 'over' : await workOf(s)
+    // its turn is over once it stops, also when it left a sub-agent at work, whose report starts another. One that
+    // has never worked has nothing to do either
+    const work = busy === 0 || isOver(s) ? 'over' : await workOf(s)
     isStopped = isOver(s) && s.outcome === 'interrupted' && idle > loadedAt
     if (talk.turn !== null) return lookAt(talk.turn, s, work)
     if (work === 'working') return
