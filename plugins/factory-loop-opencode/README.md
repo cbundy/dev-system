@@ -27,9 +27,9 @@ editor, run `npm install` in this folder; nothing here needs it to run.
 then run `npm run build:agents`. `npm run lint` fails while one is out of date.
 
 An agent may do what its source's `can:` line says. Its permission rules refuse everything first and then allow
-that by name, so a tool that OpenCode adds later is refused as well, and no call waits for a person. No agent
-says which model it runs on: that is a setting. `helper` is what a builder or fixer hands work to. OpenCode's
-own `general` may do anything, and asks a person about some of it.
+that by name, so a tool that OpenCode adds later is refused as well, and no rule asks a person. No agent says
+which model it runs on: that is a setting. `helper` is what a builder or fixer hands work to. OpenCode's own
+`general` may do anything, and asks a person about some of it.
 
 OpenCode finds none of them by itself. [agents.ts](agents.ts) is what the adapter calls, in every copy of the
 plugin:
@@ -47,9 +47,12 @@ What the adapter must still do:
 
 - **Refuse a file written by a shell command.** The designer, reviewer and triage have no tool that writes, but
   they run commands, and `echo x > file` is one (#1411).
+- **Refuse what OpenCode would still ask a person about.** Its `policies` setting, the owner's or a branch's, can
+  turn a call that an agent's rules allow into a question. `ctx.permission.hook('evaluate')` can refuse it (#1411).
 - **Start the server with `OPENCODE_DISABLE_PROJECT_CONFIG=1`.** Without it OpenCode runs the plugins in a
-  branch's `.opencode/plugins`, inside the server, and a branch's settings can take one of our agents away. With
-  it OpenCode no longer shows an agent the repository's `CLAUDE.md`; the prompts tell it to read that.
+  branch's `.opencode/plugins`, inside the server, and a branch's `opencode.json` can take one of our agents
+  away or set `policies`. With it OpenCode no longer shows an agent the repository's `CLAUDE.md`; the prompts
+  tell it to read that.
 - **Give the main conversation an agent.** None here is meant for it.
 
 ## The engine checks
