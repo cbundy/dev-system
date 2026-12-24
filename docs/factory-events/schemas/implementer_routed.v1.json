@@ -2,18 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "implementer_routed.v1.json",
   "title": "implementer_routed",
-  "description": "The model for the issue's build step was chosen. Written by fabriek-implementer-route before each build. Issues routed by hash are the fair sample for comparing the models.",
+  "description": "The model for the issue's build step was chosen. Written before each build: by fabriek-implementer-route, or by the loop itself when a setting names the builder's model. Issues routed by hash are the fair sample for comparing the models.",
   "x-issue": "required",
   "type": "object",
   "additionalProperties": false,
   "required": ["model", "reason", "bucket", "opus_pct"],
   "properties": {
-    "model": { "type": "string", "minLength": 1, "description": "The model alias chosen, for example sonnet or opus.", "x-column": true },
-    "reason": { "enum": ["label", "default", "hash", "fallback"], "description": "label: a model:<alias> label on the issue; default: no Opus share is set; hash: the issue's bucket against the Opus share; fallback: the labels could not be read.", "x-column": true },
+    "model": { "type": "string", "minLength": 1, "description": "The model chosen, by the engine's name for it: one of Claude Code's (sonnet, opus) or a full model ID (deepseek/deepseek-v4.1-flash-1214).", "x-column": true },
+    "reason": { "enum": ["label", "default", "hash", "fallback", "setting"], "description": "label: a model:<name> label on the issue; default: no Opus share is set; hash: the issue's bucket against the Opus share; fallback: the labels could not be read; setting: the loop's builderModel names it.", "x-column": true },
     "bucket": { "type": ["integer", "null"], "minimum": 0, "maximum": 99, "description": "hash: the issue's stable bucket, 0 to 99 (Opus when below opus_pct); null otherwise.", "x-column": true },
-    "opus_pct": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The configured share of issues routed to Opus, in percent.", "x-column": true }
+    "opus_pct": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The configured share of issues routed to Opus, in percent; 0 when the loop's setting (or a label beside it) chose.", "x-column": true },
+    "engine": { "enum": ["claude-code", "opencode", null], "description": "The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs.", "x-column": true }
   },
   "examples": [
-    { "model": "sonnet", "reason": "default", "bucket": null, "opus_pct": 0 }
+    { "model": "sonnet", "reason": "default", "bucket": null, "opus_pct": 0 },
+    { "model": "deepseek/deepseek-v4.1-flash-1214", "reason": "setting", "bucket": null, "opus_pct": 0, "engine": "opencode" }
   ]
 }
