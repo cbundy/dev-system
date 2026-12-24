@@ -12,15 +12,18 @@ import path from 'node:path'
 export const REPO = 'acme/widgets'
 export const DEVICE = 'box'
 
-// Given: what the world is asked about. queue: the issues labelled ready; issues: every open one, by number;
-// milestone: what `fabriek-milestone show next` prints; factoryState: what `fabriek-factory-state` does; events:
-// the rows of the event store, as its CSV; config: more of the factory's settings.
+// Given: what the world is asked about. queue: the issues labelled ready; issues: every one there is, by number;
+// prs: the pull requests that are there already; milestone: what `fabriek-milestone show next` prints; factoryState: what `fabriek-factory-state` does; events:
+// the rows of the event store, as its CSV; leases: who holds a worktree of the pool already; config: more of the
+// factory's settings.
 export type Given = {
   queue?: number[]
-  issues?: Record<number, { title: string; labels?: string[] }>
+  issues?: Record<number, { title: string; labels?: string[]; isClosed?: boolean }>
+  prs?: { number: number; branch: string; head: string; title: string; body: string; isMerged?: boolean }[]
   milestone?: string
   factoryState?: unknown
   events?: string
+  leases?: { holder: string; at: string }[]
   config?: Record<string, unknown>
 }
 
@@ -81,11 +84,11 @@ const labelsOf = n => {
   }
   return [...on]
 }
-const issue = n => ({ number: n, title: given.issues[n].title, state: 'open', user: { login: 'owner' }, body: '', labels: labelsOf(n).map(name => ({ name })), issue_dependencies_summary: { blocked_by: 0 }, sub_issues_summary: { total: 0 }, created_at: '2026-10-01T00:00:00Z' })
+const issue = n => ({ number: n, title: given.issues[n].title, state: given.issues[n].isClosed ? 'closed' : 'open', user: { login: 'owner' }, body: '', labels: labelsOf(n).map(name => ({ name })), issue_dependencies_summary: { blocked_by: 0 }, sub_issues_summary: { total: 0 }, created_at: '2026-10-01T00:00:00Z' })
 const commentsOf = n => lines('comments.jsonl').flatMap((c, i) => (c.issue === n ? [{ id: i + 1, body: c.body, user: { login: 'owner' }, author_association: 'OWNER', created_at: c.at, html_url: url('issues', n) + '#issuecomment-' + (i + 1) }] : []))
 const headOf = branch => (spawnSync(${JSON.stringify(gitPath())}, ['ls-remote', given.origin, 'refs/heads/' + branch], { encoding: 'utf8' }).stdout.split('\t')[0] || null)
-const pull = p => ({ number: p.number, state: 'open', merged: false, body: p.body, title: p.title, user: { login: 'owner' }, author_association: 'OWNER', head: { ref: p.branch, sha: headOf(p.branch), repo: { full_name: REPO } }, base: { ref: 'main' }, mergeable: true, mergeable_state: 'clean', closed_at: null, merged_at: null })
-const prs = () => lines('prs.jsonl')
+const pull = p => ({ number: p.number, state: p.isMerged ? 'closed' : 'open', merged: p.isMerged === true, body: p.body, title: p.title, user: { login: 'owner' }, author_association: 'OWNER', head: { ref: p.branch, sha: p.head ?? headOf(p.branch), repo: { full_name: REPO } }, base: { ref: 'main' }, mergeable: true, mergeable_state: 'clean', closed_at: p.isMerged ? '2026-10-10T00:00:00Z' : null, merged_at: p.isMerged ? '2026-10-10T00:00:00Z' : null })
+const prs = () => [...given.prs, ...lines('prs.jsonl')]
 
 switch (program) {
   case 'fabriek-factory-state':
@@ -132,7 +135,7 @@ switch (program) {
       const number = 900 + prs().length
       add('prs.jsonl', { number, branch: opt('--head'), title: opt('--title'), body: stdin })
       say(url('pull', number) + '\n')
-    } else if (what === 'pr list') say(prs().filter(p => opt('--head') === undefined || p.branch === opt('--head')).map(p => ({ number: p.number, state: 'OPEN', headRefName: p.branch, headRefOid: headOf(p.branch), createdAt: '2026-10-10T00:00:00Z', isCrossRepository: false })))
+    } else if (what === 'pr list') say(prs().filter(p => !p.isMerged && (opt('--head') === undefined || p.branch === opt('--head'))).map(p => ({ number: p.number, state: 'OPEN', headRefName: p.branch, headRefOid: p.head ?? headOf(p.branch), createdAt: '2026-10-10T00:00:00Z', isCrossRepository: false })))
     else if (what === 'pr checks') say([{ name: 'test', state: 'SUCCESS', bucket: 'pass', startedAt: '2026-10-10T00:00:00Z', completedAt: '2026-10-10T00:01:00Z', link: '' }])
     else if (/\/actions\/runs\?/.test(args[1])) say({ total_count: 0, workflow_runs: [] })
     else if (what === 'release view') {
@@ -192,9 +195,10 @@ export function worldIn(dir: string, given: Given = {}, slots = 2): World {
   const now: Given = {}
   const set = (more: Given) => {
     Object.assign(now, more)
-    writeFileSync(path.join(bin, 'given.json'), JSON.stringify({ queue: [], issues: {}, ...now, slots: pool, origin }))
+    writeFileSync(path.join(bin, 'given.json'), JSON.stringify({ queue: [], issues: {}, prs: [], ...now, slots: pool, origin }))
   }
   set(given)
+  given.leases?.forEach((l, i) => writeFileSync(path.join(bin, `lease-${i}.json`), JSON.stringify({ lease_id: `lease-${i}`, lease_holder: l.holder, leased_at: l.at })))
   writeFileSync(path.join(bin, 'program.js'), `(() => {${PROGRAM}})()`)
   for (const name of [...PROGRAMS, ...TOOLS]) {
     writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'program.js')}" ${name} "$@"\n`)
