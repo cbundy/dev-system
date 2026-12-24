@@ -10,6 +10,7 @@ import { EMPTY_CONTROL, controlFrom } from './config'
 import { deriveLedger, factsOf } from './derive'
 import type { FactoryEvent } from './derive'
 import { rateLimited } from './exec'
+import type { EngineModels } from './host'
 import { choose } from './ledger'
 import { readIssues } from './observe-github'
 import { readQueue } from './observe-queue'
@@ -57,9 +58,12 @@ export type Runtime = {
   poolSize: number
   cwd: string
   loopDir: string
-  // where the step agents' transcripts are (v2/step-tokens.ts): the config dir and the cwd of this session, whose
-  // munged name is the project folder; absent in a test's Runtime: no token reading
-  configDir?: string
+  // the engine the loop runs in, by the name its events carry, and the models it offers (host.ts); absent in a
+  // test's Runtime: no `engine` in the events, and Claude Code's models
+  engine?: string
+  models?: EngineModels
+  // the cwd of this session, which the engine may need to find what its agents used (host.ts `spent`); absent in a
+  // test's Runtime: no token reading
   sessionCwd?: string
   // this session and process, as v2's workspace rail checks the companion's handshake (v2 SPEC 10.9)
   workspace?: { session: string; process?: string }
@@ -74,8 +78,8 @@ export type Runtime = {
   // the plugin's own directory ($.plugin.root), where the answer script lives (#561)
   pluginRoot: string
   config: Config
-  // API-key mode (DEV_CLAUDE_AUTH=api-key): the budget settings from the environment, unparsed (spend.ts);
-  // absent: subscription mode, and in a test's Runtime
+  // API-key mode (FABRIEK_MODEL_AUTH=api-key, or an engine that is always paid per token): the budget settings
+  // from the environment, unparsed (spend.ts); absent: subscription mode, and in a test's Runtime
   apiKey?: ApiKeySettings
   // the container's CPU count (read once per process) and the stop gates the companion may run at once,
   // resolved from config.gateConcurrency; absent in a test's Runtime: no limit
@@ -408,7 +412,7 @@ export async function observe(
     if (cache.usageEvent === undefined || now - cache.usageEvent >= cfg.usageEveryMs) {
       cache.usageEvent = now
       try {
-        await run(['fabriek-event', '--type', 'usage', '--actor', 'watcher', '--data', JSON.stringify(spendEventData(usage))], undefined, 30_000)
+        await run(['fabriek-event', '--type', 'usage', '--actor', 'watcher', '--data', JSON.stringify(spendEventData(usage, rt.engine))], undefined, 30_000)
       } catch {
         // best effort, as usage-check.sh's own event write
       }

@@ -14,6 +14,7 @@ import type { OffPass } from './act-off'
 import { mergeExecutors } from './act-merge'
 import type { ActIo, Exec, ExecCtx, Executor, RunInit, RunResult } from './exec'
 import { GITHUB_V2, turnEnded } from './foundation'
+import type { TokenFields } from './host'
 import { changedEntries, finish, loopEvent, reconcileAgents, start } from './ledger'
 import type { Runtime } from './observe'
 import { preCheck } from './rails'
@@ -21,11 +22,9 @@ import type { Action, ActionKind, AgentStatus, Config, Control, LedgerEntry, Ms,
 import { planV2 } from './v2/plan'
 import { V2_EXECUTORS, executorOf } from './v2/registry'
 import { stepAnswers, stepRecorded } from './v2/steps'
-import { NO_TOKENS, readStepTokens } from './v2/step-tokens'
 import { gateHoldMs } from './v2/steps-gate'
 import { V2_ACTION_KINDS } from './v2/types'
 import { expireWakes, wakeExecutors } from './wake'
-import { readWakeCost } from './wake-cost'
 
 const SUMMARY_MAX = 200
 // fabriek-event is one jq call and one append; a minute is ample
@@ -154,27 +153,31 @@ export function ctxOf(env: ActEnv, state: State, entry: LedgerEntry): ExecCtx {
 export async function logLoop(env: Pick<ActEnv, 'io' | 'rt' | 'commands' | 'problems' | 'live'>, entries: readonly LedgerEntry[]): Promise<void> {
   const cmd = commandOf(env.io, env.rt, env.commands)
   const logged = (env.live.logged ??= new Map())
+  const { spent } = env.io
+  const via = { run: cmd, readFile: env.io.readFile }
   for (const entry of entries) {
-    let argv = loopEvent(entry)
-    if (argv === null) continue
-    const said = JSON.stringify(argv)
+    // compared without the engine, which says nothing of the entry (as in loggedOf)
+    const plain = loopEvent(entry)
+    if (plain === null) continue
+    const said = JSON.stringify(plain)
     if (logged.get(entry.key) === said) continue
     logged.set(entry.key, said)
-    // an agent step's end carries its transcript's token totals, read once: only here, where the
-    // end is new (#657); no reading, no problem, where the runtime knows no config dir
-    if (entry.kind === 'agent-step' && entry.status !== 'running' && entry.agentId !== undefined && env.rt.configDir !== undefined && env.rt.sessionCwd !== undefined) {
-      const read = await readStepTokens(env.io, cmd, { configDir: env.rt.configDir, sessionCwd: env.rt.sessionCwd, session: entry.session ?? '', agentId: entry.agentId })
+    let used: TokenFields | undefined
+    // an agent step's end carries the token totals the engine gives for it, read once: only here,
+    // where the end is new (#657); no reading, no problem, where the runtime knows no session folder
+    if (entry.kind === 'agent-step' && entry.status !== 'running' && entry.agentId !== undefined && spent !== undefined && env.rt.sessionCwd !== undefined) {
+      const read = await spent.byAgent(entry.agentId, { session: entry.session ?? '', cwd: env.rt.sessionCwd }, via)
       if (read.problem !== null) env.problems.push(clip(`loop event ${entry.key}: ${read.problem}`))
-      argv = loopEvent(entry, read.fields) ?? argv
+      used = read.fields
     }
-    // an ended task or tell carries the what-if cost of its window in its submitting session
-    if ((entry.kind === 'task' || entry.kind === 'tell') && entry.status !== 'running' && entry.session !== undefined && entry.session !== '' && entry.endedAt !== null && env.rt.configDir !== undefined && env.rt.sessionCwd !== undefined) {
-      const w = await readWakeCost(cmd, { configDir: env.rt.configDir, sessionCwd: env.rt.sessionCwd, session: entry.session }, entry.startedAt, entry.endedAt)
-      if (w.problem !== null) env.problems.push(clip(`loop event ${entry.key}: ${w.problem}`))
-      argv = loopEvent(entry, { ...NO_TOKENS, cost_usd: w.cost }) ?? argv
+    // an ended task or tell carries the cost of its window in its submitting session
+    if ((entry.kind === 'task' || entry.kind === 'tell') && entry.status !== 'running' && entry.session !== undefined && entry.session !== '' && entry.endedAt !== null && spent !== undefined && env.rt.sessionCwd !== undefined) {
+      const read = await spent.between({ session: entry.session, cwd: env.rt.sessionCwd }, { from: entry.startedAt, to: entry.endedAt }, via)
+      if (read.problem !== null) env.problems.push(clip(`loop event ${entry.key}: ${read.problem}`))
+      used = read.fields
     }
     try {
-      const r = await cmd(argv, { timeoutMs: EVENT_TIMEOUT_MS })
+      const r = await cmd(loopEvent(entry, used, env.rt.engine) ?? plain, { timeoutMs: EVENT_TIMEOUT_MS })
       if (r.exitCode !== 0) env.problems.push(clip(`loop event ${entry.key}: exit ${r.exitCode}`))
     } catch (err) {
       env.problems.push(clip(`loop event ${entry.key}: ${message(err)}`))

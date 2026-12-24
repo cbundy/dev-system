@@ -13,10 +13,12 @@
 //   recorded failed with the reason (rules-intake.ts).
 //
 // Every finished try writes exactly one intake_stamp v1 event (mode run) with the run's token totals,
-// null when the transcript cannot be read. Executors decide nothing: plan did.
+// null when the engine cannot give them. Executors decide nothing: plan did.
 import { rateLimited } from '../exec'
 import type { Exec, ExecCtx, Executor } from '../exec'
+import type { TokenFields, TokenReading } from '../host'
 import { parseIssueRead } from '../parse'
+import { NO_TOKENS } from '../tokens'
 import type { Action, ActionKind, LedgerEntry } from '../types'
 import * as ARGV from './argv'
 import { AREA_LABEL, NEEDS_DECISION, NEEDS_DECISION_LABEL, planLabels } from './intake-labels'
@@ -25,8 +27,6 @@ import { INTAKE_AGENT, parseIntakeAnswer, readIssue, topLevelListing } from './i
 import type { IntakeResult } from './contracts-intake.mjs'
 import { intakeKey, intakeRunOf } from './keys'
 import { intakePrompt } from './prompts-intake'
-import { NO_TOKENS, readStepTokens } from './step-tokens'
-import type { TokenFields } from './step-tokens'
 import { withOwned, withStamp, withTry, stampStoreFromStore } from './stamps'
 import type { LabelGroup, StampStore, TryOutcome } from './stamps'
 
@@ -54,11 +54,12 @@ async function peek(ctx: ExecCtx): Promise<StampStore | null> {
   return stampStoreFromStore(seen)
 }
 
-// The event's tokens: the run's transcript totals, null when it cannot be read (or the run has no agent).
-async function tokensOf(ctx: ExecCtx, entry: LedgerEntry | undefined): Promise<{ fields: TokenFields; problem: string | null }> {
-  const { configDir, sessionCwd } = ctx.rt
-  if (entry === undefined || entry.agentId === undefined || configDir === undefined || sessionCwd === undefined) return { fields: NO_TOKENS, problem: null }
-  return readStepTokens(ctx.io, ctx.cmd, { configDir, sessionCwd, session: entry.session ?? '', agentId: entry.agentId })
+// The event's tokens: the run's totals, null when the engine cannot give them (or the run has no agent).
+async function tokensOf(ctx: ExecCtx, entry: LedgerEntry | undefined): Promise<TokenReading> {
+  const { sessionCwd } = ctx.rt
+  const { spent, readFile } = ctx.io
+  if (entry === undefined || entry.agentId === undefined || spent === undefined || sessionCwd === undefined) return { fields: NO_TOKENS, problem: null }
+  return spent.byAgent(entry.agentId, { session: entry.session ?? '', cwd: sessionCwd }, { run: ctx.cmd, readFile })
 }
 
 // What one finished try tells: the checked answer when there is one, the labels and the reason.
@@ -90,6 +91,7 @@ function eventOf(ctx: ExecCtx, run: Run, told: Told, tokens: TokenFields): Recor
     cache_read_tokens: tokens.cache_read_tokens,
     cache_creation_tokens: tokens.cache_creation_tokens,
     cost_usd: tokens.cost_usd,
+    ...(ctx.rt.engine === undefined ? {} : { engine: ctx.rt.engine }),
   }
 }
 

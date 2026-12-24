@@ -2,6 +2,9 @@
 // (docs/factory-loop/v2/SPEC.md 4.2, 5.1, 7.1, 8.7, 9.7, 10.8): their prompts (prompts-work.ts),
 // their contracts (contracts-work.mjs: design-v2, build, fix) and what an answer means.
 //
+// - A setting that names the role's model (designerModel, builderModel, fixerModel) picks it, unless the
+//   issue's model label does; no route tool runs then, and the loop logs the design's or the build's
+//   choice itself. Without one:
 // - design: runs on the model `fabriek-designer-route` picks (which logs `designer_routed`),
 //   falling back to the issue's model label or the agent's model when the route fails (the loop
 //   then logs `designer_routed` with reason fallback). A brief is ok, a question or a split is
@@ -24,7 +27,9 @@
 // build and fix give `says` (steps.ts StepModule): in a repo without stop-gate commands a writer's
 // not-ok ends its step when read while its ok waits for the turn's end. With them, neither ends
 // the step before the attempt's settling gate line (steps-gate.ts, 10.8).
+import { CLAUDE_MODELS } from '../claude-models'
 import type { ExecCtx } from '../exec'
+import type { EngineModels } from '../host'
 import type { LedgerEntry, State } from '../types'
 import * as ARGV from './argv'
 import type { BuildAnswer, DesignAnswer, FixAnswer } from './contracts-work.mjs'
@@ -59,15 +64,34 @@ export function routedModel(stdout: string): string | null {
   return only !== undefined && MODEL.test(only) ? only : null
 }
 
-// modelLabelOf: the issue's `model:<alias>` label (lower case, the first in sorted order), the
-// owner's pick for the designer and the fixer; null for none.
-export function modelLabelOf(state: State, issue: number): string | null {
+// modelLabelOf: the issue's `model:<name>` label (lower case, the first in sorted order), the owner's
+// pick for the designer and the fixer, and beside a setting for the builder too; null for none, and
+// for a name the engine does not take (host.ts EngineModels).
+export function modelLabelOf(state: State, issue: number, models: EngineModels = CLAUDE_MODELS): string | null {
   const labels = (state.issues.find(i => i.number === issue)?.labels ?? [])
     .map(l => l.toLowerCase())
     .filter(l => l.startsWith('model:'))
     .sort()
   const first = labels[0]?.slice('model:'.length)
-  return first !== undefined && MODEL.test(first) ? first : null
+  return first === undefined ? null : models.fromLabel(first)
+}
+
+// chosen: the role's model when a setting names one: the issue's label before it, as in the route
+// tools; null when none does, and the role's own way of picking stands.
+function chosen(ctx: ExecCtx, issue: number, key: 'designerModel' | 'builderModel' | 'fixerModel'): { model: string; reason: 'label' | 'setting' } | null {
+  const set = ctx.rt.config[key]
+  if (set === null || set === undefined) return null
+  const label = modelLabelOf(ctx.state, issue, ctx.rt.models)
+  return label === null ? { model: set, reason: 'setting' } : { model: label, reason: 'label' }
+}
+
+// logged: runs an event's argv, best effort: the step runs either way.
+async function logged(ctx: ExecCtx, argv: string[]): Promise<void> {
+  try {
+    await ctx.cmd(argv, { timeoutMs: ROUTE_MS })
+  } catch {
+    // the choice stands without its event
+  }
 }
 
 // --- what a prompt names -------------------------------------------------------------------------------
@@ -415,16 +439,17 @@ const design: StepModule = {
     if (typeof r === 'string') return r
     // a reader applies no leftovers patch: it changes nothing in its slot
     const prompt = designPrompt({ ...workInput(ctx, action, r, place), leftovers: null, inFlight: inFlightOf(ctx.state, r.issue) })
-    const routedTo = await runRoute(ctx, ARGV.designerRouteArgv(r.issue), 'fabriek-designer-route ' + r.issue)
     // the owner notes of the step, which an upstream answer's `note` authority is checked against (upstream-answer.mjs)
     const data = { ownerNotes: action.notes.filter(n => n.startsWith(OWNER_PREFIX)).map(n => n.slice(OWNER_PREFIX.length)) }
-    if (typeof routedTo === 'string' && routedTo.startsWith('ok:')) return { prompt, model: routedTo.slice(3), data }
-    const fallback = model(modelLabelOf(ctx.state, r.issue))
-    try {
-      await ctx.cmd(ARGV.designerFallbackArgv(r.issue, fallback ?? 'opus'), { timeoutMs: ROUTE_MS })
-    } catch {
-      // best effort: the design runs either way
+    const pick = chosen(ctx, r.issue, 'designerModel')
+    if (pick !== null) {
+      await logged(ctx, ARGV.routedArgv('design', r.issue, pick.model, pick.reason, ctx.rt.engine))
+      return { prompt, model: pick.model, data }
     }
+    const routedTo = await runRoute(ctx, ARGV.designerRouteArgv(r.issue), 'fabriek-designer-route ' + r.issue)
+    if (typeof routedTo === 'string' && routedTo.startsWith('ok:')) return { prompt, model: routedTo.slice(3), data }
+    const fallback = model(modelLabelOf(ctx.state, r.issue, ctx.rt.models))
+    await logged(ctx, ARGV.designerFallbackArgv(r.issue, fallback ?? 'opus', ctx.rt.engine))
     return { prompt, model: fallback, data }
   },
   result: async (ctx, record, answer) => (asDesign(answer)?.kind === 'done' ? doneResult(ctx, record, answer) : designResult(answer)),
@@ -459,10 +484,16 @@ const build: StepModule = {
     const r = recordOf(ctx, action)
     if (typeof r === 'string') return r
     let m: string
-    try {
-      m = await routed(ctx, r.issue)
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err)
+    const pick = chosen(ctx, r.issue, 'builderModel')
+    if (pick !== null) {
+      await logged(ctx, ARGV.routedArgv('build', r.issue, pick.model, pick.reason, ctx.rt.engine))
+      m = pick.model
+    } else {
+      try {
+        m = await routed(ctx, r.issue)
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err)
+      }
     }
     return { prompt: buildPrompt(workInput(ctx, action, r, place)), model: m, data: null }
   },
@@ -477,7 +508,7 @@ const fix: StepModule = {
     const r = recordOf(ctx, action)
     if (typeof r === 'string') return r
     const input = fixInput(ctx, action, r, place)
-    return { prompt: fixPrompt(input), model: model(modelLabelOf(ctx.state, r.issue)), data: input.findings.length === 0 ? null : { findings: input.findings } }
+    return { prompt: fixPrompt(input), model: chosen(ctx, r.issue, 'fixerModel')?.model ?? model(modelLabelOf(ctx.state, r.issue, ctx.rt.models)), data: input.findings.length === 0 ? null : { findings: input.findings } }
   },
   result: fixResult,
   says: says('result', ['declined', 'unchanged']),

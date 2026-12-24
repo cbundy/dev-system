@@ -3,8 +3,9 @@
 // the stored tally, calls tallyStep, and a pass that acts stores the tally it returns.
 import type { Ms, Usage } from './types'
 
-// ApiKeySettings: the three workspace settings of API-key mode as the container's environment gives them
-// (DEV_CLAUDE_BUDGET_USD, DEV_CLAUDE_BUDGET_RESET_DAY), unparsed. budgetOf checks them.
+// ApiKeySettings: the settings of API-key mode as the container's environment gives them
+// (FABRIEK_BUDGET_USD and FABRIEK_BUDGET_RESET_DAY, else the DEV_CLAUDE_BUDGET_* names they had first;
+// driver-io.ts reads them), unparsed. budgetOf checks them.
 export type ApiKeySettings = { budgetUsd: string; resetDay: string }
 
 // Counter: the last reading of the process-wide cost counter and who took it.
@@ -102,16 +103,18 @@ export function tallyStep(prev: unknown, reading: Reading, now: Ms, settings: Ap
   }
 }
 
-// spendEventData: the usage event's data object (usage.v1) for a reading or an unavailable reason.
-export function spendEventData(usage: Usage): Record<string, unknown> {
+// spendEventData: the usage event's data object (usage.v1) for a reading or an unavailable reason. engine:
+// the one the loop runs in (host.ts); undefined, as in a test's Runtime, writes no field.
+export function spendEventData(usage: Usage, engine?: string): Record<string, unknown> {
+  const ran = engine === undefined ? {} : { engine }
   const none = { five_hour_pct: null, five_hour_resets_at: null, seven_day_pct: null, seven_day_resets_at: null }
   if (usage.spend == null) {
-    return { available: false, ...none, source: null, auth: 'api-key', reasons: [usage.reason ?? 'spend:unavailable'] }
+    return { available: false, ...none, source: null, auth: 'api-key', reasons: [usage.reason ?? 'spend:unavailable'], ...ran }
   }
   return {
     available: true, ...none, source: 'spend', auth: 'api-key',
     spend_usd: Math.round(usage.spend.usd * 1e6) / 1e6, budget_usd: usage.spend.budgetUsd,
-    budget_resets_at: new Date(usage.spend.resetsAt).toISOString(), reasons: [],
+    budget_resets_at: new Date(usage.spend.resetsAt).toISOString(), reasons: [], ...ran,
   }
 }
 

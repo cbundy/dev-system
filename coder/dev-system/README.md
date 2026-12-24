@@ -502,7 +502,8 @@ its settings:
   Until the file is readable the workspace logs where to provision it and starts no Claude.
   The factory loop there holds new work against a monthly dollar budget, set by the
   `claude_budget_usd` and `claude_budget_reset_day` parameters (passed as `DEV_CLAUDE_BUDGET_USD`
-  and `DEV_CLAUDE_BUDGET_RESET_DAY`): with no budget it starts no new work. The loop counts only
+  and `DEV_CLAUDE_BUDGET_RESET_DAY`; the loop also takes them as `FABRIEK_BUDGET_USD` and
+  `FABRIEK_BUDGET_RESET_DAY`): with no budget it starts no new work. The loop counts only
   its own session's spend, not other Claude sessions on the same key.
   Details: the base image's [Claude API-key mode](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md#claude-api-key-mode).
 

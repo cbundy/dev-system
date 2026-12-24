@@ -80,20 +80,23 @@ function code(file) {
     .replace(/'(?:\\.|[^'\\])*'/g, "''");
 }
 
-test("foundation.ts, config.ts and types.ts import types only, and v2's vocabulary, which is constants alone", () => {
-  for (const file of [...PURE, "v2/types.ts"]) {
+test("foundation.ts, config.ts and types.ts import types only, and v2's vocabulary and Claude Code's models, which are constants alone", () => {
+  for (const file of [...PURE, "v2/types.ts", "claude-models.ts"]) {
     const src = fs.readFileSync(path.join(HOOKS, file), "utf8");
     const imports = src.match(/^import\b[\s\S]*?from\s+['"][^'"]+['"]/gm) ?? [];
     for (const statement of imports) {
       // the closed lists of v2/types.ts are the one value config.ts and foundation.ts take (kinds,
       // settings, the agent steps)
       if ((file === "config.ts" || file === "foundation.ts") && /from\s+'\.\/v2\/types'$/.test(statement)) continue;
+      // and the models config.ts checks a settings file against when no engine is asked (host.ts EngineModels)
+      if (file === "config.ts" && /from\s+'\.\/claude-models'$/.test(statement)) continue;
       assert.match(statement, /^import type\b/, `${file}: a value import breaks purity: ${statement.split("\n")[0]}`);
     }
     assert.doesNotMatch(src, /\brequire\(|\bimport\(/, `${file}: no dynamic or CommonJS imports`);
   }
-  const vocabulary = code("v2/types.ts");
-  for (const [what, pattern] of Object.entries(BANNED_PLAN)) assert.doesNotMatch(vocabulary, pattern, `v2/types.ts must not use ${what}`);
+  for (const file of ["v2/types.ts", "claude-models.ts"]) {
+    for (const [what, pattern] of Object.entries(BANNED_PLAN)) assert.doesNotMatch(code(file), pattern, `${file} must not use ${what}`);
+  }
 });
 
 test("foundation.ts reads no clock and calls nothing outside itself", () => {

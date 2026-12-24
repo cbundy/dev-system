@@ -298,6 +298,13 @@
             "null"
           ]
         },
+        "engine": {
+          "enum": [
+            "claude-code",
+            "opencode",
+            null
+          ]
+        },
         "model": {
           "minLength": 1,
           "type": "string"
@@ -307,7 +314,8 @@
             "default",
             "fallback",
             "hash",
-            "label"
+            "label",
+            "setting"
           ]
         },
         "sonnet_pct": {
@@ -605,6 +613,13 @@
             "null"
           ]
         },
+        "engine": {
+          "enum": [
+            "claude-code",
+            "opencode",
+            null
+          ]
+        },
         "model": {
           "minLength": 1,
           "type": "string"
@@ -619,7 +634,8 @@
             "default",
             "fallback",
             "hash",
-            "label"
+            "label",
+            "setting"
           ]
         }
       },
@@ -667,6 +683,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "engine": {
+          "enum": [
+            "claude-code",
+            "opencode",
+            null
+          ]
         },
         "input_tokens": {
           "minimum": 0,
@@ -910,6 +933,13 @@
             "string"
           ]
         },
+        "engine": {
+          "enum": [
+            "claude-code",
+            "opencode",
+            null
+          ]
+        },
         "error": {
           "type": [
             "null",
@@ -1077,6 +1107,13 @@
           "type": [
             "null",
             "number"
+          ]
+        },
+        "engine": {
+          "enum": [
+            "claude-code",
+            "opencode",
+            null
           ]
         },
         "errors": {
@@ -2775,6 +2812,13 @@
           "type": [
             "null",
             "number"
+          ]
+        },
+        "engine": {
+          "enum": [
+            "claude-code",
+            "opencode",
+            null
           ]
         },
         "five_hour_pct": {

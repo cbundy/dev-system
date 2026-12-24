@@ -24,6 +24,7 @@ import {
 } from '../hooks/act'
 import { TOOL_LATE, wakeAnswered } from '../hooks/act-between'
 import type { ActEnv, Between, Live } from '../hooks/act'
+import { spentIn } from '../hooks/claude-spent'
 import { ACTION_KINDS } from '../hooks/config'
 import { V2_ACTION_KINDS } from '../hooks/v2/types'
 import type { ActIo, RunInit, RunResult } from '../hooks/exec'
@@ -467,7 +468,8 @@ describe('an agent step\'s tokens in its loop event (#657)', () => {
   const dataOf = (f: Fake) => f.calls.filter(c => c.argv[0] === 'fabriek-event').map(c => JSON.parse(c.argv[4] ?? '{}') as Record<string, unknown>)
   const withTokens = (ledger: LedgerEntry[], files: Record<string, string> = {}) => {
     const f = fake(ledger, () => ({}), { readFile: async p => files[p] ?? null })
-    f.env.rt = { ...f.env.rt, configDir: '/cfg', sessionCwd: '/work' }
+    f.env.rt = { ...f.env.rt, sessionCwd: '/work' }
+    f.env.io.spent = spentIn(async () => '/cfg')
     return f
   }
   const PATH = '/cfg/projects/-work/session-1/subagents/agent-ag1.jsonl'
@@ -482,7 +484,7 @@ describe('an agent step\'s tokens in its loop event (#657)', () => {
       const [running, end] = dataOf(f)
       expect(dataOf(f)).toHaveLength(2)
       expect(running).toMatchObject({ status: 'running', input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, model: null, cost_usd: null })
-      expect(end).toMatchObject({ status, input_tokens: 4, output_tokens: 5, cache_read_tokens: 6, cache_creation_tokens: 7, model: 'claude-opus-5-5', cost_usd: 0.000192 })
+      expect(end).toMatchObject({ status, input_tokens: 4, output_tokens: 5, cache_read_tokens: 6, cache_creation_tokens: 7, model: 'claude-opus-5-5', cost_usd: 0.000152 })
       expect(f.env.problems).toEqual([])
     }
   })
@@ -517,7 +519,8 @@ describe('an agent step\'s tokens in its loop event (#657)', () => {
         if (argv[0] === 'tail') return file === null ? { exitCode: 1 } : { stdout: file }
         return {}
       })
-      f.env.rt = { ...f.env.rt, configDir: '/cfg', sessionCwd: '/work' }
+      f.env.rt = { ...f.env.rt, sessionCwd: '/work' }
+    f.env.io.spent = spentIn(async () => '/cfg')
       return f
     }
     const costs = (f: Fake) => dataOf(f).map(d => ({ status: d.status, cost: d.cost_usd, has: Object.keys(d).filter(k => k !== 'cost_usd' && ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_creation_tokens', 'model'].includes(k)) }))
@@ -528,7 +531,7 @@ describe('an agent step\'s tokens in its loop event (#657)', () => {
       await logLoop(f.env, transition(f.env.live, l => l.map(e => ({ ...e, status: 'done' as const, endedAt: NOW }))))
       expect(costs(f)).toEqual([
         { status: 'running', cost: null, has: [] },
-        { status: 'done', cost: 5, has: [] },
+        { status: 'done', cost: 4, has: [] },
       ])
       expect(f.env.problems).toEqual([])
     })
@@ -547,16 +550,16 @@ describe('an agent step\'s tokens in its loop event (#657)', () => {
       expect(f.env.problems).toEqual(['loop event task:x:1: session transcript not found'])
     })
 
-    test('a runtime without a config dir reads nothing', async () => {
+    test('a runtime without a session folder reads nothing', async () => {
       const f = withMain([wake('task', 'done')])
-      f.env.rt = { ...f.env.rt, configDir: undefined }
+      f.env.rt = { ...f.env.rt, sessionCwd: undefined }
       await logLoop(f.env, f.env.live.ledger)
       expect(costs(f)).toEqual([{ status: 'done', cost: null, has: [] }])
       expect(f.env.problems).toEqual([])
     })
   })
 
-  test('a tell carries none of the fields, and a runtime without a config dir reads nothing', async () => {
+  test('a tell carries none of the fields, and a runtime without a session folder reads nothing', async () => {
     const f = withTokens([entry('tell:x:1', 'tell', { wake: 'runaway', class: 'owner', wakeId: 'w0' })])
     await logLoop(f.env, f.env.live.ledger)
     expect(Object.keys(dataOf(f)[0] ?? {})).not.toContain('input_tokens')

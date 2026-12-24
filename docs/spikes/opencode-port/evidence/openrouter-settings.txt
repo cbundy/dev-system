@@ -1,0 +1,51 @@
+15:59:16.103 models OpenCode offers: 363 | of OpenRouter: 353
+15:59:16.104 ANSWER YES With no setting every role has its default, and the server offers each one
+15:59:16.105 ANSWER YES A setting per role is taken | designer subquadratic/subq-savant-1.5
+15:59:16.105 problem: builderModel: "deepseek/deepseek-v4.1-flash-1241" is not a model OpenCode offers (it offers deepseek/deepseek-chat, deepseek/deepseek-chat-v3-0324, deepseek/deepseek-chat-v3.1 and 14 more of deepseek/)
+15:59:16.105 problem: fixerModel: "opus" is not a full model ID (like moonshotai/kimi-k3.1-pro)
+15:59:16.105 ANSWER YES A wrong ID and a Claude name are both reported, and the default stands
+15:59:16.105 problem with no server: models: OpenCode's own list could not be read (no OpenCode server has given it), so no model is checked against it
+15:59:16.105 ANSWER YES Without a server it says the IDs were not checked
+15:59:16.536 request: moonshotai/kimi-k3.1-pro (agent) provider: {"only":["baseten","coreweave","deepinfra","doubleword","inference-net","modal","parasail"],"quantizations":["mxfp4","fp8","mxfp8","fp16","bf16","fp32"],"max_price":{"prompt":2,"completion":10},"zdr":true,"data_collection":"deny"}
+15:59:16.537 request: openai/gpt-6-luna (title) provider: {"only":["baseten","coreweave","deepinfra","doubleword","inference-net","modal","parasail"],"quantizations":["fp8","mxfp8","fp16","bf16","fp32"],"max_price":{"prompt":2,"completion":10},"zdr":true,"data_collection":"deny"}
+15:59:16.537 request: deepseek/deepseek-v4.1-flash-1214 (agent) provider: {"only":["baseten","coreweave","deepinfra","doubleword","inference-net","modal","parasail"],"quantizations":["fp8","mxfp8","fp16","bf16","fp32"],"max_price":{"prompt":0.15,"completion":0.6},"zdr":true,"data_collection":"deny"}
+15:59:16.537 request: subquadratic/subq-savant-1.5 (agent) provider: {"only":["baseten","coreweave","deepinfra","doubleword","inference-net","modal","parasail"],"quantizations":["fp8","mxfp8","fp16","bf16","fp32"],"max_price":{"prompt":2,"completion":10},"zdr":true,"data_collection":"deny"}
+15:59:16.537 ANSWER YES A call to moonshotai/kimi-k3.1-pro carries its own settings, nothing merged in or lost
+15:59:16.537 ANSWER YES A call to deepseek/deepseek-v4.1-flash-1214 carries its own settings, nothing merged in or lost
+15:59:16.537 ANSWER YES A call to subquadratic/subq-savant-1.5 carries its own settings, nothing merged in or lost
+15:59:16.537 ANSWER YES So does the request that names a session | openai/gpt-6-luna
+15:59:16.537 ANSWER YES Every request asks for no data retention and a price ceiling | 4 requests
+15:59:16.541 ANSWER YES OpenCode sent nothing to a provider this config doesn't name
+15:59:16.542 ANSWER YES A call that comes back without a cost is counted at the price ceiling | $0.00021
+15:59:16.671 ANSWER YES A call that comes back with a cost is counted at that | $0.000123
+15:59:16.911 ANSWER YES A finished helper makes the session above it call the model once more | it gets <background-result kind="subagent" sessionID="ses_d5738cd3fffe6W1jt7sB5KbqfG" state="completed" description="helper of build #2">
+15:59:16.913 ANSWER YES A session's own cost leaves its helper's out
+15:59:16.919 byAgent: {"fields":{"input_tokens":3000,"output_tokens":300,"cache_read_tokens":0,"cache_creation_tokens":0,"model":"deepseek/deepseek-v4.1-flash-1214","cost_usd":0.000369},"problem":null}
+15:59:16.919 ANSWER YES The factory's reading of an agent adds its helper's
+15:59:16.928 ANSWER YES A time window of a session is read from its messages
+15:59:16.935 factory total: 0.003729 helper ses_d5738cd3fffe6W1jt7sB5KbqfG
+15:59:16.939 ANSWER YES The factory's total is every session's cost, once | $0.003729
+15:59:17.857 problem: builderModel: its default deepseek/deepseek-v4.1-flash-1214 is not a model OpenCode offers (none of its 2 starts with deepseek/)
+15:59:17.857 problem: fixerModel: its default deepseek/deepseek-v4.1-flash-1214 is not a model OpenCode offers (none of its 2 starts with deepseek/)
+15:59:17.857 problem: intakeModel: its default deepseek/deepseek-v4.1-flash-1214 is not a model OpenCode offers (none of its 2 starts with deepseek/)
+15:59:17.857 ANSWER YES A default the account can't use is reported | OpenCode asked /v1/models/user and offers subquadratic/subq-savant-1.5, moonshotai/kimi-k3.1-pro
+
+RESULT
+YES With no setting every role has its default, and the server offers each one
+YES A setting per role is taken | designer subquadratic/subq-savant-1.5
+YES A wrong ID and a Claude name are both reported, and the default stands
+YES Without a server it says the IDs were not checked
+YES A call to moonshotai/kimi-k3.1-pro carries its own settings, nothing merged in or lost
+YES A call to deepseek/deepseek-v4.1-flash-1214 carries its own settings, nothing merged in or lost
+YES A call to subquadratic/subq-savant-1.5 carries its own settings, nothing merged in or lost
+YES So does the request that names a session | openai/gpt-6-luna
+YES Every request asks for no data retention and a price ceiling | 4 requests
+YES OpenCode sent nothing to a provider this config doesn't name
+YES A call that comes back without a cost is counted at the price ceiling | $0.00021
+YES A call that comes back with a cost is counted at that | $0.000123
+YES A finished helper makes the session above it call the model once more | it gets <background-result kind="subagent" sessionID="ses_d5738cd3fffe6W1jt7sB5KbqfG" state="completed" description="helper of build #2">
+YES A session's own cost leaves its helper's out
+YES The factory's reading of an agent adds its helper's
+YES A time window of a session is read from its messages
+YES The factory's total is every session's cost, once | $0.003729
+YES A default the account can't use is reported | OpenCode asked /v1/models/user and offers subquadratic/subq-savant-1.5, moonshotai/kimi-k3.1-pro

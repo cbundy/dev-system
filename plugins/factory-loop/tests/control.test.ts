@@ -6,6 +6,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { PassSummary } from '../types'
 import type { ConfigView } from '../hooks/config-view'
+import { CLAUDE_MODELS } from '../hooks/claude-models'
 import { EMPTY_CONTROL, controlFrom, loadConfig } from '../hooks/config'
 import { configHelpText } from '../hooks/config-help'
 import { effectText } from '../hooks/config-keys'
@@ -730,7 +731,7 @@ describe('the v2 ops (v2 SPEC appendix E)', () => {
 describe('config set and unset', () => {
   const view = (repo: Record<string, unknown> = {}, workspace: Record<string, unknown> = {}) => {
     const loaded = loadConfig(repo, workspace)
-    return { config: loaded.config, device: 'd', poolSize: 16, cap: effectiveCap(loaded.config, null, undefined), repoRaw: repo, workspaceRaw: workspace, problems: loaded.problems, modeFrom: 'plugin' as const, deviceFrom: 'env' as const, pluginVersion: '1' }
+    return { config: loaded.config, device: 'd', poolSize: 16, cap: effectiveCap(loaded.config, null, undefined), repoRaw: repo, workspaceRaw: workspace, problems: loaded.problems, models: CLAUDE_MODELS, modeFrom: 'plugin' as const, deviceFrom: 'env' as const, pluginVersion: '1' }
   }
   const run = (io: FileIo, text: string, from: Parameters<typeof runOp>[4] = {}) => runOp(io, PATHS, text, NOW, from)
   const file = (f: ReturnType<typeof files>) => JSON.parse(f.map.get(CONFIG_FILE) ?? 'null') as unknown

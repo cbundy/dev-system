@@ -3,8 +3,10 @@
 // an op of its own, is a runtime key or only the first loop read), the defaults are rendered from
 // DEFAULT_CONFIG by defaultText, and SETTING_HELP holds the meaning per key. The tests hold the
 // three together, and the SPEC's appendix A and the onboarding table to defaultText.
-import { ATTEMPT_KEYS, DEFAULT_CONFIG, shortDuration } from './config'
+import { ATTEMPT_KEYS, DEFAULT_CONFIG, shortDuration, withModels } from './config'
 import { DEFAULT_POOL_SIZE, OWN_OP, RUNTIME_KEYS } from './config-keys'
+import type { EngineModels } from './host'
+import type { Config } from './types'
 
 // Keys only the first loop read: a settings file may still carry them, they load and have no effect
 // (v2 SPEC appendix A).
@@ -34,10 +36,11 @@ function valueText(key: string, value: unknown): string {
 }
 
 // defaultText: a key's default as the docs and the help write it: a duration short (`5m`), null as
-// `none`, a list as JSON, a map as `name value, ...`. Every Config key and poolSize.
-export function defaultText(key: string): string {
+// `none`, a list as JSON, a map as `name value, ...`. Every Config key and poolSize. defaults: the
+// engine's own (config.ts withModels); the docs give Claude Code's.
+export function defaultText(key: string, defaults: Config = DEFAULT_CONFIG): string {
   if (key === 'poolSize') return String(DEFAULT_POOL_SIZE)
-  const value = (DEFAULT_CONFIG as unknown as Record<string, unknown>)[key]
+  const value = (defaults as unknown as Record<string, unknown>)[key]
   if (MAP_KEYS.includes(key) || key === 'agentTimeoutMs') {
     return Object.entries(value as Record<string, number>).map(([name, v]) => `${name} ${valueText(key, v)}`).join(', ')
   }
@@ -99,6 +102,9 @@ export const SETTING_HELP: Record<string, string> = {
   flakeBugReadyCap: 'a new flake bug is readied only while fewer than this many are ready or in flight',
   flakeEpic: 'the issue a flake bug is linked under; none links none',
   maxLives: 'a release at this life rejects the issue instead of requeueing it',
+  designerModel: 'the designer\'s model; none: fabriek-designer-route picks',
+  builderModel: 'the builder\'s model; none: fabriek-implementer-route picks',
+  fixerModel: 'the fixer\'s model; none: the issue\'s model label, else the agent\'s own',
   triageModel: 'the triage agent\'s model',
   regime: 'factory_loop_v2 or testbed: the regime every event the loop writes carries',
   intakeStamp: 'on or off: the intake stamp reader',
@@ -119,17 +125,17 @@ export const SETTING_HELP: Record<string, string> = {
 export type SettingRow = { key: string; typed: string; defaults: string; meaning: string; entries: string[] | null }
 
 // configHelpRows: one row per settable key, in settableKeys' order.
-export function configHelpRows(): SettingRow[] {
+export function configHelpRows(defaults: Config = DEFAULT_CONFIG): SettingRow[] {
   return settableKeys().map(key => {
     const map = MAP_KEYS.includes(key)
     const entries = !map ? null : key === 'maxAttempts' ? [...(ATTEMPT_KEYS as readonly string[])] : Object.keys((DEFAULT_CONFIG as unknown as Record<string, object>)[key] ?? {})
-    return { key, typed: typedKey(key), defaults: defaultText(key), meaning: SETTING_HELP[key] ?? '', entries }
+    return { key, typed: typedKey(key), defaults: defaultText(key, defaults), meaning: SETTING_HELP[key] ?? '', entries }
   })
 }
 
-// configHelpText: `/factory help config`.
-export function configHelpText(): string {
-  const rows = configHelpRows()
+// configHelpText: `/factory help config`, with the defaults of the engine whose models these are.
+export function configHelpText(models?: EngineModels): string {
+  const rows = configHelpRows(models === undefined ? DEFAULT_CONFIG : withModels(models))
   const name = (r: SettingRow) => (r.entries === null ? r.typed : `${r.typed}.<name>`)
   const width = Math.max(...rows.map(r => name(r).length)) + 2
   const lines = rows.flatMap(r => {

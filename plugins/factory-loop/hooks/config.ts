@@ -1,10 +1,11 @@
 // Default settings (v2 SPEC 13.4.2), and the pure loaders for the settings files and the control
 // state. The repo-local .claude/factory-loop.json overrides any setting; the plugin ships no
 // repo-specific values. Types only are imported, so the pure planner and the replay can use this
-// too, and v2's vocabulary (v2/types.ts), which holds constants alone.
+// too, and two files of constants alone: v2's vocabulary (v2/types.ts) and claude-models.ts.
+import { CLAUDE_MODELS } from './claude-models'
+import type { EngineModels, ModelSetting } from './host'
 import type { ActionKind, AgentType, AnswerChannel, Config, Control, EventsSource, Ms } from './types'
-import { MODELS, V2_ACTION_KINDS } from './v2/types'
-import type { Model } from './v2/types'
+import { V2_ACTION_KINDS } from './v2/types'
 
 const MIN = 60_000
 
@@ -139,6 +140,10 @@ export const DEFAULT_CONFIG: Config = {
   flakeBugReadyCap: 2,
   flakeEpic: null,
   maxLives: 3,
+  // each role's model, Claude Code's: an engine's own defaults stand in for these (withModels)
+  designerModel: null,
+  builderModel: null,
+  fixerModel: null,
   triageModel: 'opus',
   // the intake stamp (#995): off until the owner turns it on; its agent's model, never larger than triageModel; the areas a stamp may name
   regime: 'factory_loop_v2',
@@ -299,13 +304,21 @@ export function jsonObject(raw: string | null): Record<string, unknown> {
   }
 }
 
-// loadConfig: DEFAULT_CONFIG with each raw JSON object layered over it, in order. A time
+// loadConfig: loadConfigFor Claude Code's models, for a caller with no engine to ask.
+export const loadConfig = (...layers: unknown[]): LoadedConfig => loadConfigFor(CLAUDE_MODELS, layers)
+
+// withModels: DEFAULT_CONFIG with the engine's own model for each role.
+export const withModels = (models: Pick<EngineModels, 'defaults'>): Config => ({ ...DEFAULT_CONFIG, ...models.defaults }) as Config
+
+// loadConfigFor: the engine's defaults with each raw JSON object layered over them, in order. A time
 // setting takes a duration string under its key with "Ms" dropped (`passEvery: "60s"`), or a
 // number of milliseconds under either spelling; the agentTimeout and wakeTimeout maps likewise,
 // per entry. An unknown key or a bad value is left out and named in `problems`, for the
 // decision log (owner, 2026-10-13). A retired key (RETIRED_KEYS) is ignored and reported the same way.
-export function loadConfig(...layers: unknown[]): LoadedConfig {
-  const d = DEFAULT_CONFIG
+// So is a model the engine does not offer, a default of the engine's own included, and what the
+// engine could not check.
+export function loadConfigFor(models: EngineModels, layers: readonly unknown[]): LoadedConfig {
+  const d = withModels(models)
   const out: Record<string, unknown> = {
     ...d,
     skipLabels: [...d.skipLabels],
@@ -413,8 +426,9 @@ export function loadConfig(...layers: unknown[]): LoadedConfig {
         if (validAreas(value)) out[key] = [...value]
         else bad(raw, value, 'a list of distinct area names (lower case letters, digits and -) that holds factory and product')
       } else if (key.endsWith('Model')) {
-        if (MODELS.some(m => m === value)) out[key] = value
-        else bad(raw, value, `${MODELS.slice(0, -1).join(', ')} or ${MODELS.at(-1)}`)
+        const wrong = typeof value === 'string' ? models.wrong(value) : value === null && base === null ? null : (models.wrong('') ?? 'a model')
+        if (wrong === null) out[key] = value
+        else bad(raw, value, wrong)
       } else if (key === 'maxTriages' || key === 'windDownMinutes') {
         if (typeof value === 'number' && Number.isInteger(value) && value >= 0) out[key] = value
         else bad(raw, value, 'a whole number')
@@ -455,10 +469,14 @@ export function loadConfig(...layers: unknown[]): LoadedConfig {
     }
   }
   const cfg = out as unknown as Config
-  const capped = capIntakeModel(cfg.intakeModel, cfg.triageModel)
-  if (capped !== null) {
+  for (const [key, model] of Object.entries(models.defaults) as [ModelSetting, string | null][]) {
+    const wrong = model === null || cfg[key] !== model ? null : models.wrong(model)
+    if (wrong !== null) problems.push(`${key}: its default ${model} is not ${wrong}`)
+  }
+  if (models.unchecked !== null) problems.push(`models: ${models.unchecked}`)
+  if (models.isLarger(cfg.intakeModel, cfg.triageModel)) {
     problems.push(`intakeModel: ${cfg.intakeModel} is larger than triageModel ${cfg.triageModel}; ${cfg.triageModel} used`)
-    cfg.intakeModel = capped
+    cfg.intakeModel = cfg.triageModel
   }
   return { config: cfg, problems }
 }
@@ -473,15 +491,6 @@ function validAreas(value: unknown): value is string[] {
     value.includes('factory') &&
     value.includes('product')
   )
-}
-
-// MODEL_SIZES: the models from smallest to largest. fable ranks largest, since no smaller size is
-// known for it, which is the conservative reading.
-export const MODEL_SIZES: readonly Model[] = ['haiku', 'sonnet', 'opus', 'fable']
-
-// capIntakeModel: triageModel when the intake model is larger than it; null when it may stand.
-function capIntakeModel(intake: Model, triage: Model): Model | null {
-  return MODEL_SIZES.indexOf(intake) > MODEL_SIZES.indexOf(triage) ? triage : null
 }
 
 function compiles(pattern: string) {

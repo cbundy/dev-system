@@ -169,15 +169,18 @@ each issue before it's built.
 
 | Issue | Add to it |
 | --- | --- |
-| [#1410](https://github.com/cbundy/dev-system/issues/1410), run the loop | The server loads nothing by itself, so the loop starts after one request, not when the server starts. After a restart, follow the steps above: never start a second agent while the first one's session exists. Take the result from `outcome`, not from `session.wait`. `Agent not found` is a plugin that didn't load, not failed work |
+| [#1410](https://github.com/cbundy/dev-system/issues/1410), run the loop | The server loads nothing by itself, so the loop starts after one request, not when the server starts. After a restart, follow the steps above: never start a second agent while the first one's session exists. Take the result from `outcome`, not from `session.wait`. `Agent not found` is a plugin that didn't load, not failed work. Read the model list again once OpenRouter has answered, since a server that has just started lists models the account can't use. Give every session a title, or OpenCode asks a model of its own choice for one. An agent started with the main session as its `parentID` makes the main session call its model when it ends. Name the main session's model when creating it. When `costOf` rejects, log why, since the loop itself only says `spend:no-session-cost` |
 | [#1411](https://github.com/cbundy/dev-system/issues/1411), the slot rules | Refuse the `opencode` command, also inside `sh -c`, and reads of the server's own files and process. Clean the environment of every command. Read the file names out of a `patch`. Hold the stop gate while the idle hook lists `background` work |
 | [#1412](https://github.com/cbundy/dev-system/issues/1412), agent definitions | The plugin defines the agents, never a config file, so that an agent can't run without its rules. Each role denies everything, then allows by name, and the plugin removes `opencode_worktree_remove` |
 | [#1413](https://github.com/cbundy/dev-system/issues/1413), run bare, then Coder and Happier | Run it as `opencode serve --service`, with `experimental.location_idle_timeout` set to `false` and `OPENCODE_DISABLE_FILEWATCHER=1`. Start-up sends the one request, then waits until the plugin list shows the factory's plugin as `active`. `dev-doctor` checks the same. OpenCode makes the managed form's password itself and keeps it in a file, so a client such as Happier must be given it from there. Try Happier with that form, with a factory's session, and with "Take over" while the loop is prompting |
 
 ## What already helps
 
-- **A dollar budget exists.** API-key mode (`DEV_CLAUDE_AUTH=api-key`, `hooks/spend.ts`) already swaps
-  subscription limits for a monthly budget. OpenRouter fits that mode, fed by each session's `cost`.
+- **A dollar budget exists.** API-key mode (`hooks/spend.ts`) swaps subscription limits for a monthly budget.
+  It is always on under an engine that is paid per call, and reads `FABRIEK_BUDGET_USD` and
+  `FABRIEK_BUDGET_RESET_DAY`. OpenCode feeds it each session's `cost`: what OpenRouter says it charged.
+  Every model needs a price in OpenCode's list, or the budget can't be counted and no new work starts. It misses
+  one call each time an agent is cut off in the middle of one.
 - **OpenCode reads `CLAUDE.md` and `.claude/skills`** where they are, from the slot's own copy (tested). It
   doesn't follow `@` imports in `CLAUDE.md`, and it doesn't load `.claude/agents`.
 - **Most tests don't need Claude Code.** 70 of the 85 plugin test files use it only as a test runner.
@@ -191,12 +194,12 @@ each issue before it's built.
 
 ## Claude habits outside the fifteen files
 
-- Model names: `MODELS` (`v2/types.ts`), `MODEL_SIZES` (`config.ts`), `v2/prices.ts`, agent frontmatter.
-- Transcripts read for token counts: `v2/step-tokens.ts`, `session-tokens.ts`, `wake-cost.ts`.
-- Paths and variables: `.claude/`, `CLAUDE_CONFIG_DIR`, `CLAUDE_SESSION_ID`, `DEV_CLAUDE_*`.
+- Model names, prices and transcripts read for token counts: behind the engine since
+  [#1408](https://github.com/cbundy/dev-system/issues/1408). Agent frontmatter still names Claude's models.
+- Paths and variables: `.claude/`, `CLAUDE_CONFIG_DIR`, `CLAUDE_SESSION_ID`, `DEV_CLAUDE_*` (the budget's have a
+  `FABRIEK_*` name since #1408).
 - Tool names in text agents read: `mcp__factory-loop__answer` and `mcp__factory-loop__control`, in `wake.ts`,
   `act-between.ts`, `control-help.ts` and the judge skill. `TaskStop` also appears in several files.
-- Event schemas that describe a model as an alias, or a cost as "Anthropic's public API prices".
 
 This list came from text searches, so treat it as a start.
 

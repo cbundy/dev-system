@@ -3,7 +3,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { RunInit, RunResult } from '../hooks/exec'
-import { NO_TOKENS, readStepTokens, tokensOf, transcriptPath } from '../hooks/v2/step-tokens'
+import { NO_TOKENS } from '../hooks/tokens'
+import { readStepTokens, tokensOf, transcriptPath } from '../hooks/v2/step-tokens'
 
 type Usage = { in?: number; out?: number; read?: number; create?: number; c5?: number; c1?: number }
 const line = (requestId: string | null, model: string, u: Usage) =>
@@ -80,7 +81,7 @@ describe('readStepTokens', () => {
   test('reads the file at the primary path with no command', async () => {
     const w = world({ [file('a1')]: line('r1', 'claude-opus-5-5', { in: 1, out: 2, read: 3, create: 4 }) })
     expect(await readStepTokens(w.io, w.cmd, src('a1'))).toEqual({
-      fields: { input_tokens: 1, output_tokens: 2, cache_read_tokens: 3, cache_creation_tokens: 4, model: 'claude-opus-5-5', cost_usd: 0.000082 },
+      fields: { input_tokens: 1, output_tokens: 2, cache_read_tokens: 3, cache_creation_tokens: 4, model: 'claude-opus-5-5', cost_usd: 0.000065 },
       problem: null,
     })
     expect(w.cmds.filter(c => c[0] === 'find')).toEqual([])
@@ -119,7 +120,7 @@ describe('readStepTokens', () => {
       [meta('d1')]: '{"parentAgentId":"a1"',
     })
     const r = await readStepTokens(w.io, w.cmd, src('a1'))
-    expect(r.fields).toEqual({ input_tokens: 111, output_tokens: 11, cache_read_tokens: 5, cache_creation_tokens: 7, model: 'claude-opus-5-5', cost_usd: 0.000538 })
+    expect(r.fields).toEqual({ input_tokens: 111, output_tokens: 11, cache_read_tokens: 5, cache_creation_tokens: 7, model: 'claude-opus-5-5', cost_usd: 0.000532 })
     expect(r.problem).toBeNull()
   })
 
@@ -129,9 +130,9 @@ describe('readStepTokens', () => {
       [file('b1')]: line('r2', 'claude-haiku-5-5', { in: 4000, out: 500, read: 20000, create: 1000, c5: 1000 }),
       [meta('b1')]: '{"parentAgentId":"a1"}',
     })
-    // opus: 1000*5 + 2000*25 + 1000*6.25 + 2000*10 + 10000*0.5 = 86250; haiku: 4000*1 + 500*5 + 1000*1.25 + 20000*0.1 = 9750
+    // opus: 1000*4 + 2000*20 + 1000*5 + 2000*8 + 10000*0.2 = 67000; haiku: 4000*1 + 500*5 + 1000*1.25 + 20000*0.1 = 9750
     const r = await readStepTokens(w.io, w.cmd, src('a1'))
-    expect(r.fields.cost_usd).toBe(0.096)
+    expect(r.fields.cost_usd).toBe(0.07675)
     expect(r.fields.cache_creation_tokens).toBe(4000)
     expect(r.problem).toBeNull()
   })
@@ -159,7 +160,7 @@ describe('readStepTokens', () => {
   test('a synthetic zero-usage turn does not make the step unpriced', async () => {
     const w = world({ [file('a1')]: [line('r1', 'claude-opus-5-5', { in: 1_000_000 }), line('r2', '<synthetic>', {})].join('\n') })
     const r = await readStepTokens(w.io, w.cmd, src('a1'))
-    expect(r.fields.cost_usd).toBe(5)
+    expect(r.fields.cost_usd).toBe(4)
     expect(r.problem).toBeNull()
   })
 })

@@ -3,7 +3,7 @@
 // are its. Types only, so the pure planner can import it. The v2 rule layer's vocabulary
 // (docs/factory-loop/v2/SPEC.md) is v2/types.ts's; its action kinds, actions, outcomes and State
 // fields join the unions here, so the dispatcher, the ledger and the store carry them.
-import type { AgentStep, IssueState, Model, ParkParts, SplitReasons, StateTimeouts, V2Action, V2ActionKind, V2Outcome, V2State } from './v2/types'
+import type { AgentStep, IssueState, ParkParts, SplitReasons, StateTimeouts, V2Action, V2ActionKind, V2Outcome, V2State } from './v2/types'
 import type { CapInfo } from './v2/capacity'
 import type { QueueView } from './v2/queue-view'
 import type { QueueScoreWeights, ScoreResult } from './v2/score'
@@ -399,16 +399,22 @@ export type Config = {
   // the lives an issue gets: a release at the last one rejects it instead of putting it back in the
   // queue (v2 SPEC 6.4)
   maxLives: number
-  triageModel: Model
+  // the settings named *Model take a model the engine offers (host.ts EngineModels), under the engine's own
+  // names. These three, null: the loop picks for each issue, with the route scripts, the issue's label and the
+  // agent's file (v2 SPEC 7.1)
+  designerModel: string | null
+  builderModel: string | null
+  fixerModel: string | null
+  triageModel: string
   // the regime every event the loop's commands write carries (FACTORY_REGIME); manual is never a value
   regime: 'factory_loop_v2' | 'testbed'
   // the intake stamp (#995): off by default; the model that stamps, never larger than triageModel; the areas a stamp may name (always holding factory and product)
   intakeStamp: 'off' | 'on'
-  intakeModel: Model
+  intakeModel: string
   intakeAreas: string[]
   // the review step's implementation and its model (v2 SPEC 8.2, 8.3)
   reviewer: string
-  reviewerModel: Model
+  reviewerModel: string
   // the repo's UI capture policy (#1270): null (unset) or a capture command keeps the reviewer holding a visible change without screenshot evidence as an error; the literal "none" says the repo has no capture tooling, so a missing capture is at most a warning
   uiCapture: string | null
   // the stop gate's commands in the slot, joined with &&, and their one budget (v2 SPEC 10.6)

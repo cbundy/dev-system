@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "usage.v1.json",
   "title": "usage",
-  "description": "A reading of the Claude subscription's usage windows. Written by usage-check, which the loop runs on its schedule. Shows how close the device is to a rate limit. On a subscription login the reading names it (auth subscription) and, when the loop passes one, carries the loop's what-if dollar total for the calendar month (what its work would have cost at API prices, not a bill) with no budget; reasons say why a total is missing.",
+  "description": "A reading of what the loop has used: a Claude subscription's usage windows, or the dollars spent against a budget (an API key, or an engine that is paid per token). Written by usage-check, which the loop runs on its schedule; a spend reading by the loop itself. Shows how close the device is to its limit. On a subscription login the reading names it (auth subscription) and, when the loop passes one, carries the loop's what-if dollar total for the calendar month (what its work would have cost at API prices, not a bill) with no budget; reasons say why a total is missing.",
   "x-issue": "none",
   "type": "object",
   "additionalProperties": false,
@@ -18,7 +18,8 @@
     "spend_usd": { "type": ["number", "null"], "minimum": 0, "description": "Dollars spent in the current budget period up to the reading. On a subscription: the loop's what-if total for the calendar month at API prices; null when it could not be had (see reasons).", "x-column": true },
     "budget_usd": { "type": ["number", "null"], "minimum": 0, "description": "The budget for that period, in dollars. Null on a subscription, which has no dollar budget.", "x-column": true },
     "budget_resets_at": { "type": ["string", "null"], "format": "date-time", "description": "When the budget period resets. On a subscription: when the what-if total restarts (00:00 UTC on the 1st).", "x-column": true },
-    "reasons": { "type": "array", "items": { "type": "string" }, "description": "When unavailable: why, one code per source tried, for example statusline:bad-snapshot; empty otherwise. A subscription reading adds spend codes after them: spend:subscription-no-budget always, and why spend_usd is null (spend:no-tally, spend:no-session-cost, spend:bad-tally, spend:bad-input)." }
+    "reasons": { "type": "array", "items": { "type": "string" }, "description": "When unavailable: why, one code per source tried, for example statusline:bad-snapshot; empty otherwise. A subscription reading adds spend codes after them: spend:subscription-no-budget always, and why spend_usd is null (spend:no-tally, spend:no-session-cost, spend:bad-tally, spend:bad-input)." },
+    "engine": { "enum": ["claude-code", "opencode", null], "description": "The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs.", "x-column": true }
   },
   "examples": [
     { "available": true, "five_hour_pct": 21, "five_hour_resets_at": "2026-10-16T16:00:00.000Z", "seven_day_pct": 4, "seven_day_resets_at": "2026-10-23T11:00:00.000Z", "source": "oauth", "reasons": [] },

@@ -18,12 +18,13 @@
     "dropped": { "type": "array", "items": { "type": "string" }, "description": "The answer fields the contract dropped.", "x-column": true },
     "labels_set": { "type": "array", "items": { "type": "string" }, "description": "The labels the loop added.", "x-column": true },
     "labels_kept": { "type": "array", "items": { "type": "string" }, "description": "The labels the loop left alone because the owner had changed them.", "x-column": true },
-    "model": { "type": "string", "minLength": 1, "description": "The model alias that stamped.", "x-column": true },
-    "input_tokens": { "type": ["integer", "null"], "minimum": 0, "description": "The input tokens of an ended run's agent transcript and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the transcript could not be read.", "x-column": true },
+    "model": { "type": "string", "minLength": 1, "description": "The model that stamped, by the engine's name for it: one of Claude Code's (haiku) or a full model ID (deepseek/deepseek-v4.1-flash-1214).", "x-column": true },
+    "input_tokens": { "type": ["integer", "null"], "minimum": 0, "description": "The input tokens of an ended run's agent and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the engine could not give them.", "x-column": true },
     "output_tokens": { "type": ["integer", "null"], "minimum": 0, "description": "The output tokens of an ended run, counted as input_tokens; null otherwise.", "x-column": true },
     "cache_read_tokens": { "type": ["integer", "null"], "minimum": 0, "description": "The cache-read input tokens of an ended run, counted as input_tokens; null otherwise.", "x-column": true },
     "cache_creation_tokens": { "type": ["integer", "null"], "minimum": 0, "description": "The cache-creation input tokens of an ended run, counted as input_tokens; null otherwise.", "x-column": true },
-    "cost_usd": { "type": ["number", "null"], "minimum": 0, "description": "The what-if cost of an ended run at Anthropic's public API prices (each request priced at its own model), not a bill; null while running, on other kinds, when a model is unpriced and on older loops.", "x-column": true }
+    "cost_usd": { "type": ["number", "null"], "minimum": 0, "description": "The cost of an ended run in dollars, each request at its own model's price: on claude-code what it would have cost at Anthropic's public API prices, not a bill; on opencode what OpenCode counted. Null while running, on other kinds, when a model is unpriced or the engine could not give it, and on older loops.", "x-column": true },
+    "engine": { "enum": ["claude-code", "opencode", null], "description": "The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs.", "x-column": true }
   },
   "examples": [
     { "version": "3f2a9c1d", "mode": "run", "outcome": "ok", "area": "factory", "needs_owner": false, "reason": null, "touches": ["plugins", "docs"], "dropped": [], "labels_set": ["area:factory"], "labels_kept": [], "model": "sonnet", "input_tokens": 1840, "output_tokens": 212, "cache_read_tokens": 9600, "cache_creation_tokens": 410 },
