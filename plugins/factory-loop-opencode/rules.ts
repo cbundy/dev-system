@@ -91,8 +91,9 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
   const guards = guardsOf(FABRIEK)
   const loops = new Set(agentDefinitions().map(a => a.id))
   const { host: calls, close } = shared(ctx, path.join(PLUGINS, 'factory-loop-workspace'))
-  // OpenCode ends no agent for being quiet
-  const host: CompanionHost = { ...calls, agent: { allowStall: async () => undefined } }
+  // OpenCode ends no agent for being quiet, and one that a kill cut off carries on: by itself, or since the loop
+  // tells it to (workers.ts)
+  const host: CompanionHost = { ...calls, agent: { allowStall: async () => undefined, comesBack: true } }
   const folder = ctx.location.directory
   const home = process.env.HOME || homedir()
   const real = (file: string) => realpath(file).catch(() => file)

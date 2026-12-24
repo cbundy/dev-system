@@ -186,6 +186,10 @@ export type CompanionHost = SharedHost & {
     // lets an agent started from now on go this long without progress before the engine ends it;
     // it never lowers what stands
     allowStall: (ms: Ms) => Promise<void>
+    // an agent that was at work when the engine was killed comes back to it afterwards, and ends its turn
+    // again: its stop gate then runs of itself, and the companion runs none that was cut (recover.ts).
+    // Absent: an agent ends with the engine
+    comesBack?: true
   }
 }
 

@@ -539,3 +539,25 @@ test("each copy takes the tool away and cleans the environment, and the main che
   assert.equal(read(me).ok, true, JSON.stringify(read(me)));
   assert.equal(read("1:1").ok, false);
 });
+
+test("a gate that the server's end cut off is not run beside its agent, which comes back and ends its turn again", async (t) => {
+  // the loop holds its own lock in this session, and the gate was begun by a process that is gone
+  const session = "ses_main";
+  const own = path.join(dir, "home", ".config", "opencode", "factory-loop", "o__r");
+  const at = new Date(Date.now() - 60_000).toISOString();
+  prepare({ loopDir: own }, ["echo ran", "echo ran"]);
+  fs.mkdirSync(own, { recursive: true });
+  fs.writeFileSync(path.join(own, "act.lock"), JSON.stringify({ session, renewedAt: Date.now(), expiresAt: Date.now() + 3_600_000 }));
+  const began = { at, issue: 571, life: "ss1x2k", seq: 7, cause: "gate-start", reason: "the stop gate started", startedAt: at, slot, gitDir: path.join(main, ".git", "worktrees", "dev-system"), process: "999999999:1" };
+  const log = path.join(own, "companion.jsonl");
+  fs.writeFileSync(log, `${JSON.stringify(began)}\n`);
+  const handshake = path.join(dir, "home", ".config", "opencode", "factory-loop", "workspace", `${session}.json`);
+
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await opencode({ folder: main, storage: new Map([[`${main}\nmain-session`, JSON.stringify(session)]]) });
+  fs.rmSync(handshake);
+  t.mock.timers.tick(60_000);
+  await until("the next minute's handshake", () => fs.existsSync(handshake));
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l).cause), ["gate-start"]);
+});
