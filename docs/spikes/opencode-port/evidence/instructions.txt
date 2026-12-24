@@ -1,0 +1,38 @@
+12:11:48.423 the model receives: <id>factory-skill</id>
+12:11:48.423 the model receives: <name>factory-skill</name>
+12:11:48.423 the model receives: <description>Use for factory-skill</description>
+12:11:48.423 the model receives: <id>repo-skill</id>
+12:11:48.423 the model receives: <name>repo-skill</name>
+12:11:48.424 the model receives: <description>Use for repo-skill</description>
+12:11:48.424 the model receives: <id>user-skill</id>
+12:11:48.424 the model receives: <name>user-skill</name>
+12:11:48.424 the model receives: <description>Use for user-skill</description>
+12:11:48.424 the model receives: Instructions from: ./work/instructions/home/.claude/CLAUDE.md
+12:11:48.424 the model receives: RULE-USER
+12:11:48.424 the model receives: Instructions from: ./work/instructions/main/CLAUDE.md
+12:11:48.424 the model receives: RULE-REPO from the main checkout
+12:11:48.424 ANSWER YES CLAUDE.md in the repo reaches an agent with its own system prompt
+12:11:48.424 ANSWER YES In a worktree it is the worktree's own CLAUDE.md
+12:11:48.424 ANSWER NO  A file it imports with @ is included
+12:11:48.424 ANSWER YES The user's ~/.claude/CLAUDE.md is included
+12:11:48.424 ANSWER YES A subfolder's CLAUDE.md is added once a file there is read
+12:11:48.424 ANSWER YES Skills in the repo's .claude/skills are listed
+12:11:48.424 ANSWER YES Skills in ~/.claude/skills are listed
+12:11:48.424 ANSWER YES Skills from a folder named in the config are listed
+12:11:48.424 ANSWER YES The skill tool loads a skill's text
+12:11:48.424 ANSWER NO  Agent files in .claude/agents are loaded | agents: build, general, explore, compaction, title, summary, plan, builder
+12:11:48.424 ANSWER YES OPENCODE_DISABLE_CLAUDE_CODE=1 turns CLAUDE.md and .claude/skills off
+
+RESULT
+YES CLAUDE.md in the repo reaches an agent with its own system prompt
+YES In a worktree it is the worktree's own CLAUDE.md
+NO  A file it imports with @ is included
+YES The user's ~/.claude/CLAUDE.md is included
+YES A subfolder's CLAUDE.md is added once a file there is read
+YES Skills in the repo's .claude/skills are listed
+YES Skills in ~/.claude/skills are listed
+YES Skills from a folder named in the config are listed
+YES The skill tool loads a skill's text
+NO  Agent files in .claude/agents are loaded | agents: build, general, explore, compaction, title, summary, plan, builder
+YES OPENCODE_DISABLE_CLAUDE_CODE=1 turns CLAUDE.md and .claude/skills off
+exit 0

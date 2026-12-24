@@ -1,0 +1,48 @@
+12:12:53.187 plugin: retry hook | attempt 2 | provider.invalid-request | planned: {"retry":false}
+12:12:53.187 plugin: event in the main checkout | refused | session.execution.failed
+12:12:53.187 plugin: refused | wait resolved after 0.1 s | outcome failed | error {"type":"provider.invalid-request","message":"bad request from the scripted model","status":400,"response":{"body":"{\"error\":{\"message\":\"bad request from the scripted model\",\"type\":\"x\"}}"}} | said undefined
+12:12:53.187 plugin: retry hook | attempt 2 | provider.internal | planned: {"retry":true,"delay":2119}
+12:12:53.187 plugin: retry hook | attempt 3 | provider.internal | planned: {"retry":true,"delay":4260}
+12:12:53.187 plugin: event in the main checkout | overloaded | session.execution.failed
+12:12:53.187 plugin: overloaded | wait resolved after 0.3 s | outcome failed | error {"type":"provider.internal","message":"overloaded","status":503,"response":{"body":"{\"error\":{\"message\":\"overloaded\",\"type\":\"x\"}}"}} | said undefined
+12:12:53.187 plugin: event in the main checkout | hang | session.execution.interrupted
+12:12:53.187 plugin: hang | wait resolved after 1.0 s | outcome interrupted | error {"type":"aborted","message":"Step interrupted"} | said undefined
+12:12:53.187 plugin: idle hook | helper | background: ["subagent"]
+12:12:53.187 plugin: event in the main checkout | helper | session.execution.succeeded
+12:12:53.187 plugin: helper | wait resolved after 0.1 s | outcome succeeded | said waiting for the helper
+12:12:53.187 plugin: idle hook | help | background: []
+12:12:53.187 plugin: event in the main checkout | help | session.execution.succeeded
+12:12:53.187 plugin: idle hook | helper | background: []
+12:12:53.187 plugin: event in the main checkout | helper | session.execution.succeeded
+12:12:53.187 plugin: helper | 5 s later it said PARENT READ THE REPORT
+12:12:53.187 plugin: idle hook | shell | background: ["shell"]
+12:12:53.187 plugin: event in the main checkout | shell | session.execution.succeeded
+12:12:53.187 plugin: shell | wait resolved after 0.2 s | outcome succeeded | said left it running
+12:12:53.187 plugin: idle hook | shell | background: []
+12:12:53.187 plugin: event in the main checkout | shell | session.execution.succeeded
+12:12:53.187 plugin: shell | 5 s later it said PARENT READ THE COMMAND'S OUTPUT
+12:12:53.187 plugin: race | early returns: 0 of 40
+12:12:53.187 plugin: DONE
+12:12:53.187 ANSWER YES wait returns when the model refuses the request | refused | wait resolved after 0.1 s | outcome failed | error {"type":"provider.invalid-request","message":"bad request from the scripted model","status":400,"response":{"body":"{\"error\":{\"message\":\"bad request from the scripted model\",\"type\":\"x\"}}"}} | said undefined
+12:12:53.187 ANSWER YES wait returns when the model stays overloaded (the retry hook allows one retry here) | overloaded | wait resolved after 0.3 s | outcome failed | error {"type":"provider.internal","message":"overloaded","status":503,"response":{"body":"{\"error\":{\"message\":\"overloaded\",\"type\":\"x\"}}"}} | said undefined | model calls 2
+12:12:53.188 ANSWER YES wait returns when the agent is stopped | hang | wait resolved after 1.0 s | outcome interrupted | error {"type":"aborted","message":"Step interrupted"} | said undefined
+12:12:53.188 ANSWER NO  wait rejects on any of these, so the caller learns of the failure from it
+12:12:53.188 ANSWER YES session.get says how it ended (outcome)
+12:12:53.188 ANSWER YES the event stream in the main checkout's copy reports an agent's end in another folder, by kind
+12:12:53.188 ANSWER YES wait never returns early right after prompt (40 tries) | race | early returns: 0 of 40
+12:12:53.188 ANSWER NO  wait covers a helper the agent started | helper | wait resolved after 0.1 s | outcome succeeded | said waiting for the helper
+12:12:53.188 ANSWER NO  wait covers a command the agent left in the background | shell | wait resolved after 0.2 s | outcome succeeded | said left it running
+12:12:53.188 ANSWER YES the idle hook names that background work
+
+RESULT
+YES wait returns when the model refuses the request | refused | wait resolved after 0.1 s | outcome failed | error {"type":"provider.invalid-request","message":"bad request from the scripted model","status":400,"response":{"body":"{\"error\":{\"message\":\"bad request from the scripted model\",\"type\":\"x\"}}"}} | said undefined
+YES wait returns when the model stays overloaded (the retry hook allows one retry here) | overloaded | wait resolved after 0.3 s | outcome failed | error {"type":"provider.internal","message":"overloaded","status":503,"response":{"body":"{\"error\":{\"message\":\"overloaded\",\"type\":\"x\"}}"}} | said undefined | model calls 2
+YES wait returns when the agent is stopped | hang | wait resolved after 1.0 s | outcome interrupted | error {"type":"aborted","message":"Step interrupted"} | said undefined
+NO  wait rejects on any of these, so the caller learns of the failure from it
+YES session.get says how it ended (outcome)
+YES the event stream in the main checkout's copy reports an agent's end in another folder, by kind
+YES wait never returns early right after prompt (40 tries) | race | early returns: 0 of 40
+NO  wait covers a helper the agent started | helper | wait resolved after 0.1 s | outcome succeeded | said waiting for the helper
+NO  wait covers a command the agent left in the background | shell | wait resolved after 0.2 s | outcome succeeded | said left it running
+YES the idle hook names that background work
+exit 0

@@ -4,9 +4,9 @@ Raw notes and probes for one question: could the factory run on an open harness,
 models through OpenRouter, and no Claude Code? The write-up, with the model and price figures, is
 [The factory can run on OpenCode with open-weight models](https://claude.ai/artifact/7PMrYPHCKTAqtvL1xArEEB).
 
-The owner decided on 2026-12-24 to build it, beside the Claude Code engine. [HANDOVER.md](HANDOVER.md) says how,
-and [issues/](issues/) holds the epic and its issues, ready to file. As each part lands, carry what it settled into
-the specs and link back here.
+The owner decided on 2026-12-24 to build it, beside the Claude Code engine. [HANDOVER.md](HANDOVER.md) says
+how. The work is epic [#1404](https://github.com/cbundy/dev-system/issues/1404), first drafted in
+[issues/](issues/). As each part lands, carry what it settled into the specs and link back here.
 
 ## Results
 
@@ -45,10 +45,59 @@ To repeat it, work in a copy of the repo: add a `node_modules/claude-code` packa
 export is `export { describe, expect, test, mock } from "bun:test"`, then run `bun test` on the files
 that import neither `mock` nor `Engine`.
 
+## The parts nobody had tried
+
+Run on 2026-12-24 for issue [#1405](https://github.com/cbundy/dev-system/issues/1405), with the same
+OpenCode 2.6.7 and a scripted model. Each file in `evidence/` ends with the yes or no of every check behind
+its row.
+
+| Question | Answer | Evidence |
+| --- | --- | --- |
+| Does a loop run under `opencode serve` with nobody connected? | **Yes**, after one request. The server loads no folder by itself, not even the one it starts in | `server-form.txt` |
+| Can a client join the main session, read it and prompt it? | **Yes**, `opencode run` and the terminal app both did | `server-form.txt` |
+| Does the loop stay loaded? | **Only with a setting.** OpenCode unloads a folder after 60 minutes without session activity, and a loop that only waits on a timer stops with it. `experimental.location_idle_timeout: false` prevents that (tested with a limit of 5 seconds) | `server-form.txt` |
+| After a kill, do sessions and `ctx.storage` come back? | **Yes**, for SIGTERM and SIGKILL, with each session's history | `restart.txt` |
+| Are running commands left behind? | **No**, they stop with the server. A command the agent detached itself (`setsid`) does run on | `restart.txt` |
+| Does an agent carry on by itself? | **It depends on the form.** `opencode serve`: no, it waits for a message. `opencode serve --service`: yes, before the loop is even loaded, and still under the plugin's hooks | `restart.txt` |
+| Can you type `opencode` beside a running factory? | **Only with `--service`**, where it joins the factory's server. Beside a plain `opencode serve` it starts a second server, which ran a working agent a second time | `two-servers.txt` |
+| Does `session.wait` return when an agent errors or is stopped? | **Yes**, but it never says so: it returns normally, and `session.get` holds the `outcome` | `wait.txt` |
+| Does its return mean the agent is finished? | **No.** It also returns while a helper or a command the agent started still runs in the background, and when the server shuts down | `wait.txt`, `restart.txt` |
+| Do an agent's helpers pass the same tool hooks? | **Yes**, and so do scripts (Code Mode) and sessions an agent starts | `guards.txt` |
+| Does `patch` show the write guard every file? | **Not as a list.** The hook gets one string, from which the names can be read. The permission hook gets the list. Only GPT models are offered `patch` | `guards.txt` |
+| Do `CLAUDE.md` and `.claude/skills` load? | **Yes**, the slot's own copy. Files imported with `@` and `.claude/agents` don't | `instructions.txt` |
+| Does editing a local plugin's files reload it? | **Yes**, within a second, files it imports from another folder included. `OPENCODE_DISABLE_FILEWATCHER=1` turns that off | `reload.txt` |
+| Does a server refuse to run agents when the plugin fails to load? | **No.** It runs them without any guard, and only the plugin list shows the failure | `reload.txt` |
+| Can one builder make a change on a real model? | **Open.** The script is ready and passes against the scripted model | `real-model-check.txt` |
+| Can a phone reach the main session through Happier? | **Open.** Not tried | None |
+
+One more thing turned up. An agent allowed everything can start, prompt and stop other sessions, remove
+worktrees and schedule jobs. Denying the script tool alone turns those into ordinary tools instead of
+removing them. A role needs a rule that denies everything, then the names it may use. One tool,
+`opencode_worktree_remove`, still gets through where `edit` and `shell` are allowed, and the plugin has to
+remove it (`tools.txt`).
+
+What this means for the design is in [HANDOVER.md](HANDOVER.md), under "After a restart" and "What will
+catch you out".
+
+## The real-model check
+
+`probe/real-model.ts` costs money, so it isn't part of the run below. One builder adds a small feature in a
+scratch repo, is sent back by the stop gate at least once, and answers through the schema-checked tool. Give
+it the key as a file:
+
+```sh
+PROBE_MODEL=moonshotai/kimi-k3.1-pro PROBE_BASE_URL=https://openrouter.ai/api/v1 PROBE_KEY_FILE=/path/to/key bun real-model.ts
+PROBE_MODEL=deepseek/deepseek-v4.1-flash-1214 PROBE_BASE_URL=https://openrouter.ai/api/v1 PROBE_KEY_FILE=/path/to/key bun real-model.ts
+```
+
+It stops at 30 turns, $0.50 or 15 minutes, whichever comes first (`PROBE_MAX_TURNS`, `PROBE_MAX_COST`,
+`PROBE_MAX_MINUTES`). It ends with the cost, the tokens and `RESULT YES` or `RESULT NO`. `RESULT NOT RUN`
+means that it sent no prompt, for example because the service doesn't list the model. OpenCode never holds
+the key: a small relay in the script adds it, and refuses a call that could pass the cost limit.
+
 ## Not tested
 
-A real model, a real repo, a run lasting days, the server form (`opencode serve`), a restart while agents are
-working, and phone access. Pi was compared from its docs only.
+A real model, a real repo, a run lasting days, and phone access. Pi was compared from its docs only.
 
 ## Files
 
@@ -56,15 +105,29 @@ working, and phone access. Pi was compared from its docs only.
 - `probe/six-agents.ts`: a loop plugin starts six agents from a timer, each in its own worktree.
 - `probe/file-plugin.ts` and `probe/plugin/`: a plugin loaded from a path starts its own agent, and its guard, gate,
   permission hook, storage and command are checked.
-- `evidence/*.txt`: the output of the run below, with the run folder's path shortened to `.`.
+- `probe/server-form.ts`, `restart.ts` and `two-servers.ts`, with `loop-plugin/`: a stand-in loop in a real
+  server.
+- `probe/wait.ts` with `wait-plugin/`: what the loop learns when an agent ends.
+- `probe/guards.ts` and `tools.ts`, with `guard-plugin/`: what the hooks see, and which tools a role is offered.
+- `probe/instructions.ts` and `reload.ts`: `CLAUDE.md`, skills and plugin reloads.
+- `probe/real-model.ts` with `real-plugin/`: the real-model check. `real-model-check.ts` proves it with a
+  scripted model.
+- `probe/lib.ts`: the scripted model and the server helpers these share.
+- `evidence/*.txt`: the output of each run, with the run folder's path shortened to `.`.
 
 ## Run it again
 
-Needs `bun` and `git`. Copy `probe/` to a temporary folder first, since a run creates repos there.
-OpenCode reads its config from `HOME`, so give each probe its own.
+Needs `bun`, `git`, `node` and `tmux`. Copy `probe/` to a temporary folder first, since a run creates repos
+there. The server probes give each server its own `HOME`, password and port, and stop it when they end.
 
 ```sh
 bun install
+for p in server-form restart two-servers wait guards tools instructions reload real-model-check; do bun $p.ts; done
+```
+
+The three older probes need repos made by hand. OpenCode reads its config from `HOME`, so give each its own.
+
+```sh
 for r in repo repo2 repo3; do git init -q $r; git -C $r commit -q --allow-empty -m init; done
 git -C repo worktree add ../slot -b slot
 for i in 1 2 3 4 5 6; do git -C repo2 worktree add ../slots/$i -b s$i; done

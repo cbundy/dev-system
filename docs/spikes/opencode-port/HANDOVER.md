@@ -1,11 +1,12 @@
 # Handover: run the factory on OpenCode
 
-Build an OpenCode engine beside the Claude Code one, so a factory can run on open-weight models
-through OpenRouter with no Claude Code. The loop's own code is shared, and each running factory uses
-one engine. The work is split into ten issues, drafted in [issues/](issues/) and ready to file as an epic.
+Build an OpenCode engine beside the Claude Code one, so a factory can run on open-weight models through
+OpenRouter with no Claude Code. The loop's own code is shared, and each running factory uses one engine. The
+work is split into ten issues under epic [#1404](https://github.com/cbundy/dev-system/issues/1404). "Issue
+1" below is #1405, "issue 2" is #1406, and so on to "issue 10", #1414.
 
-**Start here:** file the epic from `issues/`, then take the first wave (issues 1 to 3). Everything below
-is what you need to know before you do.
+**Where it stands:** the epic is filed. Issue 1's checks with a scripted model are done and are in the
+[README](README.md). Two of its checks are still open: a real model, and phone access.
 
 ## Decided by the owner (2026-12-24)
 
@@ -51,22 +52,47 @@ Run one workflow per wave, not one for everything: each wave starts from what th
 
 | The factory uses | On OpenCode | Checked |
 | --- | --- | --- |
+| Starting the loop | `opencode serve --service`, then one request for the main checkout: `GET /api/agent?location[directory]=<main>` | Tested |
 | `$.agent.spawn` | `session.create({ title, agent, model, location })`, then `session.prompt` | Tested |
 | `TaskStop` | `session.interrupt` | Tested |
-| `$.session.send` (repair message) | `session.prompt` on the same session | In the docs |
-| `turn.complete` of an agent | `session.wait`, or the idle hook | Tested |
+| `$.session.send` (repair message) | `session.prompt` on the same session | Tested |
+| `turn.complete` of an agent | The idle hook with no `background` work left. For a failure or a stop, the `session.execution.failed` and `.interrupted` events. `session.wait` alone isn't enough (point 5 below) | Tested |
 | `$.session.usage` | `session.get`: `cost` and `tokens`, per session | Tested |
 | `$.command.run` (rename) | `session.update({ title })` | Tested |
 | `/factory` | `ctx.command.transform` | Tested |
 | `$.store` | `ctx.storage`, shared by every folder | Tested |
-| Write guard on `tool.call` | `ctx.tool.hook("execute.before")`, throw to refuse | Tested |
+| Write guard on `tool.call` | `ctx.tool.hook("execute.before")`, throw to refuse. Covers helpers, scripts and `patch` too | Tested |
 | Stop gate on `classic.SubagentStop` | `ctx.session.hook("experimental.idle")` and `session.synthetic` | Tested |
 | Refusing prompts on `tool.check` | `ctx.permission.hook("evaluate")`, set `effect` to `deny` | Tested |
-| `$.prompt.submit` (wake the judge) | `session.prompt` on the main session | In the docs |
+| `$.prompt.submit` (wake the judge) | `session.prompt` on the main session | Tested from a client, not from the plugin |
+| Reading and prompting from a terminal | `opencode`, or `opencode --server <address> --session <id>` | Tested |
+| Reading and prompting from a phone | Happier pointed at the server | **Open** |
+| Any of this with a real model | `probe/real-model.ts` | **Open**, the script is ready |
 | `$.clock`, `$.fs`, `$.process`, `$.env` | Plain Node or Bun | Not needed |
 | `agent.offer` (hiding loop agents) | A `subagent` deny rule on the main agent | In the docs |
 
 "Tested" means with OpenCode 2.6.7 and a scripted model. See the [README](README.md).
+
+### After a restart
+
+Run the factory as `opencode serve --service`, OpenCode's managed form. After a stop or a crash it brings
+each agent that was working back by itself, in the same session with its history, and tells it to carry on
+without repeating finished work. It also means that typing `opencode` in the workspace joins the factory's
+server. With plain `opencode serve`, agents stay stopped until somebody prompts them, and typing `opencode`
+starts a second server that runs the working agents again.
+
+When the loop's copy of the plugin starts, it should do this for each agent in its ledger:
+
+1. If the ledger holds its recorded answer, carry on from there.
+2. Otherwise read `session.get`. If the last run ended (`time.idle` isn't before `time.busy`), act on its
+   `outcome`.
+3. Otherwise it is working or was cut off. Call `session.wait`, then read again.
+4. If it still hasn't ended, send it one message to carry on. Never start a second agent for the same step
+   while the first one's session exists.
+
+This works in both forms, and the `restart` probe ran it in both. An agent may also finish before the loop
+is loaded, so the slot's copy must save the answer itself. An agent that was cut off in a command sees it as
+interrupted and may run it again, so pushes, pull requests and merges stay with the loop, as they do today.
 
 ## What will catch you out
 
@@ -74,25 +100,46 @@ Run one workflow per wave, not one for everything: each wave starts from what th
    checkout and the slots, so the loop's in-memory state (`S`, `live`) exists once per folder. Run the loop
    only in the main checkout's copy. Pass anything else, such as an agent's answer or its slot, through
    `ctx.storage` or a file. The `six-agents` probe hides this, because it passes the plugin in as an object.
-2. **A folder's plugins load only when it's first used.** Call `agent.list({ location })` on the main checkout
-   at startup, or the loop never starts.
-3. **A permission with no matching rule means `ask`.** Give every loop agent explicit rules.
+2. **A folder's plugins load only when it's first used, and unload when it goes quiet.** The server doesn't
+   load even the folder it starts in, so the start-up script sends one request for the main checkout after
+   every start. OpenCode then unloads a folder after 60 minutes without session activity, which stops the
+   loop's timers. Set `experimental.location_idle_timeout` to `false`.
+3. **Permissions need an allow list.** With no matching rule OpenCode asks a person. With everything
+   allowed, an agent can start, prompt and stop other sessions, remove worktrees and schedule jobs, some of
+   it through a script tool (`execute`). Denying `execute` alone turns those into ordinary tools. Deny
+   everything, then allow by name, and remove `opencode_worktree_remove` with `ctx.tool.transform`, because
+   no permission rule hides it from a writer.
 4. **OpenCode's tools have different names and inputs:** `shell`, `edit`, `write` and `patch`, with `path`
-   where Claude Code has `file_path`. The guards in `guard.ts` and `plugins/fabriek/hooks/*.sh` judge Claude's
-   names. Translate in the adapter and leave the rules alone. `patch` can touch several files at once.
-5. **The idle hook doesn't run after an interrupt or a failure.** An agent that errors needs another way to
-   be noticed, such as `session.wait` returning or the event stream.
+   where Claude Code has `file_path`. The guards in `guard.ts` and `plugins/fabriek/hooks/*.sh` judge
+   Claude's names. Translate in the adapter and leave the rules alone. `patch` can touch several files at
+   once and passes them as one string (`patchText`), so the adapter reads the names from its `Add File:`,
+   `Update File:`, `Delete File:` and `Move to:` lines. OpenCode offers it only to GPT models. A shell
+   command that writes outside the slot isn't seen by a guard on file tools, so the command rules are still
+   needed.
+5. **Neither the idle hook nor `session.wait` tells the whole story.** The idle hook doesn't run after an
+   interrupt or a failure. `session.wait` returns normally for those too, while the agent's helper or
+   background command still runs, and when the server shuts down. So read `outcome` after it, treat a
+   missing one as "not finished", and don't run the stop gate while the idle hook lists `background` work:
+   the hook runs again when that work is done.
 6. **Pin OpenCode.** Version 2 had 37 releases between 8 October and 22 December, 6 with breaking changes, and
    the stop gate rests on a hook marked experimental. Rerun the probes before each upgrade.
-7. **OpenCode appears to watch local plugin files and reload them** (read in its loader, not tested). Load the
-   factory from a pinned copy, never the checkout being worked on.
-8. **Don't use `opencode-ai` from npm.** That is version 1. Version 2 is `@opencode/cli`.
+7. **OpenCode reloads a local plugin when its files change,** in the middle of agents' work, and including
+   files it imports from other folders. The old copy's timers run on unless its cleanup function clears
+   them. Load the factory from a pinned copy, never the checkout being worked on, and set
+   `OPENCODE_DISABLE_FILEWATCHER=1`.
+8. **A plugin that fails to load doesn't stop the server.** Agents then run with no guard and no stop gate,
+   and only `GET /api/plugin` shows it. The loop is in the same plugin, so it can't start any, but a resumed
+   agent or a person can. Start-up must check that list.
+9. **An agent's commands inherit the server's environment,** including its password and any key set there.
+   Remove those with `ctx.shell.hook("create.before")`.
+10. **Don't use `opencode-ai` from npm.** That is version 1. Version 2 is `@opencode/cli`.
 
 ## What already helps
 
 - **A dollar budget exists.** API-key mode (`DEV_CLAUDE_AUTH=api-key`, `hooks/spend.ts`) already swaps
   subscription limits for a monthly budget. OpenRouter fits that mode, fed by each session's `cost`.
-- **OpenCode reads `CLAUDE.md` and `.claude/skills`** where they are, according to its docs.
+- **OpenCode reads `CLAUDE.md` and `.claude/skills`** where they are, from the slot's own copy (tested). It
+  doesn't follow `@` imports in `CLAUDE.md`, and it doesn't load `.claude/agents`.
 - **Most tests don't need Claude Code.** 70 of the 85 plugin test files use it only as a test runner.
 - **Safe ways to try it exist:** observe mode, `shadowDevice`, `regime: testbed`, `allowActOutsideOrchestrator`,
   `/factory serial on` and `scripts/factory-loop-replay.js`.
@@ -116,8 +163,8 @@ This list came from text searches, so treat it as a start.
 
 - **Never label these issues `ready`.** The live factory claims only issues with that label
   (`v2/rules-claim.ts`), so without it the issues are left for this work.
-- **Merged changes reach the live factory with its next release.** Issues 2 to 4 change its code, so they must not
-  change its behaviour. Merge them one at a time and let each run before the next.
+- **Merged changes reach the live factory with its next release.** Issues 2 to 4 change its code, so they
+  must not change its behaviour. Merge them one at a time and let each run before the next.
 - **Two factories must never act on the same repo.** Keep the OpenCode one in observe mode, or on another repo.
 - **Work in a separate workspace from the live loop,** and in worktrees. The guard hooks refuse a sub-agent's
   write to the main checkout.
@@ -125,6 +172,8 @@ This list came from text searches, so treat it as a start.
 The rest of the rules are in the repo's `CLAUDE.md`, under "the manual path".
 
 ## Prompt for the new session
+
+This is the prompt that started wave 1, kept for the next waves.
 
 ```text
 Read docs/spikes/opencode-port/HANDOVER.md on the branch claude/determined-ritchie-y11ms0 of

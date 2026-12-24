@@ -1,0 +1,35 @@
+12:11:50.172 entry -> set up again after 202 ms: setup main entry2 helper1 shared1
+12:11:50.172 ANSWER YES Editing the plugin's entry file reloads it in a running server
+12:11:50.172 ANSWER YES The old copy is told to clean up
+12:11:51.673 ANSWER NO  A timer the old copy doesn't clear stops by itself
+12:11:52.175 helper -> set up again after 202 ms: setup main entry2 helper2 shared1
+12:11:52.175 ANSWER YES Editing another file in its folder reloads it
+12:11:52.677 shared -> set up again after 202 ms: setup main entry2 helper2 shared2
+12:11:52.677 ANSWER YES Editing a file it imports from a sibling folder reloads it
+12:11:56.005 entry, with an agent at work -> set up again after 202 ms: setup main entry3 helper2 shared2
+12:11:59.261 the agent ended with: slow agent saw: slept
+ then {"error":{"type":"unknown","message":"wr
+12:11:59.261 ANSWER YES An agent at work carries on through a reload
+12:11:59.262 ANSWER YES Its next call meets the new rules | guard slot entry3 helper2 shared2 write
+12:12:05.586 entry broken -> nothing: setup main entry3 helper2 shared2
+12:12:05.590 plugin list says: [{"status":"active"},{"status":"failed","error":"Plugin failed to load","ref":"err_280710a5"}]
+12:12:05.699 ANSWER YES A broken edit leaves the old copy, and its guard, in place | {"error":{"type":"unknown","message":"write guard"},"content":[]}
+12:12:07.620 started with a broken plugin, list says: [{"status":"failed","error":"Plugin failed to load","ref":"err_6652ad38"}]
+12:12:07.624 ANSWER YES A server that starts with a broken plugin says so when asked for its plugins
+12:12:08.179 ANSWER NO  It then refuses to run agents | an agent's write: Created file successfully: from-quick.txt
+12:12:15.545 entry, watcher off -> nothing: setup main entry4 helper2 shared2
+12:12:15.545 ANSWER YES OPENCODE_DISABLE_FILEWATCHER=1 turns the reload off
+
+RESULT
+YES Editing the plugin's entry file reloads it in a running server
+YES The old copy is told to clean up
+NO  A timer the old copy doesn't clear stops by itself
+YES Editing another file in its folder reloads it
+YES Editing a file it imports from a sibling folder reloads it
+YES An agent at work carries on through a reload
+YES Its next call meets the new rules | guard slot entry3 helper2 shared2 write
+YES A broken edit leaves the old copy, and its guard, in place | {"error":{"type":"unknown","message":"write guard"},"content":[]}
+YES A server that starts with a broken plugin says so when asked for its plugins
+NO  It then refuses to run agents | an agent's write: Created file successfully: from-quick.txt
+YES OPENCODE_DISABLE_FILEWATCHER=1 turns the reload off
+exit 0

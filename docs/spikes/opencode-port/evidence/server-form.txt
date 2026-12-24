@@ -1,0 +1,51 @@
+12:07:05.360 server started in the main checkout, no request sent
+12:07:10.363 ANSWER NO  The loop starts by itself when the server starts in the main checkout | folders loaded after 5 s: 0
+12:07:11.760 one request sent, connection closed
+12:07:14.843 plugin: setup ./work/server-form/main | ledger from storage: 0 agents
+12:07:14.843 plugin: main session created
+12:07:14.843 plugin: setup ./work/server-form/slot | ledger from storage: 1 agents
+12:07:14.843 plugin: loop started 1 agents
+12:07:14.843 plugin: tool hook in ./work/server-form/slot | builder write
+12:07:14.843 plugin: idle hook in ./work/server-form/slot | build #1
+12:07:14.843 plugin: agent 1 wait returned | outcome: succeeded
+12:07:14.843 ANSWER YES After one request the loop runs with nobody connected, and its agent finishes
+12:07:14.850 ANSWER YES A client finds the main session | factory
+12:07:15.333 opencode run printed: main session heard: hello from a second client
+12:07:15.333 ANSWER YES A second client prompts it and gets the reply
+  |  • factory                       +
+  |   ┃
+  |   ┃  hello from a second client
+  |   ┃
+  |      main session heard: hello from a second client
+  |      Judge · coder · 110ms · 1666.7 tok/s
+  |   ┃
+  |   ┃  typed in the terminal
+  |   ┃
+  |      main session heard: typed in the terminal
+  |      Judge · coder · 161ms · 2000.0 tok/s
+  |   ┃
+  |   ┃
+  |   ┃
+  |   ┃  Judge · coder fake
+  |   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  |   ./work/server-form/main:master  110 (0%) · $0.00  ctrl+p commands
+12:07:17.537 ANSWER YES The terminal app shows the main session's history
+12:07:17.537 ANSWER YES A message typed there is answered
+12:07:25.039 ANSWER YES The loop carries on after the client leaves
+12:09:41.236 idle-5s | cleanup ran: true | ticks: 19 | still ticking: false
+12:09:41.730 idle-off | cleanup ran: false | ticks: 43 | still ticking: true
+12:09:41.843 ANSWER NO  A loop with only a timer survives the idle limit (set to 5 seconds here)
+12:09:41.843 ANSWER YES It survives with location_idle_timeout set to false
+12:09:42.081 server stopped in 238 ms
+
+RESULT
+NO  The loop starts by itself when the server starts in the main checkout | folders loaded after 5 s: 0
+YES After one request the loop runs with nobody connected, and its agent finishes
+YES A client finds the main session | factory
+YES A second client prompts it and gets the reply
+YES The terminal app shows the main session's history
+YES A message typed there is answered
+YES The loop carries on after the client leaves
+NO  A loop with only a timer survives the idle limit (set to 5 seconds here)
+YES It survives with location_idle_timeout set to false
+exit 0
