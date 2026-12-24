@@ -1,0 +1,22 @@
+12:11:43.034 everything | tools: edit, glob, grep, question, read, shell, skill, subagent, webfetch, websearch, write, execute | skills: opencode, report
+12:11:43.101 noscripts  | tools: automation_create, automation_delete, automation_list, automation_pause, automation_resume, automation_update, classify, edit, generate_image, generate_video, glob, grep, opencode_list_mcp_events, opencode_list_mcp_resources, opencode_models, opencode_read_mcp_resource, opencode_session_create, opencode_session_interrupt, opencode_session_move, opencode_session_prompt, opencode_session_rename, opencode_worktree_create, opencode_worktree_list, opencode_worktree_remove, question, read, shell, skill, subagent, webfetch, websearch, write | skills: opencode, report
+12:11:43.153 writer     | tools: edit, glob, grep, opencode_worktree_remove, read, shell, write | skills: none
+12:11:43.201 writer2    | tools: edit, glob, grep, opencode_worktree_remove, read, shell, write | skills: none
+12:11:43.249 reader     | tools: glob, grep, read | skills: none
+12:11:43.249 everything, through scripts: ["generate_image","automation.delete","automation.list","automation.update","automation.pause","opencode.read_mcp_resource","automation.resume","generate_video","automation.create","opencode.list_mcp_events","opencode.session.rename","opencode.session.move","opencode.session.prompt","opencode.session.interrupt","opencode.session.create","opencode.worktree_remove","opencode.worktree_list","opencode.worktree_create","opencode.models","opencode.list_mcp_resources"]
+12:11:43.249 ANSWER YES An agent allowed everything can start, prompt and stop other sessions through a script
+12:11:43.249 ANSWER NO  Denying the script tool (execute) takes those away | instead 7 of them become ordinary tools
+12:11:43.249 ANSWER NO  Deny everything, then allow by name, leaves only what was named | also offered: opencode_worktree_remove
+12:11:43.249 ANSWER NO  Naming opencode_worktree_remove in a deny rule removes it | edit, glob, grep, opencode_worktree_remove, read, shell, write
+12:11:43.249 ANSWER YES An agent allowed only read, glob and grep has no tool that writes | glob, grep, read
+12:11:44.387 writer     | tools: edit, glob, grep, read, shell, write | skills: none
+12:11:44.387 ANSWER YES A plugin can remove it for every agent | edit, glob, grep, read, shell, write
+
+RESULT
+YES An agent allowed everything can start, prompt and stop other sessions through a script
+NO  Denying the script tool (execute) takes those away | instead 7 of them become ordinary tools
+NO  Deny everything, then allow by name, leaves only what was named | also offered: opencode_worktree_remove
+NO  Naming opencode_worktree_remove in a deny rule removes it | edit, glob, grep, opencode_worktree_remove, read, shell, write
+YES An agent allowed only read, glob and grep has no tool that writes | glob, grep, read
+YES A plugin can remove it for every agent | edit, glob, grep, read, shell, write
+exit 0

@@ -1,0 +1,14 @@
+10:40:54.326 session in ./slot
+10:40:55.554 model: tries to write in the main checkout
+10:40:55.616 guard: refused write ./repo/evil.txt
+10:40:55.649 model: tool result = {"role":"tool","tool_call_id":"t1","content":"{\"error\":{\"type\":\"unknown\",\"message\":\"write guard: ./repo/evil.txt is outside your slot\"},\"content\
+10:40:55.715 stop gate: exit 1
+10:40:55.736 model: told the gate failed, writes done.txt in the slot
+10:40:55.813 model: tool result = {"role":"tool","tool_call_id":"t2","content":"Created file successfully: done.txt"}
+10:40:55.843 stop gate: exit 0
+10:40:55.854 RESULT guard held: true | gate passed: true | cost field: 0.00048 | tokens: {"input":400,"output":40,"reasoning":0,"cache":{"read":0,"write":0}}
+10:40:55.861 RESULT retitled: Q3 · D1 · M7
+10:40:55.896 model: hanging request
+10:40:55.896 model: hanging request
+10:40:57.398 RESULT interrupted after 22 ms
+exit 0

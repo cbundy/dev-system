@@ -1,0 +1,10 @@
+setup ./repo3 | module loads seen: 1 | storage from main: none
+setup ./slot3 | module loads seen: 1 | storage from main: yes
+guard refused write | hook ran in ./slot3
+permission webfetch ask -> deny | hook ran in ./slot3
+stop gate exit 1 | hook ran in ./slot3
+stop gate exit 0 | hook ran in ./slot3
+agent finished | cost 0.0006000000000000001 | tokens {"input":500,"output":50,"reasoning":0,"cache":{"read":0,"write":0}}
+DONE
+command /factory in ./repo3 text: status
+RESULT write outside refused: true | gate passed in the end: true

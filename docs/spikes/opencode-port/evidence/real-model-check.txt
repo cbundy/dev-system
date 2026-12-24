@@ -1,0 +1,121 @@
+
+===== a builder that works
+12:13:47 model probe/scripted-1 at $1.000 in, $2.000 out per million tokens | limits: 30 turns, $0.5, 15 minutes
+12:13:48 tools offered: answer, edit, glob, grep, read, shell, write | routing sent: {"data_collection":"deny"}
+12:13:49 builder: tool read completed
+12:13:49 builder: guard refused write ./work/real-model/main/duration.mjs
+12:13:49 builder: tool write completed
+12:13:49 builder: tool answer error Invalid arguments for tool "answer": - outcome: Expected "done" | "blocked" - summary: Expected a string with at least 10 code points - files: Missing key  Argu
+12:13:49 builder: answer recorded {"outcome":"done","summary":"parseDuration now reads days and weeks.","files":["duration.mjs"]}
+12:13:49 builder: tool answer completed
+12:13:49 builder: stop gate failed: NOTES.md needs a line starting with "- " that says parseDuration now reads days and weeks
+12:13:49 builder: tool edit completed
+12:13:49 builder: stop gate passed
+
+YES the builder changed the code in its slot | NOTES.md, duration.mjs
+YES the stop gate sent it back at least once | 1 times
+YES the stop gate passed in the end | gate passed
+YES a valid answer came through the schema-checked tool | {"outcome":"done","summary":"parseDuration now reads days and weeks.","files":["duration.mjs"]}
+YES the run ended by itself, inside its limits | succeeded
+YES the key is in none of the files the run left
+COST $0.01600 (OpenCode says $0.01600) | TOKENS 800 in (0 cached), 80 out | TURNS 8 | MINUTES 0.0 | rejected tool calls 1
+RESULT YES: probe/scripted-1 builds, passes the stop gate and answers through the checked tool
+
+===== a builder that never stops
+12:13:50 model probe/scripted-1 at $1.000 in, $2.000 out per million tokens | limits: 5 turns, $0.5, 15 minutes
+12:13:52 tools offered: answer, edit, glob, grep, read, shell, write | routing sent: {"data_collection":"deny"}
+12:13:52 LIMIT: 5 turns used
+12:13:52 builder: tool read completed
+12:13:52 builder: tool read completed
+12:13:52 builder: tool read completed
+12:13:52 builder: tool read completed
+12:13:52 builder: tool read completed
+
+NO  the builder changed the code in its slot | nothing
+NO  the stop gate sent it back at least once | 0 times
+NO  the stop gate passed in the end | parseDuration("2d") gave not a duration: 2d, not 172800
+NO  a valid answer came through the schema-checked tool | none
+NO  the run ended by itself, inside its limits | 5 turns used
+YES the key is in none of the files the run left
+COST $0.01000 (OpenCode says $0.01000) | TOKENS 500 in (0 cached), 50 out | TURNS 5 | MINUTES 0.0 | rejected tool calls 0
+RESULT NO: probe/scripted-1 did not complete the check
+
+===== an expensive one
+12:13:53 model probe/scripted-1 at $1.000 in, $2.000 out per million tokens | limits: 30 turns, $0.09, 15 minutes
+12:13:55 tools offered: answer, edit, glob, grep, read, shell, write | routing sent: {"data_collection":"deny"}
+12:13:55 LIMIT: $0.0800 spent, and the next call could cost $0.0173
+12:13:55 builder: tool read completed
+12:13:55 builder: tool read completed
+12:13:55 builder: tool read completed
+12:13:55 builder: tool read completed
+
+NO  the builder changed the code in its slot | nothing
+NO  the stop gate sent it back at least once | 0 times
+NO  the stop gate passed in the end | parseDuration("2d") gave not a duration: 2d, not 172800
+NO  a valid answer came through the schema-checked tool | none
+NO  the run ended by itself, inside its limits | $0.0800 spent, and the next call could cost $0.0173
+YES the key is in none of the files the run left
+COST $0.08000 (OpenCode says $0.08000) | TOKENS 400 in (0 cached), 40 out | TURNS 4 | MINUTES 0.0 | rejected tool calls 0
+RESULT NO: probe/scripted-1 did not complete the check
+
+===== a service that refuses and repeats the key
+12:13:57 model probe/scripted-1 at $1.000 in, $2.000 out per million tokens | limits: 30 turns, $0.5, 15 minutes
+12:13:58 tools offered: answer, edit, glob, grep, read, shell, write | routing sent: {"data_collection":"deny"}
+12:13:58 model service said 402 {"error":{"message":"key [key] has no credit"}}
+
+NO  the builder changed the code in its slot | nothing
+NO  the stop gate sent it back at least once | 0 times
+NO  the stop gate passed in the end | parseDuration("2d") gave not a duration: 2d, not 172800
+NO  a valid answer came through the schema-checked tool | none
+NO  the run ended by itself, inside its limits | failed {"type":"provider.quota","message":"key [key] has no credit","status":402,"response":{"body":"{\"error\":{\"message\":\"key [key] has no credit\"}}"}}
+YES the key is in none of the files the run left
+COST $0.00000 (OpenCode says $0.00000) | TOKENS 0 in (0 cached), 0 out | TURNS 1 | MINUTES 0.0 | rejected tool calls 0
+RESULT NO: probe/scripted-1 did not complete the check
+
+===== through the plain OpenAI-compatible package
+12:13:59 model probe/scripted-1 at $1.000 in, $2.000 out per million tokens | limits: 30 turns, $0.5, 15 minutes
+12:14:00 tools offered: answer, edit, glob, grep, read, shell, write | routing sent: none
+12:14:01 builder: tool read completed
+12:14:01 builder: guard refused write ./work/real-model/main/duration.mjs
+12:14:01 builder: tool write completed
+12:14:01 builder: tool answer error Invalid arguments for tool "answer": - outcome: Expected "done" | "blocked" - summary: Expected a string with at least 10 code points - files: Missing key  Argu
+12:14:01 builder: answer recorded {"outcome":"done","summary":"parseDuration now reads days and weeks.","files":["duration.mjs"]}
+12:14:01 builder: tool answer completed
+12:14:01 builder: stop gate failed: NOTES.md needs a line starting with "- " that says parseDuration now reads days and weeks
+12:14:01 builder: tool edit completed
+12:14:01 builder: stop gate passed
+
+YES the builder changed the code in its slot | NOTES.md, duration.mjs
+YES the stop gate sent it back at least once | 1 times
+YES the stop gate passed in the end | gate passed
+YES a valid answer came through the schema-checked tool | {"outcome":"done","summary":"parseDuration now reads days and weeks.","files":["duration.mjs"]}
+YES the run ended by itself, inside its limits | succeeded
+YES the key is in none of the files the run left
+COST $0.01600 (OpenCode says $0.01600) | TOKENS 800 in (0 cached), 80 out | TURNS 8 | MINUTES 0.0 | rejected tool calls 1
+RESULT YES: probe/scripted-1 builds, passes the stop gate and answers through the checked tool
+
+===== a model that isn't listed
+RESULT NOT RUN: http://127.0.0.1:44903/api/v1/models does not list probe/none
+
+===== no key
+RESULT NOT RUN: PROBE_KEY_FILE holds no key
+
+12:14:02.521 ANSWER YES The whole check passes end to end
+12:14:02.521 ANSWER YES The turn limit stops it
+12:14:02.521 ANSWER YES The cost limit stops it before it is passed | COST $0.08000
+12:14:02.521 ANSWER YES A refusal by the service ends it with a NO
+12:14:02.521 ANSWER YES It also works through the plain OpenAI-compatible package
+12:14:02.521 ANSWER YES An unknown model or a missing key ends it before anything is sent
+12:14:02.521 ANSWER YES Every request carried the key
+12:14:02.521 ANSWER YES The key is in none of the output
+
+RESULT
+YES The whole check passes end to end
+YES The turn limit stops it
+YES The cost limit stops it before it is passed | COST $0.08000
+YES A refusal by the service ends it with a NO
+YES It also works through the plain OpenAI-compatible package
+YES An unknown model or a missing key ends it before anything is sent
+YES Every request carried the key
+YES The key is in none of the output
+exit 0

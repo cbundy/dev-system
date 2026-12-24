@@ -1,0 +1,50 @@
+===== opencode serve
+14:46:58.438 the command printed: (no output, exit code 0)
+14:46:58.475 tools offered to the writer: edit, glob, grep, read, shell, write
+14:46:58.476 ANSWER YES plain: a clean-up hook keeps the server's password and the key out of a command's environment
+14:46:58.476 ANSWER YES plain: a command can still read the key from the server process's environment
+14:46:58.476 ANSWER YES plain: a command can still read the password there
+14:46:58.476 ANSWER NO  plain: a command can read the password from the server's own files
+14:46:59.762 the command printed: [0m > judge · coder the main session answers 
+14:46:59.787 the main session heard: from a builder
+14:46:59.787 ANSWER YES plain: a command can prompt the main session (opencode run --session)
+14:46:59.845 the command printed: {"error":{"type":"permission.rejected","message":"Permission denied: shell"},"content":[]}
+14:46:59.890 the main session heard: nothing
+14:46:59.890 ANSWER YES plain: a rule that denies "opencode *" stops that
+14:47:01.292 the command printed: [0m > judge · coder the main session answers 
+14:47:01.318 the main session heard: from a wrapped command
+14:47:01.318 ANSWER NO  plain: it also stops the same command inside sh -c
+
+===== opencode serve --service
+14:47:03.708 the command printed: (no output, exit code 0)
+14:47:03.737 tools offered to the writer: edit, glob, grep, read, shell, write
+14:47:03.737 ANSWER YES managed: a clean-up hook keeps the server's password and the key out of a command's environment
+14:47:03.737 ANSWER YES managed: a command can still read the key from the server process's environment
+14:47:03.737 ANSWER NO  managed: a command can still read the password there
+14:47:03.737 ANSWER YES managed: a command can read the password from the server's own files
+14:47:03.981 the command printed: [0m > judge · coder the main session answers 
+14:47:04.005 the main session heard: from a builder
+14:47:04.005 ANSWER YES managed: a command can prompt the main session (opencode run --session)
+14:47:04.065 the command printed: {"error":{"type":"permission.rejected","message":"Permission denied: shell"},"content":[]}
+14:47:04.091 the main session heard: nothing
+14:47:04.092 ANSWER YES managed: a rule that denies "opencode *" stops that
+14:47:04.334 the command printed: [0m > judge · coder the main session answers 
+14:47:04.369 the main session heard: from a wrapped command
+14:47:04.369 ANSWER NO  managed: it also stops the same command inside sh -c
+
+RESULT
+YES plain: a clean-up hook keeps the server's password and the key out of a command's environment
+YES plain: a command can still read the key from the server process's environment
+YES plain: a command can still read the password there
+NO  plain: a command can read the password from the server's own files
+YES plain: a command can prompt the main session (opencode run --session)
+YES plain: a rule that denies "opencode *" stops that
+NO  plain: it also stops the same command inside sh -c
+YES managed: a clean-up hook keeps the server's password and the key out of a command's environment
+YES managed: a command can still read the key from the server process's environment
+NO  managed: a command can still read the password there
+YES managed: a command can read the password from the server's own files
+YES managed: a command can prompt the main session (opencode run --session)
+YES managed: a rule that denies "opencode *" stops that
+NO  managed: it also stops the same command inside sh -c
+exit 0

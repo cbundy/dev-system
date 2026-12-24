@@ -1,0 +1,81 @@
+
+===== CASE helper
+12:11:33.768 model sees: {"error":{"type":"unknown","message":"write guard: ./work/guards/main/from-helper.txt is outside yo
+12:11:36.792 plugin: tool hook in ./work/guards/slot | builder subagent  | session: CASE helper  | input keys: ["agent","description","prompt"]
+12:11:36.792 plugin: permission hook in ./work/guards/slot | builder subagent ["helper"] -> allow
+12:11:36.792 plugin: tool hook in ./work/guards/slot | helper write  | session: the helper (has a parent) | input keys: ["path","content"]
+12:11:36.792 plugin: refused helper write ["./work/guards/main/from-helper.txt"]
+12:11:36.792 ANSWER YES A helper an agent starts passes the same tool hooks
+12:11:36.792 ANSWER YES Its write outside the slot is refused
+
+===== CASE script write
+12:11:36.871 model sees: Error: write guard: ./work/guards/main/from-script.txt is outside your slot
+    at <program>:1:14
+12:11:36.898 plugin: tool hook in ./work/guards/slot | builder execute  | session: CASE script write  | input keys: ["code"]
+12:11:36.899 plugin: tool hook in ./work/guards/slot | builder write (from a script) | session: CASE script write  | input keys: ["path","content"]
+12:11:36.899 plugin: refused builder write ["./work/guards/main/from-script.txt"]
+12:11:36.899 ANSWER YES A write from a script (Code Mode) passes the same hooks and is refused
+
+===== CASE script session
+12:11:36.993 model sees: {"sessionID":"ses_d58093b94ffeDeUzJbrEzMHZhC","directory":"./work/guards/main"}
+12:11:37.201 model sees: (no output, exit code 0)
+12:11:40.036 plugin: tool hook in ./work/guards/slot | builder execute  | session: CASE script session  | input keys: ["code"]
+12:11:40.036 plugin: tool hook in ./work/guards/slot | builder opencode_session_create (from a script) | session: CASE script session  | input keys: ["title","directory","agent","prompt"]
+12:11:40.036 plugin: tool hook in ./work/guards/main | build shell  | session: escaped  | input keys: ["command"]
+12:11:40.036 plugin: permission hook in ./work/guards/main | build shell ["echo x > from-escaped.txt"] -> allow
+12:11:40.036 ANSWER YES A script can start a session in the main checkout, as another agent
+12:11:40.036 ANSWER YES The hook sees that call | tool hook in ./work/guards/slot | builder opencode_session_create (from a script) | session: CASE script session  | input keys: ["title","directory","agent","prompt"]
+12:11:40.036 ANSWER YES The session it starts passes the hooks too
+
+===== CASE patch outside
+12:11:40.126 model sees: {"error":{"type":"unknown","message":"write guard: ./work/guards/main/from-patch.txt is outside you
+12:11:40.154 plugin: tool hook in ./work/guards/slot | builder patch  | session: CASE patch outside  | input keys: ["patchText"]
+12:11:40.154 plugin: patch names ["added.txt","changed.txt","gone.txt","moved.txt","./work/guards/main/from-patch.txt"]
+12:11:40.154 plugin: refused builder patch ["./work/guards/main/from-patch.txt"]
+12:11:40.154 ANSWER YES patch is offered only to GPT models (and then edit and write are not) | GPT: glob, grep, patch, question, read, shell, skill, subagent, webfetch, websearch, execute | other: edit, glob, grep, question, read, shell, skill, subagent, webfetch, websearch, write, execute
+12:11:40.154 ANSWER NO  The tool hook gets patch's files as a list | it gets one string, patchText
+12:11:40.155 ANSWER YES The file names can be read from that string, moves included
+12:11:40.155 ANSWER YES Refusing one of them stops the whole patch
+
+===== CASE patch inside
+12:11:40.257 model sees: Success. Updated the following files:
+A added.txt
+M changed.txt
+D gone.txt
+M sub/moved.txt
+12:11:40.283 plugin: tool hook in ./work/guards/slot | builder patch  | session: CASE patch inside  | input keys: ["patchText"]
+12:11:40.283 plugin: patch names ["added.txt","changed.txt","gone.txt","moved.txt","sub/moved.txt"]
+12:11:40.283 plugin: permission hook in ./work/guards/slot | builder edit ["added.txt","changed.txt","gone.txt","moved.txt","sub/moved.txt"] -> allow
+12:11:40.283 ANSWER YES A patch inside the slot goes through
+12:11:40.284 ANSWER YES The permission hook gets every file of a patch | permission hook in ./work/guards/slot | builder edit ["added.txt","changed.txt","gone.txt","moved.txt","sub/moved.txt"] -> allow
+
+===== CASE env
+12:11:40.371 model sees: (no output, exit code 0)
+12:11:40.398 plugin: tool hook in ./work/guards/slot | builder shell  | session: CASE env  | input keys: ["command"]
+12:11:40.398 plugin: permission hook in ./work/guards/slot | builder shell ["env > env.txt","echo x > ./work/guards/main/from-shell.txt"] -> allow
+12:11:40.398 ANSWER YES An agent's command can read the server's password from its environment
+12:11:40.398 ANSWER NO  A guard on write, edit and patch also stops a shell command that writes outside
+
+===== CASE env again
+12:11:41.889 model sees: (no output, exit code 0)
+12:11:41.915 plugin: tool hook in ./work/guards/slot | builder shell  | session: CASE env again  | input keys: ["command"]
+12:11:41.915 plugin: permission hook in ./work/guards/slot | builder shell ["env > env.txt","echo x > ./work/guards/main/from-shell.txt"] -> allow
+12:11:41.915 ANSWER YES The shell hook can remove it
+
+RESULT
+YES A helper an agent starts passes the same tool hooks
+YES Its write outside the slot is refused
+YES A write from a script (Code Mode) passes the same hooks and is refused
+YES A script can start a session in the main checkout, as another agent
+YES The hook sees that call | tool hook in ./work/guards/slot | builder opencode_session_create (from a script) | session: CASE script session  | input keys: ["title","directory","agent","prompt"]
+YES The session it starts passes the hooks too
+YES patch is offered only to GPT models (and then edit and write are not) | GPT: glob, grep, patch, question, read, shell, skill, subagent, webfetch, websearch, execute | other: edit, glob, grep, question, read, shell, skill, subagent, webfetch, websearch, write, execute
+NO  The tool hook gets patch's files as a list | it gets one string, patchText
+YES The file names can be read from that string, moves included
+YES Refusing one of them stops the whole patch
+YES A patch inside the slot goes through
+YES The permission hook gets every file of a patch | permission hook in ./work/guards/slot | builder edit ["added.txt","changed.txt","gone.txt","moved.txt","sub/moved.txt"] -> allow
+YES An agent's command can read the server's password from its environment
+NO  A guard on write, edit and patch also stops a shell command that writes outside
+YES The shell hook can remove it
+exit 0

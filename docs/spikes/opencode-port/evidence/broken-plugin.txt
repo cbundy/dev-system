@@ -1,0 +1,31 @@
+===== a plugin that takes 3 seconds to load
+14:40:25.962 in order: loaded main
+14:40:25.962 in order: loaded slot
+14:40:25.962 in order: model called
+14:40:25.962 in order: guard write
+14:40:26.029 ANSWER NO  The request that wakes a folder returns only when its plugins have loaded | plugins listed right after it: 0, a moment later: 117
+14:40:26.029 ANSWER YES An agent prompted while they load waits for them, and meets the guard
+
+===== the agent is defined in the plugin
+14:40:34.268 the server is back, the agent's session: failed | last error: Agent not found: "builder"
+14:40:34.272 ANSWER YES plugin: the plugin list shows the failure
+14:40:34.272 ANSWER NO  plugin: the agent carries on without the plugin's hooks | its session: failed, Agent not found: "builder"
+14:40:39.563 plugin repaired and server restarted, the agent's session: failed
+14:40:39.563 ANSWER NO  plugin: it carries on by itself once the plugin loads again
+14:40:40.723 ANSWER YES plugin: one message then brings it to its end, with its history and under the hooks
+
+===== the agent is defined in the config
+14:40:45.233 the server is back, the agent's session: succeeded | last error: none
+14:40:45.237 ANSWER YES config: the plugin list shows the failure
+14:40:45.237 ANSWER YES config: the agent carries on without the plugin's hooks | its session: succeeded
+
+RESULT
+NO  The request that wakes a folder returns only when its plugins have loaded | plugins listed right after it: 0, a moment later: 117
+YES An agent prompted while they load waits for them, and meets the guard
+YES plugin: the plugin list shows the failure
+NO  plugin: the agent carries on without the plugin's hooks | its session: failed, Agent not found: "builder"
+NO  plugin: it carries on by itself once the plugin loads again
+YES plugin: one message then brings it to its end, with its history and under the hooks
+YES config: the plugin list shows the failure
+YES config: the agent carries on without the plugin's hooks | its session: succeeded
+exit 0

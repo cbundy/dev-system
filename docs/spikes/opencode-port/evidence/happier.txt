@@ -1,0 +1,14 @@
+Notes by hand, 2026-12-24. Not the output of a script.
+OpenCode 2.6.7 as `opencode serve` with a password, the Happier command line 0.2.28 with
+HAPPIER_OPENCODE_SERVER_URL set to that server, one test account, and Happier's web app in a browser at a
+phone's screen size. Models: DeepSeek V4.1 Flash and Kimi K3.1 Pro.
+
+YES the server refuses a request without its password | 401 without, 200 with it
+YES a session started from Happier runs on that server | it is in the server's own session list
+YES a reply typed in Happier reaches the agent, and its answer shows in Happier
+YES Happier lists a session that something else started on the server | Direct, Browse provider sessions, OpenCode
+YES after "Take over" on that session, a message from Happier lands in it, with its history
+YES a message sent through the server's API lands in the same session, and shows in Happier
+NOT TESTED the phone app itself, and its notifications
+NOT TESTED a session of the factory, a server started with --service, and what "Take over" does to a session
+  while the loop is prompting it
