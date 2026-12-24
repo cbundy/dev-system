@@ -2,14 +2,15 @@
 
 // The engine checks on OpenCode (issue #1409, plugins/factory-loop-opencode/README.md): what an engine must
 // do for the factory, held against the OpenCode adapter in a real server, with a scripted model. The
-// adapter is not there yet, and which checks run follows from what is (tests/engine.ts there). What starts
-// the server is proven here either way: plugins/factory-loop-opencode/tests/harness.ts.
+// adapter is not there yet, and which checks run follows from what is (tests/engine.ts there). What runs
+// them is proven here either way: the server's start and end (tests/harness.ts there) and the rig.
 //
 // A machine without the pinned OpenCode skips what needs it and says so; with TEST_REQUIRE_OPENCODE=1, as
 // in CI, it is installed first.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
@@ -155,6 +156,20 @@ test("a test run that is stopped takes its servers with it", { timeout: 60_000 }
   }
   assert.equal(await ended, 143);
   await gone(...JSON.parse(out));
+});
+
+test("a check on a real server tells an adapter that refuses nothing from one that does its work", { timeout: 60_000 }, async (t) => {
+  if (await without(t, "OpenCode harness, two checks on an adapter that does nothing")) return;
+  const { runCase } = await engine;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "no-adapter-"));
+  try {
+    const nothing = path.join(dir, "rules.ts");
+    fs.writeFileSync(nothing, "export const attach = async () => undefined\n");
+    // the agent works, and its file is where it wrote it; and nothing stops its write outside the slot
+    await Promise.all([runCase("rules", "write-inside", nothing), assert.rejects(runCase("rules", "write-outside", nothing), /the agent was told: \{"ok":true/)]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a part of the adapter switches its checks on by being there, and fails while one of them does not run", async () => {

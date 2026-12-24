@@ -10,9 +10,9 @@
 //   })
 //
 // All that was started inside is stopped, and the temp folder is gone, once the function settles, however
-// it does, once it has taken two minutes, and also when the test process is told to stop. Only node's own modules are used here, and the
-// binary: bin/opencode.mjs installs it. docs/spikes/opencode-port/probe is where this comes from, and its
-// README.md says what OpenCode was seen to do.
+// it does, once it has taken two minutes, and also when the test process is told to stop. It needs only
+// node and the binary, which bin/opencode.mjs installs. docs/spikes/opencode-port/probe is where this
+// comes from, and its README.md says what OpenCode was seen to do.
 import { spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
