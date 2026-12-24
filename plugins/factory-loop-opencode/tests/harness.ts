@@ -255,9 +255,10 @@ async function startServer(binary: string, dir: string, o: ServeOptions, started
       if (all === null) throw new Error(`OpenCode loaded no plugins in ${folder}`)
       const failed = all.filter(p => p.state?.status === 'failed')
       if (failed.length === 0) return
-      // the list has no more than a reference to the reason, which is in OpenCode's own log
+      // of one that could not be read at all, the list has no more than a reference to the reason, which is in
+      // OpenCode's own log
       const log = readFileSync(path.join(home, '.local', 'share', 'opencode', 'log', 'opencode.log'), 'utf8').split('\n')
-      throw new Error(`a plugin did not load: ${failed.map(p => `${p.source?.path}: ${log.find(l => l.includes(p.state.ref)) ?? p.state.error}`).join('; ')}`)
+      throw new Error(`a plugin did not load: ${failed.map(p => `${p.source?.path}: ${log.find(l => p.state.ref !== undefined && l.includes(p.state.ref)) ?? p.state.error}`).join('; ')}`)
     },
     start: async s => {
       const [providerID, id] = (s.model ?? MODELS.default).split('/')

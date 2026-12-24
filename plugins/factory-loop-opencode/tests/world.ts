@@ -67,7 +67,8 @@ if (program === 'git') {
 }
 let stdin = ''
 try {
-  stdin = fs.readFileSync(0, 'utf8')
+  // the real one reads none, and whoever runs it may leave it open
+  if (program !== 'fabriek-issue-read') stdin = fs.readFileSync(0, 'utf8')
 } catch {
   // it was given none
 }
