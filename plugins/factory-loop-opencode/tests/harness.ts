@@ -67,8 +67,9 @@ export type Answer = { say: string } | { call: string; input: unknown } | { fail
 
 export type Model = {
   url: string
-  // what it has charged so far, in dollars
+  // what it has charged so far, in dollars, and the tokens it did so for
   spent: () => number
+  tokens: () => { input: number; output: number }
 }
 
 // the models of the provider "scripted". OpenCode offers a model named gpt-* the tool `patch`, in the
@@ -111,6 +112,7 @@ async function scriptedModel(reply: (t: Turn) => Answer | Promise<Answer>) {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     spent: () => (answers * (TOKENS.input * PRICE.input + TOKENS.output * PRICE.output)) / 1_000_000,
+    tokens: () => ({ input: answers * TOKENS.input, output: answers * TOKENS.output }),
     close: () => (server.close(), server.closeAllConnections()),
   }
 }

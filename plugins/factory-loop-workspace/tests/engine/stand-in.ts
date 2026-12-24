@@ -12,7 +12,7 @@ import type { AgentStarting, CompanionEvents, CompanionHost, CommandSpec, Host, 
 import { BRANCH, CONFIG, GIT_DIR, MAIN, SLOT, machine } from './machine.ts'
 import type { Agent } from './machine'
 import { scriptLine } from './suite.ts'
-import type { Call, Heard, LoopRig, Result, RulesRig } from './suite'
+import type { Call, Counted, Heard, LoopRig, Result, RulesRig } from './suite'
 
 // as in suite.ts: what the types Claude Code gives a plugin leave out
 declare function setTimeout(fn: () => void, ms: number): number
@@ -84,7 +84,7 @@ export function standIn(o: { loop?: LoopEvents; companion?: CompanionEvents; hea
     plugin: { root: '/plugin' },
   }
 
-  const host: Host = {
+  const host: Host & Counted = {
     ...shared,
     fs: m.fs,
     store: {
@@ -129,6 +129,13 @@ export function standIn(o: { loop?: LoopEvents; companion?: CompanionEvents; hea
         return { stopped: true }
       },
     },
+    spent: {
+      byAgent: async agentId => {
+        const all = adapter.family(agentId)
+        const { input, output } = m.used(all)
+        return { fields: { input_tokens: input, output_tokens: output, cache_read_tokens: 0, cache_creation_tokens: 0, model: all[0]?.model ?? null, cost_usd: m.spent(all) }, problem: null }
+      },
+    },
     tool: { register: async tool => void tools.set(tool.name, tool), nameOf: name => `factory_${name}` },
     command: { register: async command => void commands.set(command.name, command) },
   }
@@ -161,6 +168,8 @@ export function standIn(o: { loop?: LoopEvents; companion?: CompanionEvents; hea
       await r?.started(agent.id)
       return agent
     },
+    // family: whose use counts as the agent's: its own, and that of every agent under it
+    family: (id: string): Agent[] => m.agents.filter(a => a.id === id).concat(m.agents.filter(a => a.parent === id).flatMap(a => adapter.family(a.id))),
     helper: async (parent: Agent, prompt: string): Promise<Agent> => {
       const agent = await adapter.start({ type: 'helper', prompt, parentAgentId: parent.id }, {})
       if ('deny' in agent) throw new Error(agent.deny)
@@ -240,6 +249,7 @@ export function standIn(o: { loop?: LoopEvents; companion?: CompanionEvents; hea
     person: async args => (await adapter.loop.commandRun(host, args)).text,
     title: async () => title,
     spent: m.spent,
+    tokens: m.used,
     interrupt: async agentId => {
       const a = m.agents.find(x => x.id === agentId)
       if (a !== undefined) await m.interrupt(a)

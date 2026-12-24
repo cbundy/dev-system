@@ -18,12 +18,14 @@
     "person-command",
     "title",
     "usage",
+    "tokens",
     "store",
     "store-stop",
     "work-stop",
     "store-kill",
     "work-kill",
     "end-unwatched",
+    "end-told",
     "broken-plugin"
   ],
   "rules": [

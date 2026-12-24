@@ -7,7 +7,7 @@
 // Carried byte for byte by both plugins: suite.ts.
 import type { AgentStatus } from '../../hooks/host'
 import { pause, scriptOf } from './suite.ts'
-import type { Call, Move, Result, Script } from './suite'
+import type { Call, Move, Result, Script, Tokens } from './suite'
 
 export const MAIN = '/work/main'
 export const SLOT = '/work/slot'
@@ -16,7 +16,8 @@ export const CONFIG = '/config'
 export const BRANCH = 'issue-1'
 // this process's /proc/self/stat, which the companion names it by
 const PROC_STAT = `4242 (an engine) S 1 ${Array.from({ length: 48 }, (_, i) => i + 1).join(' ')}`
-// what one answer of a model costs here, in dollars
+// what one answer of a model uses here, in tokens, and costs, in dollars
+export const STEP_TOKENS: Tokens = { input: 100, output: 10 }
 export const STEP_COST = 0.00012
 
 export type Agent = {
@@ -36,6 +37,8 @@ export type Agent = {
   limits: (number | undefined)[]
   // its own work that still runs in the background
   left: number
+  // the answers its model has given it
+  steps: number
 }
 
 type Over = { command?: string; timeoutMs?: number }
@@ -71,7 +74,6 @@ export function machine(above: () => Above, helpers: 'wait' | 'background') {
   const agents: Agent[] = []
   // what each agent has going: stop ends it, the turn and its commands, which write nothing from then on
   const going = new Map<string, { isStopped: boolean; stopped: Promise<typeof STOPPED>; stop: () => void }>()
-  let steps = 0
 
   const goingOf = (a: Agent) => {
     const now = going.get(a.id)
@@ -158,7 +160,7 @@ export function machine(above: () => Above, helpers: 'wait' | 'background') {
   // add: an agent, which does nothing until play. Its prompt says which script it plays.
   function add(a: { type: string; prompt: string; cwd: string; name?: string; model?: string; parent?: string; id?: string }): Agent {
     const { prompt, ...rest } = a
-    const agent: Agent = { id: `agent-${agents.length + 1}`, script: scriptOf(prompt) ?? '', status: 'pending', next: 0, answer: '', results: [], told: [prompt], limits: [], left: 0, ...rest }
+    const agent: Agent = { id: `agent-${agents.length + 1}`, script: scriptOf(prompt) ?? '', status: 'pending', next: 0, answer: '', results: [], told: [prompt], limits: [], left: 0, steps: 0, ...rest }
     agents.push(agent)
     return agent
   }
@@ -213,7 +215,7 @@ export function machine(above: () => Above, helpers: 'wait' | 'background') {
     for (;;) {
       const m: Move = scripts.get(a.script)?.moves[a.next] ?? { do: 'say', text: 'done' }
       a.next++
-      steps++
+      a.steps++
       // a model takes a moment, and an agent that can never finish must not keep everything else waiting
       await pause(5)
       if (m.do === 'hang' || a.next > MOST_STEPS) {
@@ -252,6 +254,13 @@ export function machine(above: () => Above, helpers: 'wait' | 'background') {
     if (a.status !== 'running') void play(a)
   }
 
+  const stepsOf = (some: Agent[]) => some.reduce((sum, a) => sum + a.steps, 0)
+
+  // used: the tokens of these agents, all of them when none are given
+  function used(some = agents): Tokens {
+    return { input: stepsOf(some) * STEP_TOKENS.input, output: stepsOf(some) * STEP_TOKENS.output }
+  }
+
   function halt(a: Agent) {
     going.get(a.id)?.stop()
     a.left = 0
@@ -266,7 +275,8 @@ export function machine(above: () => Above, helpers: 'wait' | 'background') {
     add,
     play,
     message,
-    spent: () => steps * STEP_COST,
+    used,
+    spent: (some = agents) => stepsOf(some) * STEP_COST,
     playing: (script: string) => agents.find(a => a.script === script),
     // interrupt: the agent's turn stops where it is
     interrupt: async (a: Agent) => {

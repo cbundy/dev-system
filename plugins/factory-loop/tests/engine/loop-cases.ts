@@ -250,6 +250,24 @@ export const loopCases: readonly Case<LoopRig>[] = [
     },
   },
   {
+    id: 'tokens',
+    what: 'the tokens and the cost reported for an agent are what the model service counted for it and its helper, and for nobody else',
+    run: async e => {
+      await ended(e, await started(e, { name: 'before', moves: [{ do: 'say', text: 'not counted' }] }))
+      const [tokens0, spent0] = [e.tokens(), e.spent()]
+      const helper: Script = { name: 'counted-too', moves: [{ do: 'write', path: 'a.txt', text: 'a' }, { do: 'say', text: 'helped' }] }
+      const id = await started(e, { name: 'counted', moves: [{ do: 'helper', script: helper }, { do: 'say', text: 'my helper works' }, { do: 'say', text: 'all done' }] })
+      await ended(e, id)
+      const [tokens, spent] = [e.tokens(), e.spent() - spent0]
+      check((await e.told('counted-too')).length > 0, 'its helper never worked')
+      const { spent: counted, session } = e.host()
+      const { fields, problem } = await counted.byAgent(id, { session: await session.id(), cwd: e.main }, {})
+      same(problem, null, 'what it says it does not know')
+      same([fields.input_tokens, fields.output_tokens], [tokens.input - tokens0.input, tokens.output - tokens0.output], 'the tokens, in and out')
+      check(Math.abs((fields.cost_usd ?? 0) - spent) < spent / 1000, `it reports a cost of ${fields.cost_usd}, and the service charged ${spent}`)
+    },
+  },
+  {
     id: 'store',
     what: 'what the loop stores reads back the same, and a deleted key is gone',
     run: async e => {
@@ -288,6 +306,22 @@ export const loopCases: readonly Case<LoopRig>[] = [
       }
       same(await e.restart('kill', { meanwhile }), null, 'the plugin after the restart')
       await onlyEnd(e, id, 'done alone')
+    },
+  },
+  {
+    id: 'end-told',
+    what: 'an end that the loop was told of is not told again after the engine is killed and started again, and the agent\'s next one comes once',
+    run: async e => {
+      const id = await started(e, { name: 'told', moves: [{ do: 'say', text: 'first' }, { do: 'say', text: 'second' }] })
+      await onlyEnd(e, id, 'first')
+      same(await e.restart('kill'), null, 'the plugin after the restart')
+      check((await e.host().agent.list()).some(a => a.id === id), 'the loop does not find its agent again')
+      await pause(A_MOMENT)
+      same(endsOf(e, id).length, 1, 'how often the loop was told')
+      same(await e.host().session.send({ to: { agentId: id }, text: 'one more thing' }), { isDelivered: true }, 'the answer')
+      await ended(e, id, 2)
+      await pause(A_MOMENT)
+      same(endsOf(e, id).map(x => x.answer), ['first', 'second'], 'the ends the loop was told')
     },
   },
   {
@@ -350,6 +384,8 @@ export const faults: Record<string, (s: StandIn) => void> = {
   },
   title: ({ adapter: { host } }) => void (host.session.rename = async () => undefined),
   usage: ({ adapter: { host } }) => void (host.session.usage = async () => ({ rateLimits: [] })),
+  // its helper's are left out
+  tokens: ({ adapter, machine }) => void (adapter.family = id => machine.agents.filter(a => a.id === id)),
   store: ({ adapter: { host } }) => void (host.store.delete = async () => undefined),
   'store-stop': forgets,
   'store-kill': forgets,
@@ -363,6 +399,14 @@ export const faults: Record<string, (s: StandIn) => void> = {
     adapter.back = async b => ((isBack = false), back(b))
     adapter.load = async () => ((isBack = true), load())
     adapter.ended = async (a, reason) => (isBack ? tell(a, reason) : undefined)
+  },
+  // which ends it has told is lost with the engine
+  'end-told': ({ adapter, machine }) => {
+    const { load } = adapter
+    adapter.load = async () => {
+      await load()
+      for (const a of machine.agents) await adapter.ended(a, 'answer')
+    }
   },
   'broken-plugin': ({ adapter }) => {
     const { back } = adapter
