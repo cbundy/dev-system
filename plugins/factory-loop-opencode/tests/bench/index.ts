@@ -31,7 +31,7 @@ export default {
     // the factory's own agents are not these (issue #1412). These may do all they are offered, so that
     // only the adapter can refuse, and webfetch is what a person would be asked about (the move `ask`)
     await ctx.agent.transform(agents => {
-      for (const [id, mode] of [['builder', 'primary'], ['reviewer', 'primary'], ['helper', 'subagent']] as const) {
+      for (const [id, mode] of [['builder', 'primary'], ['reviewer', 'primary'], ['factory', 'primary'], ['helper', 'subagent']] as const) {
         agents.update(id, agent => {
           agent.mode = mode
           agent.description = `the engine checks' ${id}`
