@@ -21,7 +21,6 @@ const SOURCES = Object.fromEntries(
     .filter((f) => f.endsWith(".ts"))
     .map((f) => [f, fs.readFileSync(path.join(HOOKS, f), "utf8")]),
 );
-const EXEC = SOURCES["exec.ts"];
 // the v2 rule layer (docs/factory-loop/v2/SPEC.md): its sources and its vocabulary
 const V2_SOURCES = Object.fromEntries(
   fs
@@ -108,10 +107,10 @@ test("every control op of v2 SPEC 13.4.3 is in the skill's owner chat", () => {
   }
 });
 
-test("the skill quotes the pointer that ends every wake (exec.ts WAKE_POINTER)", () => {
-  const m = EXEC.match(/export const WAKE_POINTER = '([^']+)'/);
-  assert.ok(m !== null, "exec.ts: WAKE_POINTER not found");
-  const pointer = m[1];
+test("the skill quotes the pointer that ends every wake (prompts.ts wakePointer)", async () => {
+  const { wakePointer } = await import(path.join(HOOKS, "prompts.ts"));
+  const { CLAUDE_WORDS } = await import(path.join(HOOKS, "claude-words.ts"));
+  const pointer = wakePointer(CLAUDE_WORDS);
   assert.ok(SKILL.includes(pointer), `SKILL.md does not quote the wake pointer line: ${pointer}`);
   // and the pointer names this skill
   const name = SKILL.match(/^name:\s*(\S+)/m)[1];

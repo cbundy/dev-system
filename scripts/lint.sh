@@ -13,7 +13,8 @@
 # a node shebang under the directories above (images/base/fabriek-evaluate,
 # plugins/factory-loop/bin/factory-answer).
 #
-# It also fails when a generated skill is stale (`node scripts/build-skills.js --check`), when the
+# It also fails when a generated skill is stale (`node scripts/build-skills.js --check`), when an agent or a
+# skill of the factory loop is not what its source makes (`node scripts/build-agents.js --check`), when the
 # factory event docs, version lock or shapes are stale or a schema breaks the authoring or bump
 # rules (`node scripts/build-event-docs.js --check`), when a factory database migration is not
 # expand-only (`node scripts/migration-lint.js`; docs/factory-db.md "Schema compatibility"), when a
@@ -78,6 +79,13 @@ checked=$((checked + 1))
 # Its success line goes nowhere; a stale skill is reported on stderr.
 if ! node scripts/build-skills.js --check > /dev/null; then
   fail "generated skills out of date (run npm run build:skills)"
+fi
+
+# The factory loop's agents and skills, for Claude Code and for OpenCode (scripts/build-agents.js), must
+# match their sources.
+checked=$((checked + 1))
+if ! node scripts/build-agents.js --check > /dev/null; then
+  fail "the factory loop's agents or skills are out of date (see above; run npm run build:agents)"
 fi
 
 # Factory event docs, version lock and shapes (scripts/build-event-docs.js) must match their

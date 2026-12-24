@@ -108,9 +108,6 @@ export function answerPath(loopDir: string, key: string): string {
 // The answer script under the plugin's root (#561): agents record their answer with it.
 export const ANSWER_SCRIPT = 'bin/factory-answer'
 
-// The last line of every wake prompt (skills/judge/SKILL.md answers by it).
-export const WAKE_POINTER = 'Answer with the factory-loop:judge skill.'
-
 // The loop dir's files that only grow (v2 SPEC 13.11.6): spawn records, saved answers, old respond logs,
 // recorded states and the decision logs, kept as long as the ledger keeps entries (7 days).
 export const LOOP_FILES_KEEP_DAYS = 7

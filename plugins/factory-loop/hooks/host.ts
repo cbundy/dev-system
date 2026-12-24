@@ -95,6 +95,8 @@ export type Host = SharedHost & {
     // session to be idle; drop: why the engine let the prompt go
     submit: (prompt: { text: string }) => Promise<{ drop?: string }>
   }
+  // what the loop's texts call the engine's own things
+  words: EngineWords
   agent: {
     list: () => Promise<{ id: string; type: string; status: AgentStatus }[]>
     // resolves once the agent started; its answer comes as its turnEnded. deny: why it did not start
@@ -195,6 +197,47 @@ export type CommandSpec = {
   // it runs at once, also while a turn does
   immediate?: true
 }
+
+// EngineWords: what the loop writes where a text names a thing of the engine's own, or says how the engine
+// has it done. Its prompts, wakes and messages take them from here; the agents and the skills are made with
+// the same ones (scripts/build-agents.js).
+export type EngineWords = {
+  // the skill that says how to answer a wake, by the name the model asks for it
+  judge: string
+  // the tool that runs a command, and the one that starts a sub-agent
+  shell: string
+  subagents: string
+  // what of the engine itself an agent could start by accident, and never may
+  sessions: string
+  // how an agent waits for a sub-agent of its own: a sentence
+  waiting: string
+  // what an agent runs in the foreground, and the way to the background that it leaves alone
+  foreground: string
+  background: string
+  // a second temp folder that an agent would write to by itself, as ` and not in <folder>`; '' for none
+  otherScratch: string
+  // the companion by name, and what the owner does when it did not load; absent: enables that plugin
+  // (v2/workspace.ts)
+  companion: string
+  loadCompanion?: string
+  answer: {
+    // what records an agent's answer: `the answer script`
+    by: string
+    // the same, as a message tells an agent to use it
+    at: (place: AnswerPlace) => string
+    // how to record an answer like `json`, as the lines after `When you have decided, `, and what comes next
+    how: (place: AnswerPlace, json: string) => string[]
+    then: string
+    // how to record a design brief, for which a draft may be written to `draft`
+    brief: (place: AnswerPlace, draft: string) => string[]
+    // the same for other long texts, as `, with ...`; '' when nothing is special about them
+    longTexts: string
+  }
+}
+
+// AnswerPlace: the answer script and the file that this one answer goes to, both absolute paths. An engine
+// that takes answers another way needs neither.
+export type AnswerPlace = { bin: string; file: string }
 
 // --- the events -----------------------------------------------------------------------------------
 

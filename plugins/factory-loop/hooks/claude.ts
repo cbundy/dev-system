@@ -13,6 +13,7 @@ import { CLAUDE_MODELS } from './claude-models'
 import { spentIn } from './claude-spent'
 import { resuming } from './driver-state'
 import type { Host } from './host'
+import { CLAUDE_WORDS } from './claude-words'
 import { loop } from './register'
 import { INTAKE_AGENT } from './v2/intake'
 import { STEP_AGENT } from './v2/types'
@@ -79,6 +80,7 @@ export function hostOf($: EngineInterface): Host {
       },
     },
     prompt: { submit: prompt => $.prompt.submit(prompt) },
+    words: CLAUDE_WORDS,
     agent: {
       list: () => $.agent.list(),
       spawn: ({ type, ...agent }) => $.agent.spawn({ subagentType: type, ...agent }),

@@ -438,7 +438,7 @@ const design: StepModule = {
     const r = recordOf(ctx, action)
     if (typeof r === 'string') return r
     // a reader applies no leftovers patch: it changes nothing in its slot
-    const prompt = designPrompt({ ...workInput(ctx, action, r, place), leftovers: null, inFlight: inFlightOf(ctx.state, r.issue) })
+    const prompt = designPrompt({ ...workInput(ctx, action, r, place), leftovers: null, inFlight: inFlightOf(ctx.state, r.issue) }, ctx.rt.words)
     // the owner notes of the step, which an upstream answer's `note` authority is checked against (upstream-answer.mjs)
     const data = { ownerNotes: action.notes.filter(n => n.startsWith(OWNER_PREFIX)).map(n => n.slice(OWNER_PREFIX.length)) }
     const pick = chosen(ctx, r.issue, 'designerModel')
@@ -495,7 +495,7 @@ const build: StepModule = {
         return err instanceof Error ? err.message : String(err)
       }
     }
-    return { prompt: buildPrompt(workInput(ctx, action, r, place)), model: m, data: null }
+    return { prompt: buildPrompt(workInput(ctx, action, r, place), ctx.rt.words), model: m, data: null }
   },
   result: buildResult,
   says: says('result', ['cannot']),
@@ -508,7 +508,7 @@ const fix: StepModule = {
     const r = recordOf(ctx, action)
     if (typeof r === 'string') return r
     const input = fixInput(ctx, action, r, place)
-    return { prompt: fixPrompt(input), model: chosen(ctx, r.issue, 'fixerModel')?.model ?? model(modelLabelOf(ctx.state, r.issue, ctx.rt.models)), data: input.findings.length === 0 ? null : { findings: input.findings } }
+    return { prompt: fixPrompt(input, ctx.rt.words), model: chosen(ctx, r.issue, 'fixerModel')?.model ?? model(modelLabelOf(ctx.state, r.issue, ctx.rt.models)), data: input.findings.length === 0 ? null : { findings: input.findings } }
   },
   result: fixResult,
   says: says('result', ['declined', 'unchanged']),

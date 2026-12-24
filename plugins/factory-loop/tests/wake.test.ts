@@ -4,15 +4,14 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { S } from '../hooks/driver-state'
-import { WAKE_POINTER } from '../hooks/exec'
 import type { ActIo, Exec, ExecCtx } from '../hooks/exec'
 import { exhausted, finish } from '../hooks/ledger'
 import type { Runtime } from '../hooks/observe'
 import type { Action, LedgerEntry, State, WakeKind } from '../hooks/types'
 import {
-  ANSWER_TOOL,
   WAKE_SUMMARY_MAX,
   allowedDecisions,
+  answerSpec,
   answerTool,
   checkAnswer,
   expireWakes,
@@ -26,12 +25,13 @@ import {
   wakeLine,
 } from '../hooks/wake'
 import type { WakeAction, WakeUpdate } from '../hooks/wake'
-import { DEVICE, MIN, NOW, OTHER, PLUGIN_ROOT, brief, config, entry, find, keys, mine, review, run, state, withLedger } from './fixtures'
+import { DEVICE, MIN, NOW, OTHER, PLUGIN_ROOT, WAKE_POINTER, brief, config, entry, find, keys, mine, review, run, state, withLedger } from './fixtures'
 
 const REPO = 'cbundy/dev-system'
 const LOOP_DIR = '/cfg/factory-loop/cbundy__dev-system'
 const CFG = config({ mode: 'act' })
 const RUN47 = '01M4RQ0047AAAA'
+const ANSWER_TOOL = answerSpec()
 
 function runtime(): Runtime {
   return {

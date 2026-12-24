@@ -482,7 +482,7 @@ export async function observeV2(input: ObserveV2Input): Promise<{ v2: V2State; h
   // the tripwire's base moves only past a read with nothing left untold (10.7)
   cache.checkoutBase = checkoutBaseOf(cache.checkoutBase, state.checkout, state.ledger, now)
   // the workspace rail: does the companion run in this session and process (10.9)
-  const workspace = rt.workspace === undefined ? undefined : await readWorkspace(input.io, rt.loopDir, rt.workspace.session, rt.workspace.process, now)
+  const workspace = rt.workspace === undefined ? undefined : await readWorkspace(input.io, rt.loopDir, rt.workspace.session, rt.workspace.process, now, rt.words)
   const v2: V2State = {
     sources,
     records,

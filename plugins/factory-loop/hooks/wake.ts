@@ -8,9 +8,9 @@
 // replay harness drive it without the engine. What must survive a reload is on the wake's ledger
 // entry: its id (wakeId), the turn it started (turnId), whether its reminder went out
 // (reminded), and its first line (summary), which the reminder repeats.
-import type { ToolSpec } from './host'
-
-import { WAKE_POINTER } from './exec'
+import { CLAUDE_WORDS } from './claude-words'
+import type { EngineWords, ToolSpec } from './host'
+import { wakePointer } from './prompts'
 import { SESSION_STOPPED, clearHeld, markHeld } from './session-hold'
 import type { Executor } from './exec'
 import type { Action, ActionKind, Config, LedgerEntry, LedgerStatus, Ms, Outcome, WakeKind } from './types'
@@ -72,9 +72,9 @@ export function wakeLine(action: WakeAction, id: string, repo: string): string {
 
 // wakePrompt: the first line, each detail as its own plain-text line (a value with line breaks
 // becomes several), then the skill pointer as the last line (v2 SPEC 13.8.1).
-export function wakePrompt(first: string, details: readonly string[]): string {
+export function wakePrompt(first: string, details: readonly string[], w: EngineWords = CLAUDE_WORDS): string {
   const lines = details.flatMap(d => d.split(/\r?\n/)).filter(l => l.trim() !== '')
-  return [first, ...lines, WAKE_POINTER].join('\n')
+  return [first, ...lines, wakePointer(w)].join('\n')
 }
 
 // lineSummary: the first line as the running entry's summary, which a reminder repeats after a
@@ -96,7 +96,7 @@ const wake: Executor = async (ctx, action) => {
   const details = [...action.context]
   try {
     // only a confirmed delivery ends a hold: a prompt taken as queued may still be dropped (driver-io.ts)
-    if ((await ctx.io.submit(wakePrompt(first, details))) !== 'queued') clearHeld(await ctx.io.now())
+    if ((await ctx.io.submit(wakePrompt(first, details, ctx.rt.words))) !== 'queued') clearHeld(await ctx.io.now())
   } catch (err) {
     if (SESSION_STOPPED.test(String(err))) markHeld(await ctx.io.now(), `${action.key}: ${String(err).slice(0, 200)}`)
     return { status: 'skipped', summary: `submit failed: ${String(err).slice(0, 200)}` }
@@ -340,7 +340,7 @@ export function reminderLine(entry: LedgerEntry, repo: string): string {
 // turn belonged to: a tell is delivered once its turn said something (D-25); a judge or task
 // that is still open gets exactly one reminder, which repeats why its answer was refused, and
 // after that waits for its timeout (v2 SPEC 13.8.2, 13.10 item 8).
-export function onTurnComplete(ledger: readonly LedgerEntry[], turn: TurnEnd, repo: string): TurnOutcome {
+export function onTurnComplete(ledger: readonly LedgerEntry[], turn: TurnEnd, repo: string, w?: EngineWords): TurnOutcome {
   const out: TurnOutcome = { updates: [], prompts: [], problems: [] }
   if (turn.agentId !== undefined) return out
   const parsed = parseAnswers(turn.answer)
@@ -373,7 +373,7 @@ export function onTurnComplete(ledger: readonly LedgerEntry[], turn: TurnEnd, re
     }
     out.updates.push({ key: entry.key, status: 'running', reminded: true })
     const why = refused.slice(0, REFUSALS_SHOWN).map(p => `not accepted: ${p}`)
-    out.prompts.push(wakePrompt(reminderLine(entry, repo), why))
+    out.prompts.push(wakePrompt(reminderLine(entry, repo), why, w))
   }
   return out
 }
@@ -432,15 +432,15 @@ export function orphanedWakes(ledger: readonly LedgerEntry[], session: string, l
 
 // --- the answer tool (v2 SPEC 13.8.2, D-04) --------------------------------------------------------
 
-// The answer tool: the same answer as the block. The block is the primary channel (a
+// answerSpec: the answer tool: the same answer as the block. The block is the primary channel (a
 // turn that starts during a plugin reload lacks the tool), so the tool waits behind ToolSearch
 // and costs the prompt nothing.
-export const ANSWER_TOOL: ToolSpec = {
+export const answerSpec = (w: EngineWords = CLAUDE_WORDS): ToolSpec => ({
   name: 'answer',
   description:
     "Answer the factory loop's open JUDGE or TASK wake, as the ANSWER block in your final message " +
     'does (send one or the other, never both). id: the wake line\'s id= value; decision: one the ' +
-    'factory-loop:judge skill allows for that wake; reason and instructions: one line each; fields: ' +
+    `${w.judge} skill allows for that wake; reason and instructions: one line each; fields: ` +
     "judge report's object { brief, created, pendingDecision }.",
   inputSchema: {
     type: 'object',
@@ -455,7 +455,7 @@ export const ANSWER_TOOL: ToolSpec = {
     additionalProperties: false,
   },
   isDeferred: true,
-}
+})
 
 export type ToolReply = { ok: boolean; text: string; update: WakeUpdate | null }
 

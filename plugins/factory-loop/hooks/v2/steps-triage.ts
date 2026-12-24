@@ -135,7 +135,7 @@ const triage: StepModule = {
   spawn: async (ctx, action, place) => {
     const input = triageInput(ctx, action, place)
     if (typeof input === 'string') return input
-    return { prompt: triagePrompt(input), model: ctx.rt.config.triageModel, data: null }
+    return { prompt: triagePrompt(input, ctx.rt.words), model: ctx.rt.config.triageModel, data: null }
   },
   result: async (_ctx, _record, answer) => triageResult(answer),
 }

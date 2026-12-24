@@ -50,8 +50,9 @@ export function processIdOf(stat: string | null): string | undefined {
 }
 
 // What the rail read for this session and this process (null: its id is unknown): the handshake
-// is there, names both, and is fresh, or why not (sources-workspace.ts workspaceRead).
-export type WorkspaceRead = { session: string; process: string | null } & ({ ok: true; version: string | null } | { ok: false; why: string })
+// is there, names both, and is fresh, or why not (sources-workspace.ts workspaceRead). fix: what the owner
+// does then, where the engine has words of its own for it.
+export type WorkspaceRead = { session: string; process: string | null } & ({ ok: true; version: string | null } | { ok: false; why: string; fix?: string })
 
 // workspaceHold: why a record's step may not start: an agent step while the rail fails. null: it
 // may (the rail passed, or was not read).
@@ -72,6 +73,7 @@ export function workspaceTell(ctx: V2Ctx): void {
     return
   }
   const key = `tell:workspace:${`${w.session}/${w.process ?? 'unknown'}`.replace(/[^A-Za-z0-9._-]/g, '_')}`
-  const context = [w.why, 'Enable the factory-loop-workspace plugin beside factory-loop in this workspace, then restart the session. Until then no agent step starts.']
+  const fix = w.fix ?? 'Enable the factory-loop-workspace plugin beside factory-loop in this workspace, then restart the session.'
+  const context = [w.why, `${fix} Until then no agent step starts.`]
   want(ctx, wake('tell', 'workspace', key, 'O2', null, { session: w.session }, context))
 }

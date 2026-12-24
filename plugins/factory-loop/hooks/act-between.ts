@@ -160,7 +160,7 @@ export async function wakeStarted(env: ActEnv, said: string, turnId: string): Pr
 // pings when a wake moved.
 export async function wakeEnded(env: ActEnv, turn: TurnEnd): Promise<{ moved: boolean; prompts: string[]; problems: string[] }> {
   const now = await env.io.now()
-  const out = onTurnComplete(env.live.ledger, turn, env.rt.repo)
+  const out = onTurnComplete(env.live.ledger, turn, env.rt.repo, env.rt.words)
   const moved = out.updates.flatMap(u => transition(env.live, l => finish(l, u.key, u, now)))
   if (moved.length > 0) {
     await env.save()

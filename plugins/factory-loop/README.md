@@ -29,11 +29,12 @@ through its executor, starts its agents (its own, `agents/`), and wakes the mode
 | The act step and the ledger | `hooks/act.ts`, `hooks/ledger.ts`, `hooks/exec.ts` | done |
 | Executors: commands, the rollout read, v2's effects and agent steps, prompts and reply parsers | `hooks/act-cli.ts`, `hooks/act-merge.ts`, `hooks/v2/act-*.ts`, `hooks/v2/steps*.ts`, `hooks/prompts.ts` | done |
 | Wakes and the answer tool | `hooks/wake.ts` | done |
-| The loop's agent definitions | `agents/` | done |
+| The loop's agent definitions, one source for each engine's form | `src/agents/`; generated: `agents/` here and in [factory-loop-opencode](../factory-loop-opencode/README.md) | done |
+| What the texts call the engine's own tools and commands | `hooks/host.ts` (`EngineWords`), `hooks/claude-words.ts` | done |
 | The answer script and the contract it shares with the loop (a temporary workaround, D-74) | `bin/factory-answer`, `hooks/contract.mjs` | done; not yet run by real agents |
 | Safety rails | `hooks/rails.ts` | done |
 | `/factory` and the control tool | `hooks/control.ts` | done |
-| The judge skill | `skills/judge/SKILL.md` | drafted; not yet tried on a real wake |
+| The judge skill, generated the same way, as `foreman` is | `src/skills/judge.md`; generated: `skills/judge/SKILL.md` | drafted; not yet tried on a real wake |
 | `--once` watcher modes, the `loop` event state | `features/src/callum-tools/`, `images/base/callum-flow-event` (repo root) | done; ship in the next base image release |
 | Tests | [tests/](tests/) | scenarios with the plan's properties on every plan, parsers, each executor, the rails, the driver in the engine's test host, the answer contract the script shares, and one issue from claim to merge |
 | Replay harness | `scripts/factory-loop-replay.js` (repo root) | done; writes only to the `--out` folder it is given |

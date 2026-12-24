@@ -23,7 +23,7 @@ import { designOf, legacyDecision } from '../hooks/v2/rules-work'
 import { childKey, entryKey, lifeOf, prepareKey, reviewKey, stepKey, transitionKey, upstreamKey, upstreamMarker } from '../hooks/v2/keys'
 import { emptyV2State } from '../hooks/v2/observe'
 import { planV2 } from '../hooks/v2/plan'
-import { COMMAND_RULE, FOREGROUND_RULE, TEST_POLICY, buildPrompt, checkId, checkIdsOf, checkNote, designPrompt, fixPrompt, neutralBody } from '../hooks/v2/prompts-work'
+import { TEST_POLICY, buildPrompt, checkId, checkIdsOf, checkNote, designPrompt, fixPrompt, neutralBody } from '../hooks/v2/prompts-work'
 import type { FixInput, WorkInput } from '../hooks/v2/prompts-work'
 import { fixWhyOf } from '../hooks/v2/rules-agent'
 import { stepAnswerPath, stepAnswered, stepExecutor, stepRecorded } from '../hooks/v2/steps'
@@ -31,7 +31,7 @@ import { designResult, errorFindings, routedModel } from '../hooks/v2/steps-work
 import { madeRecord } from '../hooks/v2/table'
 import { SLOT_STATES } from '../hooks/v2/types'
 import type { AgentStep, IssueRecord, IssueState, Lease, StepResult, V2State } from '../hooks/v2/types'
-import { DEVICE, MIN, NOW, PLUGIN_ROOT, config, entry, issue, state as baseState } from './fixtures'
+import { COMMAND_RULE, DEVICE, FOREGROUND_RULE, MIN, NOW, PLUGIN_ROOT, config, entry, issue, state as baseState } from './fixtures'
 import { LOOP_DIR, REPO, TOOLS } from './host'
 
 const HOUR = 60 * MIN
