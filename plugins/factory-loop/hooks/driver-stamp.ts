@@ -5,8 +5,7 @@
 // checked and the owner gets one notice through $.prompt.submit. A dry run writes nothing: no
 // GitHub write, no event, no store entry, no ledger change; its only record is one local
 // decision-log line.
-import type { EngineInterface } from 'claude-code'
-
+import type { Host } from './host'
 import type { Runtime } from './observe'
 import { INTAKE_AGENT, STAMP_TIMEOUT_MS, parseIntakeAnswer, readIssue, stampNotice, startingText, topLevelListing } from './v2/intake'
 
@@ -29,7 +28,7 @@ export function startStamp(rt: Runtime, issue: number, now: number): string {
 
 // finish: the stamp's end, once: out of the map, its timer cancelled, the notice submitted and one line
 // in the decision log. A stamp already finished is left alone.
-async function finish($: EngineInterface, run: Stamp, result: IntakeResult | null, why = ''): Promise<void> {
+async function finish($: Host, run: Stamp, result: IntakeResult | null, why = ''): Promise<void> {
   if (S.stamping.get(run.issue) !== run) return
   S.stamping.delete(run.issue)
   run.cancel()
@@ -49,7 +48,7 @@ function defaultBranch(): string | null {
 }
 
 // stampJob: the background job (S.stampJob is set in ensure, with the loop's own $). It never throws.
-export async function stampJob($: EngineInterface, rt: Runtime, run: Stamp): Promise<void> {
+export async function stampJob($: Host, rt: Runtime, run: Stamp): Promise<void> {
   try {
     const io = actIo($)
     const exec = (argv: string[]) => io.run(argv, { cwd: rt.cwd, env: rt.env, timeoutMs: 60_000 })
@@ -70,7 +69,7 @@ export async function stampJob($: EngineInterface, rt: Runtime, run: Stamp): Pro
 
 // stampEnded: a turn.complete of an agent: when it is a stamp's reader, its notice goes out and true
 // comes back (the ledger never sees it); any other agent gets false.
-export async function stampEnded($: EngineInterface, e: { agentId: string; answer: string; reason: string }): Promise<boolean> {
+export async function stampEnded($: Host, e: { agentId: string; answer: string; reason: string }): Promise<boolean> {
   const run = [...S.stamping.values()].find(r => r.agentId === e.agentId)
   if (run === undefined) return false
   if (e.reason !== 'answer') await finish($, run, null, `the reader's turn ended without an answer (${e.reason})`)

@@ -161,7 +161,10 @@ The loop reads these sources each pass, and no `runs` source (no-mistakes run da
 The loop's code is split so that no file grows large. The root of `plugins/factory-loop/hooks/` holds
 the foundation (section 13) and the glue:
 
-- **Registration and passes.** `register.ts` (the plugin entry), `passes.ts`, `pass-summary.ts`
+- **The engine.** `host.ts` holds the loop's own types for what it asks of the engine it runs in and
+  what the engine tells it; `claude.ts` (the plugin entry) is the Claude Code adapter, the one file that
+  imports `claude-code` and spells the names only Claude Code has.
+- **Events and passes.** `register.ts` (the loop's answer to each event), `passes.ts`, `pass-summary.ts`
   and the `driver-*.ts` modules (`driver-pass`, `driver-state`, `driver-store`, `driver-io`,
   `driver-controls`, `driver-between`, `driver-pass-log`).
 - **Observe.** `observe.ts` with `observe-github.ts` and `observe-milestone.ts`, `derive.ts`,
@@ -2637,8 +2640,9 @@ every passEveryMs (60 s), or at once when pinged:
 - **Observe and act are thin.** Adapters turn CLI output into typed values; executors turn
   actions into CLI calls, agent spawns or wakes, and record outcomes. Neither decides anything.
   The pass driver (`register.ts` and the `driver-*.ts` modules beside it) is the only code that
-  holds the engine (`$`); `act.ts` dispatches each action kind to its one executor (`act-cli.ts`,
-  `act-merge.ts`, `wake.ts` and v2's `hooks/v2/act-*.ts`, 2.2).
+  holds the engine (`$`, a `Host` of `host.ts` that the engine's adapter, `claude.ts`, builds);
+  `act.ts` dispatches each action kind to its one executor (`act-cli.ts`, `act-merge.ts`, `wake.ts`
+  and v2's `hooks/v2/act-*.ts`, 2.2).
 - **Modes.** `off` (nothing runs), `observe` (observe, plan and log; execute nothing; the
   default) and `act`. A kill-switch file forces `off` within one pass (section 13.11). An act-mode
   pass that a rail holds back runs exactly as observe mode does.

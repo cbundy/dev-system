@@ -24,7 +24,8 @@ through its executor, starts its agents (its own, `agents/`), and wakes the mode
 | The decision table | `hooks/v2/` (the rules) and `hooks/foundation.ts` (what they share), pure | done |
 | Parsers, event derivation, state assembly | `hooks/parse.ts`, `hooks/derive.ts`, `hooks/state.ts` | done, pure |
 | Observe adapters | `hooks/observe.ts` | done; running as a shadow in `spike-reconcile-mod` |
-| The pass driver: the store, the scheduler, the decision log, the hooks | `hooks/register.ts` | done |
+| The pass driver: the store, the scheduler, the decision log, the session's events | `hooks/register.ts`, `hooks/driver-*.ts` | done |
+| What the loop asks of its engine, and the Claude Code adapter that provides it | `hooks/host.ts`, `hooks/claude.ts` | done |
 | The act step and the ledger | `hooks/act.ts`, `hooks/ledger.ts`, `hooks/exec.ts` | done |
 | Executors: commands, the rollout read, v2's effects and agent steps, prompts and reply parsers | `hooks/act-cli.ts`, `hooks/act-merge.ts`, `hooks/v2/act-*.ts`, `hooks/v2/steps*.ts`, `hooks/prompts.ts` | done |
 | Wakes and the answer tool | `hooks/wake.ts` | done |

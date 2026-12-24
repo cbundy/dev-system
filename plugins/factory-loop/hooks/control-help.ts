@@ -89,8 +89,8 @@ export const MEANING: Record<OpName, string> = {
 }
 
 // helpText: `/factory help`, in the shape of a command's --help, built from the same table the
-// parser checks, so the two cannot drift.
-export function helpText(): string {
+// parser checks, so the two cannot drift. tool: what the model calls the control tool.
+export function helpText(tool = 'control'): string {
   const rows: [string, string][] = [...OPS.map(name => [USAGE[name], MEANING[name]] as [string, string]), [HELP_USAGE, 'this list; help config lists every setting config set accepts, with its default']]
   const width = Math.max(...rows.map(([usage]) => usage.length)) + 2
   return [
@@ -103,6 +103,6 @@ export function helpText(): string {
     '',
     'In a resume note, type " as \\" and \\ as \\\\. A note op keeps its text as typed.',
     'N is an issue number, with or without #; a list takes spaces or commas. In chat, the model sets',
-    'the same ops through mcp__factory-loop__control with { "op": "<op>" }.',
+    `the same ops through ${tool} with { "op": "<op>" }.`,
   ].join('\n')
 }

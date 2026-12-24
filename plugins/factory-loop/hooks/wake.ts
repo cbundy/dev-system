@@ -432,7 +432,7 @@ export function orphanedWakes(ledger: readonly LedgerEntry[], session: string, l
 
 // --- the answer tool (v2 SPEC 13.8.2, D-04) --------------------------------------------------------
 
-// mcp__factory-loop__answer: the same answer as the block. The block is the primary channel (a
+// The answer tool: the same answer as the block. The block is the primary channel (a
 // turn that starts during a plugin reload lacks the tool), so the tool waits behind ToolSearch
 // and costs the prompt nothing.
 export const ANSWER_TOOL: ToolSpec = {

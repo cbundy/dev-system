@@ -1,12 +1,11 @@
 // The owner's controls (v2 SPEC 13.4.3, D-38): /factory, the control tool and the answer tool, and
 // ensure, which starts the driver once per module load.
-import type { EngineInterface } from 'claude-code'
-
+import type { Host } from './host'
+import type { PassSummary } from '../types'
 import { commandOf } from './act'
 import type { ActEnv } from './act'
 import { retried, wakeAnswered } from './act-between'
 import type { Claim } from './act-between'
-import { hostOf } from './claude'
 import { DEFAULT_CONFIG } from './config'
 import { viewOf } from './config-view'
 import { CONTROL_TOOL, FACTORY_COMMAND, controlTool, issuesOf, retryText, runOp } from './control'
@@ -17,17 +16,13 @@ import { opLanded, parkedOf } from './v2/ops'
 import { noteWritten, notingIo } from './v2/store'
 import { restartCheck } from './update-check'
 import { ANSWER_TOOL } from './wake'
-import { actIo, acting, configDir, fileIo, killed, runtime, v2StoreIo } from './driver-io'
+import { actIo, acting, fileIo, killed, runtime, v2StoreIo } from './driver-io'
 import { hookEnv, noteConfigOp, persist } from './driver-store'
 import { rearm, request } from './driver-pass'
 import { startStamp, stampJob } from './driver-stamp'
 import { afterwards, bounded, held, hook, kept, later, lateDrop } from './driver-between'
 import type { OpAnswer } from './driver-between'
 import { FIRST_PASS_AFTER_MS, S, live, liveV2 } from './driver-state'
-
-// the last pass's summary (types/index.d.ts): the engine's validator reads a state reference only
-// when it is a literal const of the file that uses it, so driver-pass.ts spells the same one
-const lastPassRef = { plugin: 'factory-loop', key: 'lastPass' } as const
 
 export const OP_LATE: OpAnswer = { ok: false, text: 'factory-loop: the op could not run in time; nothing was changed.' }
 
@@ -39,17 +34,18 @@ export const OP_UNSURE: OpAnswer = { ok: false, text: 'factory-loop: the op was 
 // decision-log line once it has its answer; retry clears the issue's exhausted entries in the
 // live ledger at once. An op that landed with the loop acting before or after it is an intervention of the
 // op's origin, person or judge (act-events.ts), and its writes the loop's (7.2).
-export function ownerOp($: EngineInterface, input: string | Record<string, unknown>, agentId: string | undefined, by: 'person' | 'judge'): Promise<OpAnswer> {
+export function ownerOp($: Host, input: string | Record<string, unknown>, agentId: string | undefined, by: 'person' | 'judge'): Promise<OpAnswer> {
   const work = (claim: Claim) => {
     const run = S.ops.then(async (): Promise<OpAnswer> => {
       const rt = S.lastRt ?? (await runtime($))
-      const paths = { loopDir: rt.loopDir, configDir: await configDir($) }
+      const paths = { loopDir: rt.loopDir, configDir: await $.session.configDir() }
       const now = await $.clock.now()
-      const last = (await $.state.get(lastPassRef)).value ?? null
+      const last = ((await $.state.get('lastPass')) as PassSummary | undefined) ?? null
       const parked = parkedOf(S.lastState?.v2?.records)
       const view = viewOf(rt, S.lastState?.v2?.interventions.gates)
       const check = () => restartCheck((argv, opts) => $.process.run(argv, opts))
-      const from = agentId === undefined ? { last, parked, view, restartCheck: check } : { last, agentId, parked, view, restartCheck: check }
+      const tool = $.tool.nameOf(CONTROL_TOOL.name)
+      const from = agentId === undefined ? { last, parked, view, restartCheck: check, tool } : { last, agentId, parked, view, restartCheck: check, tool }
       const fio = notingIo(claimedIo(fileIo($), claim), noteWritten(liveV2, v2StoreIo($), rt))
       const reply = typeof input === 'string' ? await runOp(fio, paths, input, now, from) : await controlTool(fio, paths, input, now, from)
       let said = reply.text
@@ -83,7 +79,7 @@ export function claimedIo(io: FileIo, claim: Claim): FileIo {
 
 // retry: `/factory retry <N>` in the live ledger (act.ts retried): cleared at once, saved and
 // logged once the op has its answer (#558).
-export async function retry($: EngineInterface, issue: number, claim: Claim): Promise<string> {
+export async function retry($: Host, issue: number, claim: Claim): Promise<string> {
   const rt = await held($)
   if (rt === 'none') return `Retry #${issue}: this session holds no ledger (act mode keeps one), so nothing was cleared.`
   if (rt === 'loading') return `Retry #${issue}: the ledger is not loaded yet (the next pass loads it), so nothing was cleared.`
@@ -99,10 +95,10 @@ export const WAKE_LOADING: OpAnswer = { ok: false, text: 'Not recorded: the fact
 
 export const WAKE_LATE: OpAnswer = { ok: false, text: 'Not recorded: the factory loop could not check this answer in time; give the ANSWER block in your reply instead.' }
 
-// answer: mcp__factory-loop__answer (act.ts wakeAnswered), answered at once from the ledger in
+// answer: the answer tool (act-between.ts wakeAnswered), answered at once from the ledger in
 // memory (#558); the ledger saved, the wake's loop event and the ping follow once it has its
 // answer.
-export function answer($: EngineInterface, input: Record<string, unknown>, agentId: string | undefined): Promise<OpAnswer> {
+export function answer($: Host, input: Record<string, unknown>, agentId: string | undefined): Promise<OpAnswer> {
   const work = async (claim: Claim): Promise<OpAnswer> => {
     const rt = await held($)
     if (rt === 'none') return NO_WAKE
@@ -114,18 +110,8 @@ export function answer($: EngineInterface, input: Record<string, unknown>, agent
   return bounded($, work, WAKE_LATE)
 }
 
-// toolInput: a tool call's own arguments, without the envelope the engine adds.
-export function toolInput(e: Record<string, unknown>): Record<string, unknown> {
-  const { tool: _tool, tool_use_id: _id, agentId: _agent, requestMeta: _meta, ...input } = e
-  return input
-}
-
-export async function registerControls($: EngineInterface) {
-  // the command's name is written out, so the validator reads its hook as one that answers its
-  // own command
-  const command = () =>
-    $.command.register({ name: 'factory', description: FACTORY_COMMAND.description, argumentHint: FACTORY_COMMAND.argumentHint, immediate: FACTORY_COMMAND.immediate })
-  for (const register of [command, () => $.tool.register(CONTROL_TOOL), () => $.tool.register(ANSWER_TOOL)]) {
+export async function registerControls($: Host) {
+  for (const register of [() => $.command.register(FACTORY_COMMAND), () => $.tool.register(CONTROL_TOOL), () => $.tool.register(ANSWER_TOOL)]) {
     try {
       await register()
     } catch {
@@ -136,7 +122,7 @@ export async function registerControls($: EngineInterface) {
 
 // ensure: start once per module load, from whichever hook fires first. session.start does not
 // fire for a plugin a /reload-plugins adds to a running session (the wake probe saw it).
-export function ensure($: EngineInterface) {
+export function ensure($: Host) {
   S.started ??= (async () => {
     S.loadedAt = await $.clock.now()
     S.lateDrop = (prompt, why) => void lateDrop($, prompt, why)
@@ -149,7 +135,7 @@ export function ensure($: EngineInterface) {
     // the first pass after a load: a session start or a reload
     $.clock.after(FIRST_PASS_AFTER_MS, () => void request($, 'timer', 'first').catch(() => undefined))
     rearm($, DEFAULT_CONFIG.passEveryMs)
-    armSummary(hostOf($), { rt: () => S.lastRt, killed: () => killed($), loadedAt: () => S.loadedAt, send: (rt, argv) => commandOf(actIo($), acting(rt), [])(argv, { timeoutMs: 60_000 }), run: (rt, argv, init) => commandOf(actIo($), acting(rt), [])(argv, init) })
+    armSummary($, { rt: () => S.lastRt, killed: () => killed($), loadedAt: () => S.loadedAt, send: (rt, argv) => commandOf(actIo($), acting(rt), [])(argv, { timeoutMs: 60_000 }), run: (rt, argv, init) => commandOf(actIo($), acting(rt), [])(argv, init) })
   })().catch(() => {
     S.started = undefined
   })
