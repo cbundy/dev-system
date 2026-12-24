@@ -5,8 +5,11 @@ OpenRouter with no Claude Code. The loop's own code is shared, and each running 
 work is split into ten issues under epic [#1404](https://github.com/cbundy/dev-system/issues/1404). "Issue
 1" below is #1405, "issue 2" is #1406, and so on to "issue 10", #1414.
 
-**Where it stands:** the epic is filed and issue 1's checks are done. They are in the [README](README.md),
-including a run on each real model and Happier in a browser. The phone app itself is still untried.
+**Where it stands:** the epic is filed and issue 1's probes have run. Their answers are in the
+[README](README.md), including a run on each real model. Two things are open. Happier was tried only in a
+browser and only with a test server, not with a factory's session or with `--service`, which is the form to run.
+And what the probes changed in the design still has to be copied into issues 6 to 9:
+[what the issues still need](#what-the-issues-still-need).
 
 ## Decided by the owner (2026-12-24)
 
@@ -26,7 +29,7 @@ including a run on each real model and Happier in a browser. The phone app itsel
 | The real repo and issue for the first live run | Issue 10 | Drills run on a throwaway repo until then |
 | Which model does which job | Issue 4 | Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) designs, reviews and triages. DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-1214`) builds, fixes and reads intake. Every role is a setting |
 | Merging `opencode-port` to `main`, and any release | After wave 4 | It waits |
-| Trying the phone app | Before relying on it | The browser check stands |
+| Trying the phone app | Before relying on it | A browser check with a test server is all there is |
 
 ## Order of work
 
@@ -71,7 +74,7 @@ Run one workflow per wave, not one for everything: each wave starts from what th
 | Refusing prompts on `tool.check` | `ctx.permission.hook("evaluate")`, set `effect` to `deny` | Tested |
 | `$.prompt.submit` (wake the judge) | `session.prompt` on the main session | Tested from a client, not from the plugin |
 | Reading and prompting from a terminal | `opencode`, or `opencode --server <address> --session <id>` | Tested |
-| Reading and prompting from a phone | Happier pointed at the server | Tested in a browser, not in the phone app |
+| Reading and prompting from a phone | Happier pointed at the server | Partly: in a browser, with a plain test server. Not with `--service`, a factory's session or the phone app |
 | A builder on a real model | `probe/real-model.ts` | Tested with Kimi K3.1 Pro and DeepSeek V4.1 Flash |
 | `$.clock`, `$.fs`, `$.process`, `$.env` | Plain Node or Bun | Not needed |
 | `agent.offer` (hiding loop agents) | A `subagent` deny rule on the main agent | In the docs |
@@ -91,14 +94,18 @@ When the loop's copy of the plugin starts, it should do this for each agent in i
 
 1. If the ledger holds its recorded answer, carry on from there.
 2. Otherwise read `session.get`. If the last run ended (`time.idle` isn't before `time.busy`), act on its
-   `outcome`.
+   `outcome`. One failure isn't the agent's own: `Agent not found` means that the plugin wasn't loaded (point 8
+   below), so send it one message to carry on.
 3. Otherwise it is working or was cut off. Call `session.wait`, then read again.
 4. If it still hasn't ended, send it one message to carry on. Never start a second agent for the same step
    while the first one's session exists.
 
-This works in both forms, and the `restart` probe ran it in both. An agent may also finish before the loop
-is loaded, so the slot's copy must save the answer itself. An agent that was cut off in a command sees it as
-interrupted and may run it again, so pushes, pull requests and merges stay with the loop, as they do today.
+This works in both forms, and the `restart` probe ran it in both. In the managed form the loop can get there
+before OpenCode has started an agent again. `session.wait` then returns at once, and the agent gets the loop's
+message as well as OpenCode's. That did no harm: it was one session, and it did the work once. An agent may also
+finish before the loop is loaded, so the slot's copy must save the answer itself. An agent that was cut off in a
+command sees it as interrupted and may run it again, so pushes, pull requests and merges stay with the loop, as
+they do today.
 
 ## What will catch you out
 
@@ -106,15 +113,20 @@ interrupted and may run it again, so pushes, pull requests and merges stay with 
    checkout and the slots, so the loop's in-memory state (`S`, `live`) exists once per folder. Run the loop
    only in the main checkout's copy. Pass anything else, such as an agent's answer or its slot, through
    `ctx.storage` or a file. The `six-agents` probe hides this, because it passes the plugin in as an object.
-2. **A folder's plugins load only when it's first used, and unload when it goes quiet.** The server doesn't
-   load even the folder it starts in, so the start-up script sends one request for the main checkout after
-   every start. OpenCode then unloads a folder after 60 minutes without session activity, which stops the
-   loop's timers. Set `experimental.location_idle_timeout` to `false`.
-3. **Permissions need an allow list.** With no matching rule OpenCode asks a person. With everything
-   allowed, an agent can start, prompt and stop other sessions, remove worktrees and schedule jobs, some of
-   it through a script tool (`execute`). Denying `execute` alone turns those into ordinary tools. Deny
-   everything, then allow by name, and remove `opencode_worktree_remove` with `ctx.tool.transform`, because
-   no permission rule hides it from a writer.
+2. **A folder's plugins load only when it's first used, and unload when it goes quiet.** The server doesn't load
+   even the folder it starts in, so the start-up script sends one request for the main checkout after every
+   start. That request returns before the plugins have loaded, and until then the plugin list is empty. An agent
+   prompted in between waits for them. OpenCode then unloads a folder after 60 minutes without session activity,
+   which stops the loop's timers. Set `experimental.location_idle_timeout` to `false`.
+3. **Permissions need an allow list.** With no matching rule OpenCode asks a person. With everything allowed, an
+   agent can start, prompt and stop other sessions, remove worktrees and schedule jobs, some of it through a
+   script tool (`execute`). Denying `execute` alone turns those into ordinary tools. Deny everything, then allow
+   by name, and remove `opencode_worktree_remove` with `ctx.tool.transform`, because no permission rule hides it
+   from a writer. **That limits an agent's tools, not its commands.** A role that may use `shell` can still
+   prompt any session, the judge's included, with `opencode run --session <id>`, in both forms of the server. So
+   the command rules must refuse the `opencode` command too. A permission rule on `opencode *` stops it when
+   it's typed plainly, but not inside `sh -c`. A guard script in the style of `forbid-coder-self.sh` looks
+   inside those too.
 4. **OpenCode's tools have different names and inputs:** `shell`, `edit`, `write` and `patch`, with `path`
    where Claude Code has `file_path`. The guards in `guard.ts` and `plugins/fabriek/hooks/*.sh` judge
    Claude's names. Translate in the adapter and leave the rules alone. `patch` can touch several files at
@@ -133,12 +145,34 @@ interrupted and may run it again, so pushes, pull requests and merges stay with 
    files it imports from other folders. The old copy's timers run on unless its cleanup function clears
    them. Load the factory from a pinned copy, never the checkout being worked on, and set
    `OPENCODE_DISABLE_FILEWATCHER=1`.
-8. **A plugin that fails to load doesn't stop the server.** Agents then run with no guard and no stop gate,
-   and only `GET /api/plugin` shows it. The loop is in the same plugin, so it can't start any, but a resumed
-   agent or a person can. Start-up must check that list.
-9. **An agent's commands inherit the server's environment,** including its password and any key set there.
-   Remove those with `ctx.shell.hook("create.before")`.
+8. **A plugin that fails to load doesn't stop the server,** and only `GET /api/plugin` shows it. So start-up
+   must wait until that list shows the factory's plugin as `active`. Looking for a failure isn't enough, because
+   the list is empty at first. The loop is in the same plugin, so it starts nothing. What an agent resumed by
+   the managed form does depends on where it's defined. Defined in OpenCode's config, it carries on with no
+   guard and no stop gate. Defined by the plugin (`ctx.agent.transform`), it can't run: its session ends as
+   `failed` with `Agent not found`, and one message brings it back once the plugin loads again. So define the
+   factory's agents in the plugin. A session that a person starts on one of OpenCode's own agents runs unguarded
+   either way.
+9. **An agent's commands can get at the server's password and at any key in its environment.** Commands inherit
+   that environment. Remove the keys, and with plain `opencode serve` the password, with
+   `ctx.shell.hook("create.before")`. A command can still read them from the server process under `/proc`. With
+   `--service` the password isn't in the environment at all: OpenCode keeps it in
+   `~/.config/opencode/service.json` and, while the server runs, under `~/.local/state/opencode/`. Any command
+   can read those files, so the command rules must refuse them. Commands run as the server's own user, so such
+   rules prevent mistakes. They don't hold back an agent that sets out to get around them.
 10. **Don't use `opencode-ai` from npm.** That is version 1. Version 2 is `@opencode/cli`.
+
+## What the issues still need
+
+The issues were written before the probes ran, and their text doesn't have these findings yet. Copy them into
+each issue before it's built.
+
+| Issue | Add to it |
+| --- | --- |
+| [#1410](https://github.com/cbundy/dev-system/issues/1410), run the loop | The server loads nothing by itself, so the loop starts after one request, not when the server starts. After a restart, follow the steps above: never start a second agent while the first one's session exists. Take the result from `outcome`, not from `session.wait`. `Agent not found` is a plugin that didn't load, not failed work |
+| [#1411](https://github.com/cbundy/dev-system/issues/1411), the slot rules | Refuse the `opencode` command, also inside `sh -c`, and reads of the server's own files and process. Clean the environment of every command. Read the file names out of a `patch`. Hold the stop gate while the idle hook lists `background` work |
+| [#1412](https://github.com/cbundy/dev-system/issues/1412), agent definitions | The plugin defines the agents, never a config file, so that an agent can't run without its rules. Each role denies everything, then allows by name, and the plugin removes `opencode_worktree_remove` |
+| [#1413](https://github.com/cbundy/dev-system/issues/1413), run bare, then Coder and Happier | Run it as `opencode serve --service`, with `experimental.location_idle_timeout` set to `false` and `OPENCODE_DISABLE_FILEWATCHER=1`. Start-up sends the one request, then waits until the plugin list shows the factory's plugin as `active`. `dev-doctor` checks the same. OpenCode makes the managed form's password itself and keeps it in a file, so a client such as Happier must be given it from there. Try Happier with that form, with a factory's session, and with "Take over" while the loop is prompting |
 
 ## What already helps
 
@@ -150,10 +184,10 @@ interrupted and may run it again, so pushes, pull requests and merges stay with 
 - **Safe ways to try it exist:** observe mode, `shadowDevice`, `regime: testbed`, `allowActOutsideOrchestrator`,
   `/factory serial on` and `scripts/factory-loop-replay.js`.
 - **Happier supports OpenCode 2.** Its command line, 0.2.28, works with a running server given in
-  `HAPPIER_OPENCODE_SERVER_URL` (tested). A session something else started is listed under "Browse provider
-  sessions" and has to be taken over once before you can type in it. It's an alternative to OpenCode's own
-  `opencode pair --remote`, which exposes the server through a public relay, so turning that on is the
-  owner's call.
+  `HAPPIER_OPENCODE_SERVER_URL` (tested with plain `opencode serve`). A session something else started is listed
+  under "Browse provider sessions" and has to be taken over once before you can type in it. It's an alternative
+  to OpenCode's own `opencode pair --remote`, which exposes the server through a public relay, so turning that
+  on is the owner's call.
 
 ## Claude habits outside the fifteen files
 

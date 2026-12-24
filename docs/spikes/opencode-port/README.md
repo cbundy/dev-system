@@ -56,9 +56,10 @@ its row.
 | Does a loop run under `opencode serve` with nobody connected? | **Yes**, after one request. The server loads no folder by itself, not even the one it starts in | `server-form.txt` |
 | Can a client join the main session, read it and prompt it? | **Yes**, `opencode run` and the terminal app both did | `server-form.txt` |
 | Does the loop stay loaded? | **Only with a setting.** OpenCode unloads a folder after 60 minutes without session activity, and a loop that only waits on a timer stops with it. `experimental.location_idle_timeout: false` prevents that (tested with a limit of 5 seconds) | `server-form.txt` |
-| After a kill, do sessions and `ctx.storage` come back? | **Yes**, for SIGTERM and SIGKILL, with each session's history | `restart.txt` |
+| After a kill, do sessions and `ctx.storage` come back? | **Yes**, for SIGTERM and SIGKILL, with each session's history. As a control, the last case deletes OpenCode's data first, and there every such answer turns to no | `restart.txt` |
 | Are running commands left behind? | **No**, they stop with the server. A command the agent detached itself (`setsid`) does run on | `restart.txt` |
 | Does an agent carry on by itself? | **It depends on the form.** `opencode serve`: no, it waits for a message. `opencode serve --service`: yes, before the loop is even loaded, and still under the plugin's hooks | `restart.txt` |
+| And if the loop gets to an agent before OpenCode has started it again? | `session.wait` returns at once, and the agent gets the loop's message as well as OpenCode's. **No harm done:** it stayed one session and did the work once | `restart-busy.txt` |
 | Can you type `opencode` beside a running factory? | **Only with `--service`**, where it joins the factory's server. Beside a plain `opencode serve` it starts a second server, which ran a working agent a second time | `two-servers.txt` |
 | Does `session.wait` return when an agent errors or is stopped? | **Yes**, but it never says so: it returns normally, and `session.get` holds the `outcome` | `wait.txt` |
 | Does its return mean the agent is finished? | **No.** It also returns while a helper or a command the agent started still runs in the background, and when the server shuts down | `wait.txt`, `restart.txt` |
@@ -66,15 +67,19 @@ its row.
 | Does `patch` show the write guard every file? | **Not as a list.** The hook gets one string, from which the names can be read. The permission hook gets the list. Only GPT models are offered `patch` | `guards.txt` |
 | Do `CLAUDE.md` and `.claude/skills` load? | **Yes**, the slot's own copy. Files imported with `@` and `.claude/agents` don't | `instructions.txt` |
 | Does editing a local plugin's files reload it? | **Yes**, within a second, files it imports from another folder included. `OPENCODE_DISABLE_FILEWATCHER=1` turns that off | `reload.txt` |
-| Does a server refuse to run agents when the plugin fails to load? | **No.** It runs them without any guard, and only the plugin list shows the failure | `reload.txt` |
+| Does a server refuse to run agents when the plugin fails to load? | **No**, a new session on one of OpenCode's own agents runs without any guard. Only the plugin list shows the failure | `reload.txt` |
+| Is that list complete when the request that wakes the folder returns? | **No.** It's empty until the plugins have loaded. An agent prompted in between waits for them, and meets the guard | `broken-plugin.txt` |
+| Does an agent that was at work carry on without the guard when the plugin fails to load? | **Only if OpenCode's config defines it.** If the plugin does, its session fails with `Agent not found`, and one message brings it back once the plugin loads again | `broken-plugin.txt` |
+| Can an agent's command get the server's password? | **Yes**, in both forms. Plain: from its environment, and with that cleaned up still from the server's process. `--service`: from OpenCode's own files | `guards.txt`, `shell.txt` |
+| Does an allow list of tools keep an agent away from other sessions? | **Not if it may run commands.** `opencode run --session` reached the main session in both forms. A permission rule on `opencode *` stops that, but not inside `sh -c` | `shell.txt` |
 | Can one builder make a change on a real model? | **Yes**, on both chosen models. Each was sent back once by the stop gate and answered through the checked tool. DeepSeek V4.1 Flash took 12 seconds and $0.001, Kimi K3.1 Pro 42 seconds and $0.034 | `real-model.txt` |
-| Can a phone reach a session on the server through Happier? | **Yes, in a browser at a phone's size.** The phone app and its notifications weren't tried. A session something else started has to be taken over once before you can type in it | `happier.txt` |
+| Does Happier show the main session of the server the loop runs on, and can it send a message there? | **Partly.** It did both in a browser at a phone's size, for sessions on a plain `opencode serve` with no factory. Not tried: a factory's main session, a server started with `--service`, the phone app and its notifications. A session something else started has to be taken over once before you can type in it, and what that does while the loop is prompting it isn't known | `happier.txt` |
 
 One more thing turned up. An agent allowed everything can start, prompt and stop other sessions, remove
 worktrees and schedule jobs. Denying the script tool alone turns those into ordinary tools instead of
 removing them. A role needs a rule that denies everything, then the names it may use. One tool,
 `opencode_worktree_remove`, still gets through where `edit` and `shell` are allowed, and the plugin has to
-remove it (`tools.txt`).
+remove it (`tools.txt`). None of this limits what a role that may run commands can do with them (`shell.txt`).
 
 What this means for the design is in [HANDOVER.md](HANDOVER.md), under "After a restart" and "What will
 catch you out".
@@ -97,7 +102,12 @@ the key: a small relay in the script adds it, and refuses a call that could pass
 
 ## Not tested
 
-A real repo, a run lasting days, and the phone app. Pi was compared from its docs only.
+- A real repo, and a run lasting days.
+- Happier with a factory's session, with a server started with `--service`, and "Take over" on a session while
+  the loop is prompting it. The first two are what the handover says to run.
+- Happier's phone app, and its notifications.
+
+Pi was compared from its docs only.
 
 ## Files
 
@@ -108,13 +118,15 @@ A real repo, a run lasting days, and the phone app. Pi was compared from its doc
 - `probe/server-form.ts`, `restart.ts` and `two-servers.ts`, with `loop-plugin/`: a stand-in loop in a real
   server.
 - `probe/wait.ts` with `wait-plugin/`: what the loop learns when an agent ends.
-- `probe/guards.ts` and `tools.ts`, with `guard-plugin/`: what the hooks see, and which tools a role is offered.
+- `probe/guards.ts`, `tools.ts` and `shell.ts`, with `guard-plugin/`: what the hooks see, which tools a role is
+  offered, and what it can reach through its commands.
 - `probe/instructions.ts` and `reload.ts`: `CLAUDE.md`, skills and plugin reloads.
+- `probe/broken-plugin.ts`: what an agent does while the plugin is still loading, and when it can't be loaded.
 - `probe/real-model.ts` with `real-plugin/`: the real-model check. `real-model-check.ts` proves it with a
   scripted model.
 - `probe/lib.ts`: the scripted model and the server helpers these share.
 - `evidence/*.txt`: the output of each run, with the run folder's path shortened to `.`. `happier.txt` is notes
-  by hand.
+  by hand, and `restart-busy.txt` is one case of a second run.
 
 ## Run it again
 
@@ -123,7 +135,7 @@ there. The server probes give each server its own `HOME`, password and port, and
 
 ```sh
 bun install
-for p in server-form restart two-servers wait guards tools instructions reload real-model-check; do bun $p.ts; done
+for p in server-form restart two-servers wait guards tools shell instructions reload broken-plugin real-model-check; do bun $p.ts; done
 ```
 
 The three older probes need repos made by hand. OpenCode reads its config from `HOME`, so give each its own.

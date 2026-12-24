@@ -1,174 +1,215 @@
-
 ===== plain SIGTERM
-12:09:48.464 before: factory, build #1, build #2 | agents running: 2 | command running: true
-12:09:49.271 SIGTERM: server gone after 806 ms
-12:09:50.272 plugin in the old server: cleanup ./work/restart-1/main
-12:09:50.272 plugin in the old server: cleanup ./work/restart-1/slot1
-12:09:50.272 plugin in the old server: cleanup ./work/restart-1/slot2
-12:09:50.272 plugin in the old server: agent 2 wait returned | outcome: none
-12:09:50.272 plugin in the old server: loop error: Failed query: select "id", "project_id", "workspace_id", "pa
-12:09:50.276 ANSWER YES plain SIGTERM: the running command stops with the server
-12:09:50.276 ANSWER NO  plain SIGTERM: a command the agent detached (setsid) stops too
-12:09:50.276 ANSWER NO  plain SIGTERM: in the old server, wait returns only for an agent that finished
-12:09:51.041 server up again, no request sent
-12:09:59.044 ANSWER NO  plain SIGTERM: agents carry on by themselves, before anything wakes the loop | folders loaded: none
-12:09:59.053 ANSWER YES plain SIGTERM: every session is still there | factory: no outcome, build #2: no outcome, build #1: no outcome
-12:10:00.253 one request sent for the main checkout
-12:10:02.775 model: agent 1 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
-12:10:02.775 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted"},"content":[]}
-12:10:02.856 model: agent 2 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
-12:10:03.865 plugin: setup ./work/restart-1/main | ledger from storage: 2 agents
-12:10:03.865 plugin: main session known from storage
-12:10:03.865 plugin: ledger agent 1 | outcome: none | last run ended: false
-12:10:03.865 plugin: ledger agent 2 | outcome: none | last run ended: false
-12:10:03.865 plugin: ledger agent 1 | wait returned at once | outcome: none | last run ended: false
-12:10:03.865 plugin: loop sends 1 a message to carry on
-12:10:03.865 plugin: ledger agent 2 | wait returned at once | outcome: none | last run ended: false
-12:10:03.865 plugin: loop sends 2 a message to carry on
-12:10:03.865 plugin: setup ./work/restart-1/slot1 | ledger from storage: 2 agents
-12:10:03.865 plugin: setup ./work/restart-1/slot2 | ledger from storage: 2 agents
-12:10:03.865 plugin: tool hook in ./work/restart-1/slot1 | builder write
-12:10:03.865 plugin: tool hook in ./work/restart-1/slot2 | builder write
-12:10:03.865 plugin: idle hook in ./work/restart-1/slot1 | build #1
-12:10:03.865 plugin: ledger agent 1 | after the message, outcome: succeeded
-12:10:03.865 plugin: idle hook in ./work/restart-1/slot2 | build #2
-12:10:03.865 plugin: ledger agent 2 | after the message, outcome: succeeded
-12:10:03.865 ANSWER YES plain SIGTERM: ctx.storage is kept
-12:10:03.871 ANSWER YES plain SIGTERM: both agents reach their end, keeping their history
-12:10:03.878 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] user assistant[write:completed] assistant[text] idle:succeeded
-12:10:03.882 build #2 history: user assistant[write:completed] assistant[error:aborted] user assistant[write:completed] assistant[text] idle:succeeded
-12:10:03.882 shell.log: start
+14:41:26.864 before: factory, build #1, build #2 | agents running: 2 | command running: true
+14:41:27.012 SIGTERM: server gone after 148 ms
+14:41:28.014 plugin in the old server: cleanup ./work/restart-1/main
+14:41:28.014 plugin in the old server: cleanup ./work/restart-1/slot1
+14:41:28.014 plugin in the old server: cleanup ./work/restart-1/slot2
+14:41:28.014 plugin in the old server: agent 2 wait returned | outcome: none
+14:41:28.014 plugin in the old server: loop error: Failed query: select "id", "project_id", "workspace_id", "pa
+14:41:28.016 ANSWER YES plain SIGTERM: the running command stops with the server
+14:41:28.016 ANSWER NO  plain SIGTERM: a command the agent detached (setsid) stops too
+14:41:28.016 ANSWER NO  plain SIGTERM: in the old server, wait returns only for an agent that finished
+14:41:28.346 server up again, no request sent
+14:41:43.385 ANSWER NO  plain SIGTERM: agents carry on by themselves, before anything wakes the loop | folders loaded: none
+14:41:43.392 ANSWER YES plain SIGTERM: every session is still there | factory: no outcome, build #2: no outcome, build #1: no outcome
+14:41:44.055 one request sent for the main checkout
+14:41:44.795 model: agent 2 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
+14:41:44.838 model: agent 1 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
+14:41:44.838 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted"},"content":[]}
+14:41:45.560 plugin: setup ./work/restart-1/main | ledger from storage: 2 agents
+14:41:45.560 plugin: main session known from storage
+14:41:45.560 plugin: ledger agent 1 | outcome: none | last run ended: false
+14:41:45.560 plugin: ledger agent 2 | outcome: none | last run ended: false
+14:41:45.560 plugin: ledger agent 1 | wait returned at once | outcome: none | last run ended: false
+14:41:45.560 plugin: loop sends 1 a message to carry on
+14:41:45.560 plugin: ledger agent 2 | wait returned at once | outcome: none | last run ended: false
+14:41:45.560 plugin: loop sends 2 a message to carry on
+14:41:45.560 plugin: setup ./work/restart-1/slot2 | ledger from storage: 2 agents
+14:41:45.560 plugin: setup ./work/restart-1/slot1 | ledger from storage: 2 agents
+14:41:45.560 plugin: tool hook in ./work/restart-1/slot2 | builder write
+14:41:45.560 plugin: tool hook in ./work/restart-1/slot1 | builder write
+14:41:45.560 plugin: idle hook in ./work/restart-1/slot2 | build #2
+14:41:45.560 plugin: ledger agent 2 | after the message, outcome: succeeded
+14:41:45.560 plugin: idle hook in ./work/restart-1/slot1 | build #1
+14:41:45.560 plugin: ledger agent 1 | after the message, outcome: succeeded
+14:41:45.560 ANSWER YES plain SIGTERM: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+14:41:45.574 ANSWER YES plain SIGTERM: both agents reach their end in their own sessions, keeping their history
+14:41:45.574 ANSWER YES plain SIGTERM: no second session is started for the same work | new sessions: 0
+14:41:45.575 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] user assistant[write:completed] assistant[text] idle:succeeded
+14:41:45.575 build #2 history: user assistant[write:completed] assistant[error:aborted] user assistant[write:completed] assistant[text] idle:succeeded
+14:41:45.575 shell.log: start
 
 ===== plain SIGKILL
-12:10:11.657 before: factory, build #1, build #2 | agents running: 2 | command running: true
-12:10:11.720 SIGKILL: server gone after 63 ms
-12:10:12.730 ANSWER YES plain SIGKILL: the running command stops with the server
-12:10:12.730 ANSWER NO  plain SIGKILL: a command the agent detached (setsid) stops too
-12:10:13.357 server up again, no request sent
-12:10:21.370 ANSWER NO  plain SIGKILL: agents carry on by themselves, before anything wakes the loop | folders loaded: none
-12:10:21.385 ANSWER YES plain SIGKILL: every session is still there | factory: no outcome, build #1: no outcome, build #2: no outcome
-12:10:21.972 one request sent for the main checkout
-12:10:22.825 model: agent 1 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
-12:10:22.825 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted: shell"},"content":[]}
-12:10:22.849 model: agent 2 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
-12:10:23.577 plugin: setup ./work/restart-2/main | ledger from storage: 2 agents
-12:10:23.577 plugin: main session known from storage
-12:10:23.577 plugin: ledger agent 1 | outcome: none | last run ended: false
-12:10:23.577 plugin: ledger agent 2 | outcome: none | last run ended: false
-12:10:23.577 plugin: ledger agent 1 | wait returned at once | outcome: none | last run ended: false
-12:10:23.577 plugin: loop sends 1 a message to carry on
-12:10:23.577 plugin: ledger agent 2 | wait returned at once | outcome: none | last run ended: false
-12:10:23.577 plugin: loop sends 2 a message to carry on
-12:10:23.577 plugin: setup ./work/restart-2/slot1 | ledger from storage: 2 agents
-12:10:23.577 plugin: setup ./work/restart-2/slot2 | ledger from storage: 2 agents
-12:10:23.577 plugin: tool hook in ./work/restart-2/slot2 | builder write
-12:10:23.577 plugin: tool hook in ./work/restart-2/slot1 | builder write
-12:10:23.577 plugin: idle hook in ./work/restart-2/slot2 | build #2
-12:10:23.577 plugin: ledger agent 2 | after the message, outcome: succeeded
-12:10:23.577 plugin: idle hook in ./work/restart-2/slot1 | build #1
-12:10:23.577 plugin: ledger agent 1 | after the message, outcome: succeeded
-12:10:23.577 ANSWER YES plain SIGKILL: ctx.storage is kept
-12:10:23.582 ANSWER YES plain SIGKILL: both agents reach their end, keeping their history
-12:10:23.587 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] user assistant[write:completed] assistant[text] idle:succeeded
-12:10:23.590 build #2 history: user assistant[write:completed] user assistant[write:completed] assistant[text] idle:succeeded
-12:10:23.590 shell.log: start
+14:41:48.491 before: factory, build #1, build #2 | agents running: 2 | command running: true
+14:41:48.509 SIGKILL: server gone after 18 ms
+14:41:49.513 ANSWER YES plain SIGKILL: the running command stops with the server
+14:41:49.513 ANSWER NO  plain SIGKILL: a command the agent detached (setsid) stops too
+14:41:49.731 server up again, no request sent
+14:42:04.770 ANSWER NO  plain SIGKILL: agents carry on by themselves, before anything wakes the loop | folders loaded: none
+14:42:04.776 ANSWER YES plain SIGKILL: every session is still there | factory: no outcome, build #1: no outcome, build #2: no outcome
+14:42:05.463 one request sent for the main checkout
+14:42:06.284 model: agent 2 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
+14:42:06.313 model: agent 1 is back, last message (user): CARRY ON: the server restarted. Check what is already done, then finish.
+14:42:06.313 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted: shell"},"content":[]}
+14:42:07.067 plugin: setup ./work/restart-2/main | ledger from storage: 2 agents
+14:42:07.067 plugin: main session known from storage
+14:42:07.067 plugin: ledger agent 1 | outcome: none | last run ended: false
+14:42:07.067 plugin: ledger agent 2 | outcome: none | last run ended: false
+14:42:07.067 plugin: ledger agent 1 | wait returned at once | outcome: none | last run ended: false
+14:42:07.067 plugin: loop sends 1 a message to carry on
+14:42:07.067 plugin: ledger agent 2 | wait returned at once | outcome: none | last run ended: false
+14:42:07.067 plugin: loop sends 2 a message to carry on
+14:42:07.067 plugin: setup ./work/restart-2/slot2 | ledger from storage: 2 agents
+14:42:07.067 plugin: setup ./work/restart-2/slot1 | ledger from storage: 2 agents
+14:42:07.067 plugin: tool hook in ./work/restart-2/slot2 | builder write
+14:42:07.067 plugin: tool hook in ./work/restart-2/slot1 | builder write
+14:42:07.067 plugin: idle hook in ./work/restart-2/slot2 | build #2
+14:42:07.067 plugin: ledger agent 2 | after the message, outcome: succeeded
+14:42:07.067 plugin: idle hook in ./work/restart-2/slot1 | build #1
+14:42:07.067 plugin: ledger agent 1 | after the message, outcome: succeeded
+14:42:07.067 ANSWER YES plain SIGKILL: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+14:42:07.082 ANSWER YES plain SIGKILL: both agents reach their end in their own sessions, keeping their history
+14:42:07.082 ANSWER YES plain SIGKILL: no second session is started for the same work | new sessions: 0
+14:42:07.082 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] user assistant[write:completed] assistant[text] idle:succeeded
+14:42:07.082 build #2 history: user assistant[write:completed] user assistant[write:completed] assistant[text] idle:succeeded
+14:42:07.082 shell.log: start
 
 ===== service SIGTERM
-12:10:26.120 before: factory, build #1, build #2 | agents running: 2 | command running: true
-12:10:26.259 SIGTERM: server gone after 139 ms
-12:10:27.260 plugin in the old server: cleanup ./work/restart-3/main
-12:10:27.260 plugin in the old server: cleanup ./work/restart-3/slot1
-12:10:27.260 plugin in the old server: cleanup ./work/restart-3/slot2
-12:10:27.260 plugin in the old server: agent 2 wait returned | outcome: none
-12:10:27.260 plugin in the old server: loop error: Failed query: select "id", "project_id", "workspace_id", "pa
-12:10:27.261 ANSWER YES service SIGTERM: the running command stops with the server
-12:10:27.261 ANSWER NO  service SIGTERM: a command the agent detached (setsid) stops too
-12:10:27.261 ANSWER NO  service SIGTERM: in the old server, wait returns only for an agent that finished
-12:10:27.631 server up again, no request sent
-12:10:28.609 model: agent 1 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
-12:10:28.609 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted"},"content":[]}
-12:10:28.644 model: agent 2 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
-12:10:35.640 ANSWER YES service SIGTERM: agents carry on by themselves, before anything wakes the loop | folders loaded: slot1, slot2
-12:10:35.640 ANSWER YES service SIGTERM: their tool calls still pass the plugin's hooks
-12:10:35.644 ANSWER YES service SIGTERM: every session is still there | factory: no outcome, build #1: succeeded, build #2: succeeded
-12:10:36.179 one request sent for the main checkout
-12:10:36.680 plugin: setup ./work/restart-3/slot1 | ledger from storage: 2 agents
-12:10:36.680 plugin: setup ./work/restart-3/slot2 | ledger from storage: 2 agents
-12:10:36.680 plugin: tool hook in ./work/restart-3/slot1 | builder write
-12:10:36.680 plugin: tool hook in ./work/restart-3/slot2 | builder write
-12:10:36.680 plugin: idle hook in ./work/restart-3/slot1 | build #1
-12:10:36.680 plugin: idle hook in ./work/restart-3/slot2 | build #2
-12:10:36.680 plugin: setup ./work/restart-3/main | ledger from storage: 2 agents
-12:10:36.680 plugin: main session known from storage
-12:10:36.680 plugin: ledger agent 1 | outcome: succeeded | last run ended: true
-12:10:36.680 plugin: ledger agent 2 | outcome: succeeded | last run ended: true
-12:10:36.680 plugin: ledger agent 1 | wait returned at once | outcome: succeeded | last run ended: true
-12:10:36.680 plugin: ledger agent 2 | wait returned at once | outcome: succeeded | last run ended: true
-12:10:36.680 ANSWER YES service SIGTERM: ctx.storage is kept
-12:10:36.684 ANSWER YES service SIGTERM: both agents reach their end, keeping their history
-12:10:36.689 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
-12:10:36.692 build #2 history: user assistant[write:completed] assistant[error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
-12:10:36.692 shell.log: start
+14:42:09.919 before: factory, build #1, build #2 | agents running: 2 | command running: true
+14:42:10.033 SIGTERM: server gone after 114 ms
+14:42:11.035 plugin in the old server: cleanup ./work/restart-3/main
+14:42:11.035 plugin in the old server: cleanup ./work/restart-3/slot1
+14:42:11.035 plugin in the old server: cleanup ./work/restart-3/slot2
+14:42:11.035 plugin in the old server: agent 2 wait returned | outcome: none
+14:42:11.035 plugin in the old server: loop error: Failed query: select "id", "project_id", "workspace_id", "pa
+14:42:11.036 ANSWER YES service SIGTERM: the running command stops with the server
+14:42:11.036 ANSWER NO  service SIGTERM: a command the agent detached (setsid) stops too
+14:42:11.036 ANSWER NO  service SIGTERM: in the old server, wait returns only for an agent that finished
+14:42:11.254 server up again, no request sent
+14:42:12.239 model: agent 1 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
+14:42:12.239 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted"},"content":[]}
+14:42:12.255 model: agent 2 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
+14:42:12.363 ANSWER YES service SIGTERM: agents carry on by themselves, before anything wakes the loop | folders loaded: slot1, slot2
+14:42:12.363 ANSWER YES service SIGTERM: their tool calls still pass the plugin's hooks
+14:42:12.371 ANSWER YES service SIGTERM: every session is still there | factory: no outcome, build #2: no outcome, build #1: no outcome
+14:42:12.744 one request sent for the main checkout
+14:42:13.547 plugin: setup ./work/restart-3/slot1 | ledger from storage: 2 agents
+14:42:13.547 plugin: setup ./work/restart-3/slot2 | ledger from storage: 2 agents
+14:42:13.547 plugin: tool hook in ./work/restart-3/slot1 | builder write
+14:42:13.547 plugin: tool hook in ./work/restart-3/slot2 | builder write
+14:42:13.547 plugin: idle hook in ./work/restart-3/slot2 | build #2
+14:42:13.547 plugin: idle hook in ./work/restart-3/slot1 | build #1
+14:42:13.547 plugin: setup ./work/restart-3/main | ledger from storage: 2 agents
+14:42:13.547 plugin: main session known from storage
+14:42:13.547 plugin: ledger agent 1 | outcome: succeeded | last run ended: true
+14:42:13.547 plugin: ledger agent 2 | outcome: succeeded | last run ended: true
+14:42:13.547 plugin: ledger agent 1 | wait returned at once | outcome: succeeded | last run ended: true
+14:42:13.547 plugin: ledger agent 2 | wait returned at once | outcome: succeeded | last run ended: true
+14:42:13.548 ANSWER YES service SIGTERM: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+14:42:13.566 ANSWER YES service SIGTERM: both agents reach their end in their own sessions, keeping their history
+14:42:13.566 ANSWER YES service SIGTERM: no second session is started for the same work | new sessions: 0
+14:42:13.566 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
+14:42:13.566 build #2 history: user assistant[write:completed] assistant[error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
+14:42:13.566 shell.log: start
 
 ===== service SIGKILL
-12:10:39.371 before: factory, build #1, build #2 | agents running: 2 | command running: true
-12:10:39.432 SIGKILL: server gone after 60 ms
-12:10:40.434 ANSWER YES service SIGKILL: the running command stops with the server
-12:10:40.434 ANSWER NO  service SIGKILL: a command the agent detached (setsid) stops too
-12:10:40.678 server up again, no request sent
-12:10:41.652 model: agent 1 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
-12:10:41.652 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted: shell"},"content":[]}
-12:10:41.737 model: agent 2 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
-12:10:48.681 ANSWER YES service SIGKILL: agents carry on by themselves, before anything wakes the loop | folders loaded: slot1, slot2
-12:10:48.681 ANSWER YES service SIGKILL: their tool calls still pass the plugin's hooks
-12:10:48.685 ANSWER YES service SIGKILL: every session is still there | factory: no outcome, build #1: succeeded, build #2: succeeded
-12:10:49.223 one request sent for the main checkout
-12:10:49.724 plugin: setup ./work/restart-4/slot1 | ledger from storage: 2 agents
-12:10:49.724 plugin: setup ./work/restart-4/slot2 | ledger from storage: 2 agents
-12:10:49.724 plugin: tool hook in ./work/restart-4/slot1 | builder write
-12:10:49.724 plugin: tool hook in ./work/restart-4/slot2 | builder write
-12:10:49.724 plugin: idle hook in ./work/restart-4/slot1 | build #1
-12:10:49.724 plugin: idle hook in ./work/restart-4/slot2 | build #2
-12:10:49.724 plugin: setup ./work/restart-4/main | ledger from storage: 2 agents
-12:10:49.724 plugin: main session known from storage
-12:10:49.724 plugin: ledger agent 1 | outcome: succeeded | last run ended: true
-12:10:49.724 plugin: ledger agent 2 | outcome: succeeded | last run ended: true
-12:10:49.724 plugin: ledger agent 1 | wait returned at once | outcome: succeeded | last run ended: true
-12:10:49.724 plugin: ledger agent 2 | wait returned at once | outcome: succeeded | last run ended: true
-12:10:49.724 ANSWER YES service SIGKILL: ctx.storage is kept
-12:10:49.733 ANSWER YES service SIGKILL: both agents reach their end, keeping their history
-12:10:49.739 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
-12:10:49.744 build #2 history: user assistant[write:completed] synthetic assistant[write:completed] assistant[text] idle:succeeded
-12:10:49.744 shell.log: start
+14:42:16.091 before: factory, build #1, build #2 | agents running: 2 | command running: true
+14:42:16.128 SIGKILL: server gone after 37 ms
+14:42:17.130 ANSWER YES service SIGKILL: the running command stops with the server
+14:42:17.130 ANSWER NO  service SIGKILL: a command the agent detached (setsid) stops too
+14:42:17.365 server up again, no request sent
+14:42:18.365 model: agent 2 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
+14:42:18.389 model: agent 1 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
+14:42:18.389 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted: shell"},"content":[]}
+14:42:18.498 ANSWER YES service SIGKILL: agents carry on by themselves, before anything wakes the loop | folders loaded: slot1, slot2
+14:42:18.498 ANSWER YES service SIGKILL: their tool calls still pass the plugin's hooks
+14:42:18.504 ANSWER YES service SIGKILL: every session is still there | factory: no outcome, build #1: no outcome, build #2: no outcome
+14:42:18.829 one request sent for the main checkout
+14:42:19.631 plugin: setup ./work/restart-4/slot2 | ledger from storage: 2 agents
+14:42:19.631 plugin: setup ./work/restart-4/slot1 | ledger from storage: 2 agents
+14:42:19.631 plugin: tool hook in ./work/restart-4/slot2 | builder write
+14:42:19.631 plugin: tool hook in ./work/restart-4/slot1 | builder write
+14:42:19.631 plugin: idle hook in ./work/restart-4/slot2 | build #2
+14:42:19.631 plugin: idle hook in ./work/restart-4/slot1 | build #1
+14:42:19.631 plugin: setup ./work/restart-4/main | ledger from storage: 2 agents
+14:42:19.631 plugin: main session known from storage
+14:42:19.631 plugin: ledger agent 1 | outcome: succeeded | last run ended: true
+14:42:19.631 plugin: ledger agent 2 | outcome: succeeded | last run ended: true
+14:42:19.631 plugin: ledger agent 1 | wait returned at once | outcome: succeeded | last run ended: true
+14:42:19.631 plugin: ledger agent 2 | wait returned at once | outcome: succeeded | last run ended: true
+14:42:19.631 ANSWER YES service SIGKILL: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+14:42:19.643 ANSWER YES service SIGKILL: both agents reach their end in their own sessions, keeping their history
+14:42:19.643 ANSWER YES service SIGKILL: no second session is started for the same work | new sessions: 0
+14:42:19.643 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
+14:42:19.643 build #2 history: user assistant[write:completed] synthetic assistant[write:completed] assistant[text] idle:succeeded
+14:42:19.643 shell.log: start
 
 ===== service SIGKILL woken at once
-12:10:52.311 before: factory, build #1, build #2 | agents running: 2 | command running: true
-12:10:52.344 SIGKILL: server gone after 33 ms
-12:10:53.348 ANSWER YES service SIGKILL woken at once: the running command stops with the server
-12:10:53.348 ANSWER NO  service SIGKILL woken at once: a command the agent detached (setsid) stops too
-12:10:53.675 server up again, main checkout woken at once
-12:10:54.867 model: agent 2 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
-12:10:54.893 model: agent 1 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
-12:10:54.893 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted: shell"},"content":[]}
-12:10:58.547 plugin: setup ./work/restart-5/slot2 | ledger from storage: 2 agents
-12:10:58.547 plugin: setup ./work/restart-5/main | ledger from storage: 2 agents
-12:10:58.547 plugin: setup ./work/restart-5/slot1 | ledger from storage: 2 agents
-12:10:58.547 plugin: main session known from storage
-12:10:58.547 plugin: ledger agent 1 | outcome: none | last run ended: false
-12:10:58.547 plugin: ledger agent 2 | outcome: none | last run ended: false
-12:10:58.547 plugin: tool hook in ./work/restart-5/slot2 | builder write
-12:10:58.547 plugin: tool hook in ./work/restart-5/slot1 | builder write
-12:10:58.547 plugin: tick 10
-12:10:58.547 plugin: idle hook in ./work/restart-5/slot2 | build #2
-12:10:58.547 plugin: ledger agent 2 | wait returned after it ran | outcome: succeeded | last run ended: true
-12:10:58.547 plugin: idle hook in ./work/restart-5/slot1 | build #1
-12:10:58.547 plugin: ledger agent 1 | wait returned after it ran | outcome: succeeded | last run ended: true
-12:10:58.547 ANSWER YES service SIGKILL woken at once: ctx.storage is kept
-12:10:58.547 ANSWER YES service SIGKILL woken at once: the loop can follow the resumed agents with wait
-12:10:58.560 ANSWER YES service SIGKILL woken at once: both agents reach their end, keeping their history
-12:10:58.564 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
-12:10:58.568 build #2 history: user assistant[write:completed] synthetic assistant[write:completed] assistant[text] idle:succeeded
-12:10:58.568 shell.log: start
+14:42:22.206 before: factory, build #1, build #2 | agents running: 2 | command running: true
+14:42:22.260 SIGKILL: server gone after 54 ms
+14:42:23.273 ANSWER YES service SIGKILL woken at once: the running command stops with the server
+14:42:23.273 ANSWER NO  service SIGKILL woken at once: a command the agent detached (setsid) stops too
+14:42:23.516 server up again, main checkout woken at once
+14:42:24.638 model: agent 1 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
+14:42:24.638 model: agent 1 sees its cut-off command as: {"error":{"type":"aborted","message":"Tool execution interrupted: shell"},"content":[]}
+14:42:24.729 model: agent 2 is back, last message (user): The server restarted while you were working. Continue from where you left off without repeating completed work.
+14:42:28.311 plugin: setup ./work/restart-5/slot1 | ledger from storage: 2 agents
+14:42:28.311 plugin: setup ./work/restart-5/main | ledger from storage: 2 agents
+14:42:28.311 plugin: setup ./work/restart-5/slot2 | ledger from storage: 2 agents
+14:42:28.311 plugin: main session known from storage
+14:42:28.311 plugin: ledger agent 1 | outcome: none | last run ended: false
+14:42:28.311 plugin: ledger agent 2 | outcome: none | last run ended: false
+14:42:28.311 plugin: tool hook in ./work/restart-5/slot1 | builder write
+14:42:28.311 plugin: tool hook in ./work/restart-5/slot2 | builder write
+14:42:28.311 plugin: tick 10
+14:42:28.311 plugin: idle hook in ./work/restart-5/slot1 | build #1
+14:42:28.311 plugin: ledger agent 1 | wait returned after it ran | outcome: succeeded | last run ended: true
+14:42:28.311 plugin: idle hook in ./work/restart-5/slot2 | build #2
+14:42:28.311 plugin: ledger agent 2 | wait returned after it ran | outcome: succeeded | last run ended: true
+14:42:28.311 ANSWER YES service SIGKILL woken at once: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+14:42:28.311 ANSWER YES service SIGKILL woken at once: the loop sees each agent to its end, with wait or with one message | with wait: 2, with a message: 0
+14:42:28.330 ANSWER YES service SIGKILL woken at once: both agents reach their end in their own sessions, keeping their history
+14:42:28.330 ANSWER YES service SIGKILL woken at once: no second session is started for the same work | new sessions: 0
+14:42:28.330 build #1 history: user assistant[write:completed] assistant[shell:error,error:aborted] synthetic assistant[write:completed] assistant[text] idle:succeeded
+14:42:28.330 build #2 history: user assistant[write:completed] synthetic assistant[write:completed] assistant[text] idle:succeeded
+14:42:28.330 shell.log: start
+
+===== service SIGKILL, data deleted (control)
+14:42:30.882 before: factory, build #1, build #2 | agents running: 2 | command running: true
+14:42:30.948 SIGKILL: server gone after 66 ms
+14:42:31.950 ANSWER YES service SIGKILL, data deleted (control): the running command stops with the server
+14:42:31.950 ANSWER NO  service SIGKILL, data deleted (control): a command the agent detached (setsid) stops too
+14:42:31.952 OpenCode's data deleted
+14:42:32.185 server up again, no request sent
+14:42:47.219 ANSWER NO  service SIGKILL, data deleted (control): agents carry on by themselves, before anything wakes the loop | folders loaded: none
+14:42:47.221 ANSWER NO  service SIGKILL, data deleted (control): every session is still there
+14:42:48.071 one request sent for the main checkout
+14:42:48.536 model: agent 1 is back, last message (user): Build issue 1
+14:42:48.536 model: agent 1 sees its cut-off command as: nothing
+14:42:48.888 model: agent 2 is back, last message (user): Build issue 2
+14:43:08.664 plugin: setup ./work/restart-6/main | ledger from storage: 0 agents
+14:43:08.664 plugin: main session created
+14:43:08.664 plugin: setup ./work/restart-6/slot1 | ledger from storage: 1 agents
+14:43:08.664 plugin: tool hook in ./work/restart-6/slot1 | builder write
+14:43:08.664 plugin: setup ./work/restart-6/slot2 | ledger from storage: 2 agents
+14:43:08.664 plugin: loop started 2 agents
+14:43:08.664 plugin: idle hook in ./work/restart-6/slot1 | build #1
+14:43:08.664 plugin: agent 1 wait returned | outcome: succeeded
+14:43:08.664 plugin: tool hook in ./work/restart-6/slot2 | builder write
+14:43:08.664 plugin: idle hook in ./work/restart-6/slot2 | build #2
+14:43:08.664 plugin: agent 2 wait returned | outcome: succeeded
+14:43:08.664 plugin: tick 10
+14:43:08.664 plugin: tick 20
+14:43:08.664 plugin: tick 30
+14:43:08.664 plugin: tick 40
+14:43:08.664 plugin: tick 50
+14:43:08.664 plugin: tick 60
+14:43:08.664 ANSWER NO  service SIGKILL, data deleted (control): ctx.storage is kept | main checkout: ledger from storage: 0 agents
+14:43:08.675 ANSWER NO  service SIGKILL, data deleted (control): both agents reach their end in their own sessions, keeping their history
+14:43:08.675 ANSWER NO  service SIGKILL, data deleted (control): no second session is started for the same work | new sessions: 3
+14:43:08.675 build #1 history: the session is gone
+14:43:08.675 build #2 history: the session is gone
+14:43:08.675 shell.log: start
 
 RESULT
 YES plain SIGTERM: the running command stops with the server
@@ -176,32 +217,44 @@ NO  plain SIGTERM: a command the agent detached (setsid) stops too
 NO  plain SIGTERM: in the old server, wait returns only for an agent that finished
 NO  plain SIGTERM: agents carry on by themselves, before anything wakes the loop | folders loaded: none
 YES plain SIGTERM: every session is still there | factory: no outcome, build #2: no outcome, build #1: no outcome
-YES plain SIGTERM: ctx.storage is kept
-YES plain SIGTERM: both agents reach their end, keeping their history
+YES plain SIGTERM: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+YES plain SIGTERM: both agents reach their end in their own sessions, keeping their history
+YES plain SIGTERM: no second session is started for the same work | new sessions: 0
 YES plain SIGKILL: the running command stops with the server
 NO  plain SIGKILL: a command the agent detached (setsid) stops too
 NO  plain SIGKILL: agents carry on by themselves, before anything wakes the loop | folders loaded: none
 YES plain SIGKILL: every session is still there | factory: no outcome, build #1: no outcome, build #2: no outcome
-YES plain SIGKILL: ctx.storage is kept
-YES plain SIGKILL: both agents reach their end, keeping their history
+YES plain SIGKILL: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+YES plain SIGKILL: both agents reach their end in their own sessions, keeping their history
+YES plain SIGKILL: no second session is started for the same work | new sessions: 0
 YES service SIGTERM: the running command stops with the server
 NO  service SIGTERM: a command the agent detached (setsid) stops too
 NO  service SIGTERM: in the old server, wait returns only for an agent that finished
 YES service SIGTERM: agents carry on by themselves, before anything wakes the loop | folders loaded: slot1, slot2
 YES service SIGTERM: their tool calls still pass the plugin's hooks
-YES service SIGTERM: every session is still there | factory: no outcome, build #1: succeeded, build #2: succeeded
-YES service SIGTERM: ctx.storage is kept
-YES service SIGTERM: both agents reach their end, keeping their history
+YES service SIGTERM: every session is still there | factory: no outcome, build #2: no outcome, build #1: no outcome
+YES service SIGTERM: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+YES service SIGTERM: both agents reach their end in their own sessions, keeping their history
+YES service SIGTERM: no second session is started for the same work | new sessions: 0
 YES service SIGKILL: the running command stops with the server
 NO  service SIGKILL: a command the agent detached (setsid) stops too
 YES service SIGKILL: agents carry on by themselves, before anything wakes the loop | folders loaded: slot1, slot2
 YES service SIGKILL: their tool calls still pass the plugin's hooks
-YES service SIGKILL: every session is still there | factory: no outcome, build #1: succeeded, build #2: succeeded
-YES service SIGKILL: ctx.storage is kept
-YES service SIGKILL: both agents reach their end, keeping their history
+YES service SIGKILL: every session is still there | factory: no outcome, build #1: no outcome, build #2: no outcome
+YES service SIGKILL: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+YES service SIGKILL: both agents reach their end in their own sessions, keeping their history
+YES service SIGKILL: no second session is started for the same work | new sessions: 0
 YES service SIGKILL woken at once: the running command stops with the server
 NO  service SIGKILL woken at once: a command the agent detached (setsid) stops too
-YES service SIGKILL woken at once: ctx.storage is kept
-YES service SIGKILL woken at once: the loop can follow the resumed agents with wait
-YES service SIGKILL woken at once: both agents reach their end, keeping their history
+YES service SIGKILL woken at once: ctx.storage is kept | main checkout: ledger from storage: 2 agents
+YES service SIGKILL woken at once: the loop sees each agent to its end, with wait or with one message | with wait: 2, with a message: 0
+YES service SIGKILL woken at once: both agents reach their end in their own sessions, keeping their history
+YES service SIGKILL woken at once: no second session is started for the same work | new sessions: 0
+YES service SIGKILL, data deleted (control): the running command stops with the server
+NO  service SIGKILL, data deleted (control): a command the agent detached (setsid) stops too
+NO  service SIGKILL, data deleted (control): agents carry on by themselves, before anything wakes the loop | folders loaded: none
+NO  service SIGKILL, data deleted (control): every session is still there
+NO  service SIGKILL, data deleted (control): ctx.storage is kept | main checkout: ledger from storage: 0 agents
+NO  service SIGKILL, data deleted (control): both agents reach their end in their own sessions, keeping their history
+NO  service SIGKILL, data deleted (control): no second session is started for the same work | new sessions: 3
 exit 0

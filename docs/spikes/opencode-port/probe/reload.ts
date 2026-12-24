@@ -43,7 +43,7 @@ answer("An agent at work carries on through a reload", said.includes("slept")); 
 const state = async () => (await s.plugins(w.main)).filter(p => JSON.stringify(p).includes(plugins) || p.id === "reload-probe").map(p => p.state)
 await change("entry broken", () => put(`${plugins}/entry/index.ts`, "export default {{{"), "never"); log("plugin list says:", await state())
 const quick = await start("quick"); await wait(quick); answer("A broken edit leaves the old copy, and its guard, in place", (await final(quick)).includes("write guard"), await final(quick))
-await s.stop(); s = await open(); await s.api("GET", `/api/agent?location%5Bdirectory%5D=${encodeURIComponent(w.main)}`); await sleep(1500); log("started with a broken plugin, list says:", await state())
+await s.stop(); s = await open(); await s.api("GET", `/api/agent?location%5Bdirectory%5D=${encodeURIComponent(w.main)}`); await until(async () => (await state()).length, 30_000); log("started with a broken plugin, list says:", await state())
 answer("A server that starts with a broken plugin says so when asked for its plugins", (await state()).some(x => x.status === "failed"))
 const y = (await s.api("POST", "/api/session", { title: "unguarded", location: { directory: w.slot("slot") } })).data; await s.api("POST", `/api/session/${y.id}/prompt`, { text: "quick" }); await wait(y.id)
 answer("It then refuses to run agents", !(await final(y.id)).includes("Created"), `an agent's write: ${await final(y.id)}`)

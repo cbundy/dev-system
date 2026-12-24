@@ -51,9 +51,9 @@ export async function serve(o: { home: string; cwd: string; model: string; confi
   mkdirSync(`${o.home}/.config/opencode`, { recursive: true })
   writeFileSync(`${o.home}/.config/opencode/opencode.json`, JSON.stringify({ update: "disable", model: "fake/coder", ...o.config, providers: o.providers ?? { fake: { package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: o.model, apiKey: "none" }, models: { coder: { cost: [{ input: 1, output: 2 }] }, ...o.extraModels } } } }, null, 1))
   const port = o.port ?? freePort(), url = `http://127.0.0.1:${port}`
-  const env = { PATH: process.env.PATH!, HOME: o.home, TERM: "xterm-256color", OPENCODE_DISABLE_MODELS_FETCH: "1", ...(o.service ? {} : { OPENCODE_SERVER_PASSWORD: "probe" }), ...o.env }
+  let password = `probe-${crypto.randomUUID()}` // unlike anything else on disk, so finding it means something. The managed form makes its own
+  const env = { PATH: process.env.PATH!, HOME: o.home, TERM: "xterm-256color", OPENCODE_DISABLE_MODELS_FETCH: "1", ...(o.service ? {} : { OPENCODE_SERVER_PASSWORD: password }), ...o.env }
   const proc = Bun.spawn([BIN, "serve", "--port", String(port), ...(o.service ? ["--service"] : [])], { cwd: o.cwd, env, stdin: "ignore", stdout: Bun.file(`${o.home}/server.out`), stderr: Bun.file(`${o.home}/server.err`) })
-  let password = "probe"
   const api = async (method: string, path: string, body?: unknown, signal?: AbortSignal) => {
     const r = await fetch(url + path, { method, signal, headers: { authorization: "Basic " + btoa(`opencode:${password}`), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
     const t = await r.text(); if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${t.slice(0, 300)}`)
@@ -68,8 +68,11 @@ export async function serve(o: { home: string; cwd: string; model: string; confi
   const plugins = async (dir: string) => (await api("GET", `/api/plugin?${at(dir)}`)).data as any[]
   return { url, port, password, env, proc, pid: proc.pid, api,
     get: async (p: string) => { const r = await api("GET", p); return r?.data ?? r },
-    /** The one request that makes the server load a folder and its plugins. A plugin that fails to load is only reported in this list. */
-    wake: async (dir: string) => { await api("GET", `/api/agent?${at(dir)}`); await sleep(500); const bad = (await plugins(dir)).filter(p => p.state?.status === "failed"); if (bad.length) throw new Error("plugin failed: " + JSON.stringify(bad)) },
+    /** The one request that makes the server load a folder and its plugins. It returns before they have loaded, and until then the plugin list is empty. A plugin that fails to load is only reported in that list. */
+    wake: async (dir: string) => {
+      await api("GET", `/api/agent?${at(dir)}`); const all = await until(async () => { const l = await plugins(dir); return l.length ? l : undefined }, 30_000)
+      const bad = all?.filter(p => p.state?.status === "failed"); if (!bad || bad.length) throw new Error("plugins not loaded: " + JSON.stringify(bad ?? "the list stayed empty"))
+    },
     plugins,
     loaded: async () => (await api("GET", "/api/debug/location")).map((l: any) => l.directory) as string[],
     active: async () => { const r = await api("GET", "/api/session/active"); return Object.keys(r.data ?? r) },
