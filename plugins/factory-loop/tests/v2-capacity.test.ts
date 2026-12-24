@@ -3,6 +3,7 @@
 // settings, view, snapshot and pass log that carry them.
 import { describe, expect, test } from 'claude-code/testing'
 
+import { CLAUDE_MODELS } from '../hooks/claude-models'
 import { DEFAULT_CONFIG, gateLimits, loadConfig, parseMemory, parseMemoryRead, readMemory } from '../hooks/config'
 import { configText } from '../hooks/config-view'
 import type { ConfigView } from '../hooks/config-view'
@@ -147,7 +148,7 @@ describe('the config view', () => {
   const view = (memoryBytes: number | null, over: Record<string, unknown> = {}): ConfigView => {
     const loaded = loadConfig({ maxInFlightIssues: 4, ...over }, {})
     return {
-      config: loaded.config, device: 'd', poolSize: 16, cpus: 8, cap: effectiveCap(loaded.config, memoryBytes, []), repoRaw: { maxInFlightIssues: 4, ...over }, workspaceRaw: {}, problems: loaded.problems, modeFrom: 'plugin', deviceFrom: 'env', pluginVersion: '1',
+      config: loaded.config, device: 'd', poolSize: 16, cpus: 8, cap: effectiveCap(loaded.config, memoryBytes, []), repoRaw: { maxInFlightIssues: 4, ...over }, workspaceRaw: {}, problems: loaded.problems, models: CLAUDE_MODELS, modeFrom: 'plugin', deviceFrom: 'env', pluginVersion: '1',
     }
   }
   const line = (text: string, label: string) => text.split('\n').find(l => l.startsWith(`  ${label} `)) ?? ''

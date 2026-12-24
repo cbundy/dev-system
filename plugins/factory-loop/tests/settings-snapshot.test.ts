@@ -106,6 +106,11 @@ describe('snapshotOf', () => {
     })
   })
 
+  test("derived: a role's model setting stands before its agent file's", () => {
+    const t = snap(runtime({ designerModel: 'fable', fixerModel: 'haiku' }), { designer: 'opus', builder: 'sonnet', fixer: null })
+    expect(t.derived.models).toMatchObject({ designer: 'fable', builder: 'sonnet', fixer: 'haiku' })
+  })
+
   test('two snapshots differ only in at; no environment or workspace secret is written', () => {
     const a = JSON.stringify(snap(rt, {}, {}, NOW))
     const b = JSON.stringify(snap(rt, {}, {}, NOW + MIN))

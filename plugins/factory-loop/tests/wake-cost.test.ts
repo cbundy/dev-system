@@ -9,7 +9,7 @@ const SRC = { configDir: '/cfg', sessionCwd: '/work/space', session: 'sess-1' }
 const PATH = '/cfg/projects/-work-space/sess-1.jsonl'
 const bytes = (s: string) => new TextEncoder().encode(s).length
 
-// opus-5 input is 5 USD per million tokens
+// opus-5-5 input is 4 USD per million tokens
 const req = (id: string, at: string | null, inTokens: number, model = 'claude-opus-5-5') =>
   JSON.stringify({ type: 'assistant', requestId: id, ...(at === null ? {} : { timestamp: at }), message: { model, usage: { input_tokens: inTokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }) + '\n'
 
@@ -47,7 +47,7 @@ describe('readWakeCost', () => {
         req('after', '2026-10-25T10:10:01.000Z', 1_000_000) +
         req('untimed', null, 1_000_000),
     })
-    expect(await readWakeCost(f.cmd, SRC, FROM, TO)).toEqual({ cost: 15, problem: null })
+    expect(await readWakeCost(f.cmd, SRC, FROM, TO)).toEqual({ cost: 12, problem: null })
     expect(f.calls.some(c => c[0] === 'tail' && c[2] === String(WAKE_TAIL_BYTES))).toBe(true)
   })
 
@@ -71,12 +71,12 @@ describe('readWakeCost', () => {
     // the cut line is a request that would be priced were it kept
     const cut = req('cut', '2026-10-25T10:05:00.000Z', 1_000_000).slice(30)
     const f = fake({ [PATH]: cut + req('a', '2026-10-25T09:00:00.000Z', 1) + req('b', '2026-10-25T10:05:00.000Z', 1_000_000) }, { size: WAKE_TAIL_BYTES + 1 })
-    expect(await readWakeCost(f.cmd, SRC, T('09:30:00'), TO)).toEqual({ cost: 5, problem: null })
+    expect(await readWakeCost(f.cmd, SRC, T('09:30:00'), TO)).toEqual({ cost: 4, problem: null })
   })
 
   test('a file that fits the tail needs no coverage check', async () => {
     const f = fake({ [PATH]: req('a', '2026-10-25T10:05:00.000Z', 1_000_000) })
-    expect((await readWakeCost(f.cmd, SRC, T('08:00:00'), TO)).cost).toBe(5)
+    expect((await readWakeCost(f.cmd, SRC, T('08:00:00'), TO)).cost).toBe(4)
   })
 
   test('a failing tail or a command that throws gives null and a problem, never a throw', async () => {

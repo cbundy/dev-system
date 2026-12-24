@@ -37,7 +37,7 @@ Generated from [`schemas/`](schemas/); the decisions are in [`README.md`](README
 | [`test_weakened`](#test_weakened) | v1 | required | A commit on a merged pull request deleted or weakened a test (removed an assertion, added a skip, .only, --warn-only or \|\| true, or commented an assertion out). |
 | [`transition`](#transition) | v1 | required | The loop's record of the issue changed: it moved to a new state, or its step, attempt or notes changed. |
 | [`untrusted_stripped`](#untrusted_stripped) | v1 | required | A read of GitHub content dropped text by untrusted authors, or refused an untrusted issue, pull request or comment outright. |
-| [`usage`](#usage) | v1 | none | A reading of the Claude subscription's usage windows. |
+| [`usage`](#usage) | v1 | none | A reading of what the loop has used: a Claude subscription's usage windows, or the dollars spent against a budget (an API key, or an engine that is paid per token). |
 | [`wind_down`](#wind_down) | v1 | none | One stop of a workspace's loop finished winding down: the loop stopped taking new work, waited for the steps that were running (up to a cap), then stopped. |
 
 ## Envelope
@@ -140,7 +140,7 @@ Example:
 | `concurrency` | integer | `gate_run` | How many gates could run at once when this one asked for a turn; null when there was no limit. |
 | `considered` | integer | `queue_snapshot` | How many candidates the claim rule considered this pass: the whole list, before the cap on candidates below. |
 | `context` | string | `transition` | parked: the context of the owner's question, set only when an agent structured the question; null otherwise. |
-| `cost_usd` | number | `intake_stamp`, `loop_entry`, `loop_passes` | The what-if cost of an ended run at Anthropic's public API prices (each request priced at its own model), not a bill; null while running, on other kinds, when a model is unpriced and on older loops. |
+| `cost_usd` | number | `intake_stamp`, `loop_entry`, `loop_passes` | The cost of an ended run in dollars, each request at its own model's price: on claude-code what it would have cost at Anthropic's public API prices, not a bill; on opencode what OpenCode counted. Null while running, on other kinds, when a model is unpriced or the engine could not give it, and on older loops. |
 | `cut_at_stop` | integer | `wind_down` | How many steps were still running, and cut, when the loop stopped. |
 | `cut_at_stop_keys` | array of string | `wind_down` | The loop keys of the cut steps, in the same form as running_at_request_keys. Lifted as a jsonb column so a cut step can be joined to its re-run. |
 | `decision` | string | `loop_entry`, `transition` | A wake's decision, for example hold or done; null when the wake made none. |
@@ -148,6 +148,7 @@ Example:
 | `differences` | integer | `shadow_read` | How many keys whose answers differ, with both sides cut at the settle time. |
 | `dropped` | array of string | `intake_stamp` | The answer fields the contract dropped. |
 | `ended_at` | string | `loop_entry` | When it ended; null while running. |
+| `engine` | enum | `designer_routed`, `implementer_routed`, `intake_stamp`, `loop_entry`, `loop_passes`, `usage` | The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs. |
 | `errors` | integer | `loop_passes`, `reviewed` | Of those passes, how many threw. |
 | `fact` | string | `intervention`, `settings_changed` | The key of the fact it records, so it is logged and counted once; null for a hand-recorded rescue. |
 | `failed_at` | string | `gate_run` | On a flaky pass row, when the failed run started. Null otherwise. |
@@ -172,7 +173,7 @@ Example:
 | `headlines` | array of string | `released` | The release notes' headlines, one per entry. |
 | `holding` | boolean | `milestone_state` | true when the newest release task for this milestone ended in hold and no release followed. |
 | `idle_mean_ms` | integer | `loop_passes` | The mean duration of the passes that did not act, in milliseconds, rounded; null when every pass acted or there was none. |
-| `input_tokens` | integer | `intake_stamp`, `loop_entry`, `loop_passes` | The input tokens of an ended run's agent transcript and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the transcript could not be read. |
+| `input_tokens` | integer | `intake_stamp`, `loop_entry`, `loop_passes` | The input tokens of an ended run's agent and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the engine could not give them. |
 | `issues` | array of integer | `released` | Every issue those pull requests link, closing or not. |
 | `issues_closed` | array of integer | `released` | The issues those pull requests close. |
 | `key` | string | `loop_entry`, `settings_changed` | The ledger key: the work's identity across retries, for example i92/ltn0brb/review/0821e6a/r2/a1. |
@@ -194,7 +195,7 @@ Example:
 | `milestone_closed` | integer | `milestone_state` | Closed issues in the milestone. |
 | `milestone_open` | integer | `milestone_state` | Open issues in the milestone. |
 | `mode` | enum | `intake_stamp`, `loop_passes` | run: the stamp was applied. dry: a dry run. The loop writes only run; dry exists so the type can name a dry run. |
-| `model` | string | `designer_routed`, `implementer_routed`, `intake_stamp`, `loop_entry` | The model alias chosen. The control is the designer's frontmatter model (opus); the treatment is sonnet. |
+| `model` | string | `designer_routed`, `implementer_routed`, `intake_stamp`, `loop_entry` | The model chosen, by the engine's name for it: one of Claude Code's (opus, sonnet) or a full model ID (moonshotai/kimi-k3.1-pro). In the comparison by hash the control is the designer's frontmatter model (opus) and the treatment is sonnet. |
 | `needs_owner` | boolean | `intake_stamp` | Whether the stamp says the issue needs the owner, or null when there is no answer. |
 | `new_ok` | boolean | `shadow_read` | Whether the central read of the new side succeeded. |
 | `new_value` | any | `settings_changed` | The value after the change, any JSON; null when it is now unset. |
@@ -207,7 +208,7 @@ Example:
 | `old_ok` | boolean | `shadow_read` | Whether the central read of the old side succeeded. |
 | `old_value` | any | `settings_changed` | The value before the change, any JSON; null when it was unset. |
 | `options` | array of object | `transition` | parked: the options of the owner's question, set only when an agent structured the question; null otherwise. |
-| `opus_pct` | integer | `implementer_routed` | The configured share of issues routed to Opus, in percent. |
+| `opus_pct` | integer | `implementer_routed` | The configured share of issues routed to Opus, in percent; 0 when the loop's setting (or a label beside it) chose. |
 | `outcome` | enum | `finding_handled`, `intake_stamp`, `wind_down` | fixed: the fixer changed the code for it; declined: the fixer judged it wrong or not worth a change. |
 | `output_tokens` | integer | `intake_stamp`, `loop_entry`, `loop_passes` | The output tokens of an ended run, counted as input_tokens; null otherwise. |
 | `owner_new_off` | boolean | `queue_snapshot` | Whether the owner's 'no new work' control is on. |
@@ -244,7 +245,7 @@ Example:
 | `settle_seconds` | integer | `shadow_read` | The settle time in seconds: both sides are cut this far back so push lag is not counted as a difference. |
 | `seven_day_pct` | integer | `usage` | Percent of the most used seven-day window, rounded up. |
 | `seven_day_resets_at` | string | `usage` | When that seven-day window resets. |
-| `sonnet_pct` | integer | `designer_routed` | The configured share of issues routed to Sonnet (the treatment; the control is opus), in percent. Null only when the route tool could not run and logged a fallback. |
+| `sonnet_pct` | integer | `designer_routed` | The configured share of issues routed to Sonnet (the treatment; the control is opus), in percent. Null when the route tool did not choose: the loop's setting (or a label beside it) did, or the tool could not run. |
 | `spend_usd` | number | `usage` | Dollars spent in the current budget period up to the reading. On a subscription: the loop's what-if total for the calendar month at API prices; null when it could not be had (see reasons). |
 | `split_into` | array of integer | `abandoned` | split: the new issues it was split into; empty otherwise. |
 | `started_at` | string | `gate_run`, `loop_entry` | When the gate asked for its turn (before any wait). |
@@ -451,7 +452,7 @@ Example:
 
 ## designer_routed
 
-The model for the issue's design step was chosen. Written by fabriek-designer-route before each design. Issues routed by hash are the fair sample for comparing the models.
+The model for the issue's design step was chosen. Written before each design: by fabriek-designer-route, or by the loop itself when a setting names the designer's model or that tool could not run. Issues routed by hash are the fair sample for comparing the models.
 
 - Issue field (`x-issue`): required
 - Versions: v1 (current)
@@ -461,10 +462,11 @@ The model for the issue's design step was chosen. Written by fabriek-designer-ro
 
 | Field | Type | Required | Nullable | Bounds or values | Column | Description |
 | --- | --- | --- | --- | --- | --- | --- |
-| `model` | string | required | no | minLength 1 | yes | The model alias chosen. The control is the designer's frontmatter model (opus); the treatment is sonnet. |
-| `reason` | enum | required | no | one of "label", "default", "hash", "fallback" | yes | label: a model:<alias> label on the issue; default: no Sonnet share is set; hash: the issue's bucket against the Sonnet share; fallback: the repo or the labels could not be read. |
+| `model` | string | required | no | minLength 1 | yes | The model chosen, by the engine's name for it: one of Claude Code's (opus, sonnet) or a full model ID (moonshotai/kimi-k3.1-pro). In the comparison by hash the control is the designer's frontmatter model (opus) and the treatment is sonnet. |
+| `reason` | enum | required | no | one of "label", "default", "hash", "fallback", "setting" | yes | label: a model:<name> label on the issue; default: no Sonnet share is set; hash: the issue's bucket against the Sonnet share; fallback: the repo or the labels could not be read; setting: the loop's designerModel names it. |
 | `bucket` | integer | required | yes | minimum 0; maximum 99 | yes | hash: the issue's stable bucket, 0 to 99 (sonnet, the treatment, when below sonnet_pct); null otherwise. |
-| `sonnet_pct` | integer | required | yes | minimum 0; maximum 100 | yes | The configured share of issues routed to Sonnet (the treatment; the control is opus), in percent. Null only when the route tool could not run and logged a fallback. |
+| `sonnet_pct` | integer | required | yes | minimum 0; maximum 100 | yes | The configured share of issues routed to Sonnet (the treatment; the control is opus), in percent. Null when the route tool did not choose: the loop's setting (or a label beside it) did, or the tool could not run. |
+| `engine` | enum | optional | yes | one of "claude-code", "opencode", null | yes | The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs. |
 
 Example:
 
@@ -556,7 +558,7 @@ Example:
 
 ## implementer_routed
 
-The model for the issue's build step was chosen. Written by fabriek-implementer-route before each build. Issues routed by hash are the fair sample for comparing the models.
+The model for the issue's build step was chosen. Written before each build: by fabriek-implementer-route, or by the loop itself when a setting names the builder's model. Issues routed by hash are the fair sample for comparing the models.
 
 - Issue field (`x-issue`): required
 - Versions: v1 (current)
@@ -566,10 +568,11 @@ The model for the issue's build step was chosen. Written by fabriek-implementer-
 
 | Field | Type | Required | Nullable | Bounds or values | Column | Description |
 | --- | --- | --- | --- | --- | --- | --- |
-| `model` | string | required | no | minLength 1 | yes | The model alias chosen, for example sonnet or opus. |
-| `reason` | enum | required | no | one of "label", "default", "hash", "fallback" | yes | label: a model:<alias> label on the issue; default: no Opus share is set; hash: the issue's bucket against the Opus share; fallback: the labels could not be read. |
+| `model` | string | required | no | minLength 1 | yes | The model chosen, by the engine's name for it: one of Claude Code's (sonnet, opus) or a full model ID (deepseek/deepseek-v4.1-flash-1214). |
+| `reason` | enum | required | no | one of "label", "default", "hash", "fallback", "setting" | yes | label: a model:<name> label on the issue; default: no Opus share is set; hash: the issue's bucket against the Opus share; fallback: the labels could not be read; setting: the loop's builderModel names it. |
 | `bucket` | integer | required | yes | minimum 0; maximum 99 | yes | hash: the issue's stable bucket, 0 to 99 (Opus when below opus_pct); null otherwise. |
-| `opus_pct` | integer | required | no | minimum 0; maximum 100 | yes | The configured share of issues routed to Opus, in percent. |
+| `opus_pct` | integer | required | no | minimum 0; maximum 100 | yes | The configured share of issues routed to Opus, in percent; 0 when the loop's setting (or a label beside it) chose. |
+| `engine` | enum | optional | yes | one of "claude-code", "opencode", null | yes | The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs. |
 
 Example:
 
@@ -604,12 +607,13 @@ One stamp attempt of one issue version: the intake step read the issue body and 
 | `dropped` | array of string | required | no |  | yes | The answer fields the contract dropped. |
 | `labels_set` | array of string | required | no |  | yes | The labels the loop added. |
 | `labels_kept` | array of string | required | no |  | yes | The labels the loop left alone because the owner had changed them. |
-| `model` | string | required | no | minLength 1 | yes | The model alias that stamped. |
-| `input_tokens` | integer | optional | yes | minimum 0 | yes | The input tokens of an ended run's agent transcript and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the transcript could not be read. |
+| `model` | string | required | no | minLength 1 | yes | The model that stamped, by the engine's name for it: one of Claude Code's (haiku) or a full model ID (deepseek/deepseek-v4.1-flash-1214). |
+| `input_tokens` | integer | optional | yes | minimum 0 | yes | The input tokens of an ended run's agent and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the engine could not give them. |
 | `output_tokens` | integer | optional | yes | minimum 0 | yes | The output tokens of an ended run, counted as input_tokens; null otherwise. |
 | `cache_read_tokens` | integer | optional | yes | minimum 0 | yes | The cache-read input tokens of an ended run, counted as input_tokens; null otherwise. |
 | `cache_creation_tokens` | integer | optional | yes | minimum 0 | yes | The cache-creation input tokens of an ended run, counted as input_tokens; null otherwise. |
-| `cost_usd` | number | optional | yes | minimum 0 | yes | The what-if cost of an ended run at Anthropic's public API prices (each request priced at its own model), not a bill; null while running, on other kinds, when a model is unpriced and on older loops. |
+| `cost_usd` | number | optional | yes | minimum 0 | yes | The cost of an ended run in dollars, each request at its own model's price: on claude-code what it would have cost at Anthropic's public API prices, not a bill; on opencode what OpenCode counted. Null while running, on other kinds, when a model is unpriced or the engine could not give it, and on older loops. |
+| `engine` | enum | optional | yes | one of "claude-code", "opencode", null | yes | The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs. |
 
 Example:
 
@@ -709,12 +713,13 @@ Loop bookkeeping that most consumers can ignore: one piece of the loop's own wor
 | `window_days` | integer | optional | yes | minimum 1 | yes | A flake bug tell: the flake window in days (the flakeWindowDays setting); null otherwise. |
 | `first_flake_at` | string | optional | yes | format date-time | yes | A flake bug tell: when the first flake of the test in the window happened; null otherwise. |
 | `filed_issue` | integer | optional | yes | minimum 1 | yes | A flake bug tell: the number of the bug the loop filed (or found); null otherwise. |
-| `input_tokens` | integer | optional | yes | minimum 0 | yes | The input tokens of an ended run's agent transcript and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the transcript could not be read. |
+| `input_tokens` | integer | optional | yes | minimum 0 | yes | The input tokens of an ended run's agent and every agent nested under it, once per request (loop_entry: an agent step; intake_stamp: the stamp run); null while running, for other kinds and when the engine could not give them. |
 | `output_tokens` | integer | optional | yes | minimum 0 | yes | The output tokens of an ended run, counted as input_tokens; null otherwise. |
 | `cache_read_tokens` | integer | optional | yes | minimum 0 | yes | The cache-read input tokens of an ended run, counted as input_tokens; null otherwise. |
 | `cache_creation_tokens` | integer | optional | yes | minimum 0 | yes | The cache-creation input tokens of an ended run, counted as input_tokens; null otherwise. |
-| `cost_usd` | number | optional | yes | minimum 0 | yes | The what-if cost of an ended run at Anthropic's public API prices (each request priced at its own model), not a bill; also set on an ended task or tell, attributed by time window from the shared main session, so it may include other main-session turns in that window (a judge wake, for example); null while running, on other kinds, when a model is unpriced or the transcript cannot be read, and on older loops. |
-| `model` | string | optional | yes |  | yes | An ended agent step: the full id of the model the step's own agent ran on (for example claude-opus-5-5), the one of most turns; null otherwise. |
+| `cost_usd` | number | optional | yes | minimum 0 | yes | The cost of an ended run in dollars, each request at its own model's price: on claude-code what it would have cost at Anthropic's public API prices, not a bill; on opencode what OpenCode counted. Also set on an ended task or tell, attributed by time window from the shared main session, so it may include other main-session turns in that window (a judge wake, for example). Null while running, on other kinds, when a model is unpriced or the engine could not give it, and on older loops. |
+| `model` | string | optional | yes |  | yes | An ended agent step: the full id of the model the step's own agent ran on (for example claude-opus-5-5 or moonshotai/kimi-k3.1-pro), the one of most turns; null otherwise. |
+| `engine` | enum | optional | yes | one of "claude-code", "opencode", null | yes | The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs. |
 
 Example:
 
@@ -763,13 +768,14 @@ Loop bookkeeping that most consumers can ignore: a summary of one UTC minute of 
 | `observe_commands_mean_ms` | integer | optional | yes | minimum 0 | yes | The mean time the passes' observe call had at least one read in flight, in milliseconds, rounded. Null means no pass in the minute had a measure; older loops leave the field out. |
 | `observe_in_process_mean_ms` | integer | optional | yes | minimum 0 | yes | The mean in-process time of the passes' observe call, in milliseconds, rounded. Null means no pass in the minute had a measure; older loops leave the field out. |
 | `observe_in_process_max_ms` | integer | optional | yes | minimum 0 | yes | The longest in-process time of any pass's observe call, in milliseconds. Null means no pass in the minute had a measure; older loops leave the field out. |
-| `input_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) input tokens of the requests first found in its transcript since the previous minute's read, once per requestId; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start), when the transcript could not be found or read, or when the runtime knows no config dir. Older loops leave the field out. |
-| `output_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) output tokens of the requests first found in its transcript since the previous minute's read, once per requestId; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start), when the transcript could not be found or read, or when the runtime knows no config dir. Older loops leave the field out. |
-| `cache_read_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) cache-read tokens of the requests first found in its transcript since the previous minute's read, once per requestId; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start), when the transcript could not be found or read, or when the runtime knows no config dir. Older loops leave the field out. |
-| `cache_creation_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) cache-write tokens of the requests first found in its transcript since the previous minute's read, once per requestId; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start), when the transcript could not be found or read, or when the runtime knows no config dir. Older loops leave the field out. |
-| `cost_usd` | number | optional | yes | minimum 0 | yes | The what-if cost at Anthropic's public API prices of the same requests the token fields count, each priced at its own model, not a bill. Null when the tokens are null, when a model is unpriced, and on older loops. |
+| `input_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) input tokens of the requests first found since the previous minute's read, each once; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when the engine could not give them; on claude-code that is when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start) or the transcript could not be found or read. Older loops leave the field out. |
+| `output_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) output tokens of the requests first found since the previous minute's read, each once; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when the engine could not give them; on claude-code that is when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start) or the transcript could not be found or read. Older loops leave the field out. |
+| `cache_read_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) cache-read tokens of the requests first found since the previous minute's read, each once; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when the engine could not give them; on claude-code that is when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start) or the transcript could not be found or read. Older loops leave the field out. |
+| `cache_creation_tokens` | integer | optional | yes | minimum 0 | yes | The orchestrator (the loop's own main session) cache-write tokens of the requests first found since the previous minute's read, each once; step agents are excluded (they are on loop_entry). The first read after a loop starts counts the requests made since the loop started (a new session: all of its requests), so the first minute is complete. Null when the engine could not give them; on claude-code that is when that first read cannot place the requests (the transcript's last 4 MiB hold only requests since the start) or the transcript could not be found or read. Older loops leave the field out. |
+| `cost_usd` | number | optional | yes | minimum 0 | yes | The cost of the same requests the token fields count in dollars, each request at its own model's price: on claude-code what it would have cost at Anthropic's public API prices, not a bill; on opencode what OpenCode counted. Null when the tokens are null, when a model is unpriced, and on older loops. |
 | `usage_tier` | enum | optional | yes | one of "normal", "slow", "stop-new", "stop-all", null | yes | The usage throttle tier the loop planned with (tierOf, v2 SPEC 13.5.2): the tier of the last pass that ended in the minute with a plan, so the state in force at the minute's end. Null when no pass in the minute reached a plan (passes 0, or only error passes). Older loops leave the field out. |
 | `usage_tier_overridden` | boolean | optional | yes |  | yes | Whether an owner override held the tier at normal (tierOf, v2 SPEC 13.5.2), for the same pass as usage_tier. Null when no pass in the minute reached a plan. Older loops leave the field out. |
+| `engine` | enum | optional | yes | one of "claude-code", "opencode", null | yes | The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs. |
 
 Example:
 
@@ -1481,7 +1487,7 @@ Example:
 
 ## usage
 
-A reading of the Claude subscription's usage windows. Written by usage-check, which the loop runs on its schedule. Shows how close the device is to a rate limit. On a subscription login the reading names it (auth subscription) and, when the loop passes one, carries the loop's what-if dollar total for the calendar month (what its work would have cost at API prices, not a bill) with no budget; reasons say why a total is missing.
+A reading of what the loop has used: a Claude subscription's usage windows, or the dollars spent against a budget (an API key, or an engine that is paid per token). Written by usage-check, which the loop runs on its schedule; a spend reading by the loop itself. Shows how close the device is to its limit. On a subscription login the reading names it (auth subscription) and, when the loop passes one, carries the loop's what-if dollar total for the calendar month (what its work would have cost at API prices, not a bill) with no budget; reasons say why a total is missing.
 
 - Issue field (`x-issue`): none
 - Versions: v1 (current)
@@ -1502,6 +1508,7 @@ A reading of the Claude subscription's usage windows. Written by usage-check, wh
 | `budget_usd` | number | optional | yes | minimum 0 | yes | The budget for that period, in dollars. Null on a subscription, which has no dollar budget. |
 | `budget_resets_at` | string | optional | yes | format date-time | yes | When the budget period resets. On a subscription: when the what-if total restarts (00:00 UTC on the 1st). |
 | `reasons` | array of string | required | no |  |  | When unavailable: why, one code per source tried, for example statusline:bad-snapshot; empty otherwise. A subscription reading adds spend codes after them: spend:subscription-no-budget always, and why spend_usd is null (spend:no-tally, spend:no-session-cost, spend:bad-tally, spend:bad-input). |
+| `engine` | enum | optional | yes | one of "claude-code", "opencode", null | yes | The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs. |
 
 Example:
 

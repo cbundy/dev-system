@@ -2,18 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "designer_routed.v1.json",
   "title": "designer_routed",
-  "description": "The model for the issue's design step was chosen. Written by fabriek-designer-route before each design. Issues routed by hash are the fair sample for comparing the models.",
+  "description": "The model for the issue's design step was chosen. Written before each design: by fabriek-designer-route, or by the loop itself when a setting names the designer's model or that tool could not run. Issues routed by hash are the fair sample for comparing the models.",
   "x-issue": "required",
   "type": "object",
   "additionalProperties": false,
   "required": ["model", "reason", "bucket", "sonnet_pct"],
   "properties": {
-    "model": { "type": "string", "minLength": 1, "description": "The model alias chosen. The control is the designer's frontmatter model (opus); the treatment is sonnet.", "x-column": true },
-    "reason": { "enum": ["label", "default", "hash", "fallback"], "description": "label: a model:<alias> label on the issue; default: no Sonnet share is set; hash: the issue's bucket against the Sonnet share; fallback: the repo or the labels could not be read.", "x-column": true },
+    "model": { "type": "string", "minLength": 1, "description": "The model chosen, by the engine's name for it: one of Claude Code's (opus, sonnet) or a full model ID (moonshotai/kimi-k3.1-pro). In the comparison by hash the control is the designer's frontmatter model (opus) and the treatment is sonnet.", "x-column": true },
+    "reason": { "enum": ["label", "default", "hash", "fallback", "setting"], "description": "label: a model:<name> label on the issue; default: no Sonnet share is set; hash: the issue's bucket against the Sonnet share; fallback: the repo or the labels could not be read; setting: the loop's designerModel names it.", "x-column": true },
     "bucket": { "type": ["integer", "null"], "minimum": 0, "maximum": 99, "description": "hash: the issue's stable bucket, 0 to 99 (sonnet, the treatment, when below sonnet_pct); null otherwise.", "x-column": true },
-    "sonnet_pct": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "The configured share of issues routed to Sonnet (the treatment; the control is opus), in percent. Null only when the route tool could not run and logged a fallback.", "x-column": true }
+    "sonnet_pct": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "The configured share of issues routed to Sonnet (the treatment; the control is opus), in percent. Null when the route tool did not choose: the loop's setting (or a label beside it) did, or the tool could not run.", "x-column": true },
+    "engine": { "enum": ["claude-code", "opencode", null], "description": "The engine the loop ran in. Missing or null means claude-code: an older loop wrote the event, or a tool that only Claude Code's loop runs.", "x-column": true }
   },
   "examples": [
-    { "model": "opus", "reason": "default", "bucket": null, "sonnet_pct": 0 }
+    { "model": "opus", "reason": "default", "bucket": null, "sonnet_pct": 0 },
+    { "model": "moonshotai/kimi-k3.1-pro", "reason": "setting", "bucket": null, "sonnet_pct": null, "engine": "opencode" }
   ]
 }

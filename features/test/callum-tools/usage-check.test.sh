@@ -76,7 +76,7 @@ run() {
     ${TOKEN:+CLAUDE_CODE_OAUTH_TOKEN="$TOKEN"} ${MAX_AGE:+CALLUM_USAGE_MAX_AGE="$MAX_AGE"} \
     FAKE_CURL_BODY="$body" FAKE_CURL_CODE="${CODE:-200}" FAKE_CURL_LOG="$log" \
     ${CURL_FAIL:+FAKE_CURL_FAIL=1} FAKE_EVENT_LOG="$tmpdir/events" \
-    ${DEV_AUTH:+DEV_CLAUDE_AUTH="$DEV_AUTH"} \
+    ${DEV_AUTH:+DEV_CLAUDE_AUTH="$DEV_AUTH"} ${MODEL_AUTH:+FABRIEK_MODEL_AUTH="$MODEL_AUTH"} \
     ${SPEND_USD:+CALLUM_USAGE_SPEND_USD="$SPEND_USD"} ${SPEND_AT:+CALLUM_USAGE_SPEND_RESETS_AT="$SPEND_AT"} \
     ${SPEND_WHY:+CALLUM_USAGE_SPEND_REASON="$SPEND_WHY"} \
     "$SH" "$USAGE_CHECK" "$@" < "${STDIN:-/dev/null}" 2> "$tmpdir/stderr") || rc=$?
@@ -219,6 +219,11 @@ expect_out "usage=unavailable reason=subscription:api-key-mode auth=api-key"
 ev_data=$(sed 's/^--type usage --actor watcher --data //' "$tmpdir/events")
 [ "$(printf '%s' "$ev_data" | jq -c '[.available, .auth, .source, .reasons]')" = '[false,"api-key",null,["subscription:api-key-mode"]]' ] \
   || fail "the event should carry auth api-key and the reason: $ev_data"
+# The neutral name says the same, and wins over the old one.
+rm -f "$tmpdir/events"; MODEL_AUTH=api-key DEV_AUTH=subscription run
+expect_out "usage=unavailable reason=subscription:api-key-mode auth=api-key"
+[ ! -e "$log.args" ] || fail "FABRIEK_MODEL_AUTH=api-key must not call curl: $(cat "$log.args")"
+[ "$(sed 's/^--type usage --actor watcher --data //' "$tmpdir/events" | jq -r .auth)" = api-key ] || fail "FABRIEK_MODEL_AUTH=api-key event: $(cat "$tmpdir/events")"
 # Any other login is unchanged.
 DEV_AUTH=subscription CODE=200 run
 [ "$(field source)" = statusline ] || fail "a subscription login should still read the sources (the snapshot here): $out"

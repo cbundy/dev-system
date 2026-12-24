@@ -377,7 +377,7 @@ test("usage: a spend reading is written with no warning through --data and --not
   assert.equal(r.stderr, "");
   const e = JSON.parse(lines[0]);
   assert.deepEqual(reader.validateStrict("usage", 1, e.data), []);
-  assert.deepEqual(reader.readEvent(e).data, spend);
+  assert.deepEqual(reader.readEvent(e).data, { ...spend, engine: null }, "a field added later reads as null");
   const bad = native(["--type", "usage", "--data", JSON.stringify({ ...spend, spend_usd: "42.5" })]);
   assert.equal(bad.r.status, 2, bad.r.stderr);
   assert.deepEqual(bad.lines, []);

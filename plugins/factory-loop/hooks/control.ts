@@ -11,7 +11,8 @@
 import type { CommandSpec, ToolSpec } from './host'
 
 import type { PassSummary } from '../types'
-import { EMPTY_CONTROL, loadConfig } from './config'
+import { CLAUDE_MODELS } from './claude-models'
+import { EMPTY_CONTROL, loadConfigFor } from './config'
 import { DEFAULT_POOL_SIZE, checkKey, checkSetting, effectText, withoutSetting, shown, valueIn, valueOfText } from './config-keys'
 import { clock, configText } from './config-view'
 import type { ConfigView } from './config-view'
@@ -84,8 +85,8 @@ function bad(name: OpName, why?: string): Parsed {
   return { ok: false, error: `${why === undefined ? '' : `${name}: ${why}. `}Usage: ${USAGE[name]}` }
 }
 
-function helpOf(op: { topic?: HelpTopic }, tool?: string): string {
-  return op.topic === 'config' ? configHelpText() : helpText(tool)
+function helpOf(op: { topic?: HelpTopic }, tool?: string, view?: ConfigView | null): string {
+  return op.topic === 'config' ? configHelpText(view?.models) : helpText(tool)
 }
 
 function allUsage(): string {
@@ -241,13 +242,13 @@ const same = (a: readonly number[], b: readonly number[]) => a.length === b.leng
 // refusal answers why and has no effect.
 function applyChange(control: Control, change: { key: string; value?: unknown }, view: ConfigView | null): Applied {
   const set = 'value' in change
-  const checked = set ? checkSetting(change.key, change.value) : checkKey(change.key)
+  const checked = set ? checkSetting(change.key, change.value, view?.models) : checkKey(change.key)
   if (!checked.ok) return { control, effects: {}, changed: false, text: checked.error }
   const { key, sub } = checked
   const now = (config: Parameters<typeof valueIn>[0] | undefined) => (config === undefined ? undefined : valueIn(config, key, sub))
   // the value in force, and what an unset leaves in force: the repo's, else the default
   const was = key === 'poolSize' ? view?.poolSize : now(view?.config)
-  const after = set ? change.value : key === 'poolSize' ? DEFAULT_POOL_SIZE : now(loadConfig(view?.repoRaw ?? {}, withoutSetting(view?.workspaceRaw ?? {}, checked)).config)
+  const after = set ? change.value : key === 'poolSize' ? DEFAULT_POOL_SIZE : now(loadConfigFor(view?.models ?? CLAUDE_MODELS, [view?.repoRaw ?? {}, withoutSetting(view?.workspaceRaw ?? {}, checked)]).config)
   const name = sub === null ? change.key : `${checked.fileKey}.${sub}`
   const text = `${set ? 'Set' : 'Unset'} ${name}: was ${was === undefined ? 'unknown' : shown(key, was)}, now ${shown(key, after)}; ${effectText(key)}.`
   const setting = { k: { key, fileKey: checked.fileKey, sub }, ...(set ? { value: change.value } : {}) }
@@ -269,7 +270,7 @@ export function applyOp(control: Control, op: Op, now: Ms, last: PassSummary | n
     case 'config':
       return op.change === undefined ? keep(configText(view, control, now)) : applyChange(control, op.change, view)
     case 'help':
-      return keep(helpOf(op))
+      return keep(helpOf(op, undefined, view))
     case 'pause':
       return control.paused.includes(op.issue)
         ? keep(`#${op.issue} is already paused.`)
@@ -471,7 +472,7 @@ export async function runOp(io: FileIo, paths: ControlPaths, input: string, now:
   const parsed = parseOp(input)
   if (!parsed.ok) return refused(parsed.error)
   // help reads and writes nothing, and an agent may ask for it as it may for the status
-  if (parsed.op.op === 'help') return { ok: true, text: helpOf(parsed.op, from.tool), op: null, control: null, ping: false, retryIssue: null, mode: null, logged: null }
+  if (parsed.op.op === 'help') return { ok: true, text: helpOf(parsed.op, from.tool, from.view), op: null, control: null, ping: false, retryIssue: null, mode: null, logged: null }
   let op = parsed.op
   let aside = ''
   if (op.op === 'unpark') {

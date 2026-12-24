@@ -33,7 +33,9 @@ const code = (file) =>
 test("one file of the loop imports claude-code, its adapter, which is the module hooks.json loads", () => {
   assert.ok(files.length >= 100, `${files.length} files read`);
   // the plugin's types tell Claude Code of the state it publishes: a declaration, which imports nothing
-  const source = (f) => (f === "types/index.d.ts" ? code(f).replace(/^declare module 'claude-code' \{$/m, "") : code(f));
+  // and the generated event schemas list the engines an event may name: data, by the one line it is
+  const allowed = { "types/index.d.ts": /^declare module 'claude-code' \{$/m, "hooks/v2/event-schemas.ts": /^ *"engine": \{"enum":\["claude-code","opencode",null\]\},$/gm };
+  const source = (f) => (f in allowed ? code(f).replace(allowed[f], "") : code(f));
   // any quoted specifier: an import or export (type-only too), import(), require() or a module declaration
   const importers = files.filter((f) => /["'`]claude-code(\/[^"'`]*)?["'`]/.test(source(f)));
   assert.deepEqual(importers, [ADAPTER], `only ${ADAPTER} may import claude-code: take what the file needs from hooks/host.ts instead`);

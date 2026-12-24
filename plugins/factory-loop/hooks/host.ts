@@ -45,8 +45,10 @@ export type SharedHost = {
     // the folder the engine keeps its own settings in, with no doubled or trailing /; the loop's
     // folder is under it
     configDir: () => Promise<string>
-    // what the session has used: the account's limits, its cost (the process's, so far) and the
-    // model's context window; the last two only when the engine knows them
+    // what the session has used: the account's limits, its cost and the model's context window; the
+    // last two only when the engine knows them. The cost is what every model call of the factory cost,
+    // agents included, in dollars as the engine counts them. It only goes up, until a new process
+    // starts it over; one that carries it on after a restart keeps the session's id (spend.ts)
     usage: () => Promise<{ rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[]; cost?: { usd: number }; context?: { window: number } }>
   }
   state: {
@@ -63,6 +65,15 @@ export type SharedHost = {
 
 // Host: what the loop runs on.
 export type Host = SharedHost & {
+  engine: {
+    // the engine, as the events name it: claude-code, opencode
+    name: string
+    // every token is paid for, so the dollar budget always holds; false: the budget holds when the
+    // environment says so, and else the account's limits do
+    isPaidPerToken: boolean
+    // read every pass, so an engine that asks a server keeps its answer
+    models: () => Promise<EngineModels>
+  }
   fs: { exists: (path: string) => Promise<boolean> }
   store: {
     // the plugin's own JSON values, kept across sessions
@@ -90,6 +101,19 @@ export type Host = SharedHost & {
     spawn: (agent: { type: string; prompt: string; description: string; name?: string; model?: string; cwd?: string }) => Promise<{ agentId?: string; deny?: string }>
     stop: (agentId: string) => Promise<{ stopped: boolean; error?: string }>
   }
+  spent: {
+    // Tokens and dollars, as far as the engine knows them. None of these reject: what is not known is
+    // null, and `problem` says why. `at` is the session of the main conversation, and `via` the loop's
+    // own way to run a command and read a file, which puts them on the pass's list: for an engine that
+    // keeps its counts on disk
+    //
+    // what an agent the loop started used, with every agent under it; `at`: the session it was started in
+    byAgent: (agentId: string, at: SessionAt, via: Via) => Promise<TokenReading>
+    // what the main conversation used since the last call; the first counts from `since`
+    sinceLast: (at: SessionAt, time: { since: Ms; now: Ms }, via: Pick<Via, 'run'>) => Promise<TokenReading>
+    // what the main conversation used from one time to another; the cost alone may be known
+    between: (at: SessionAt, time: { from: Ms; to: Ms }, via: Pick<Via, 'run'>) => Promise<TokenReading>
+  }
   tool: {
     // a tool of the loop's own for the model; its calls come as toolCalled
     register: (tool: ToolSpec) => Promise<void>
@@ -101,6 +125,46 @@ export type Host = SharedHost & {
     register: (command: CommandSpec) => Promise<void>
   }
 }
+
+// ModelSetting: the settings that name a role's model.
+export type ModelSetting = 'designerModel' | 'builderModel' | 'fixerModel' | 'reviewerModel' | 'triageModel' | 'intakeModel'
+
+// EngineModels: the models an engine runs agents on. The settings are checked against it (config.ts).
+export type EngineModels = {
+  // each role's model when no setting names one. null: the loop picks for each issue, with the route
+  // scripts, the issue's label and the agent's own file
+  defaults: Readonly<Record<ModelSetting, string | null>>
+  // what `model` is not, in words that end "<model> is not ..."; null: the engine can run it
+  wrong: (model: string) => string | null
+  // the engine's own ranking: `a` is a larger model than `b`
+  isLarger: (a: string, b: string) => boolean
+  // the model an issue's `model:` label asks for; null: none that the engine takes
+  fromLabel: (text: string) => string | null
+  // what about the models could not be checked, for the settings' problems; null: nothing
+  unchecked: string | null
+}
+
+// SessionAt: a session, and the folder it was started in.
+export type SessionAt = { session: string; cwd: string }
+
+export type Via = {
+  run: (argv: string[], init: { timeoutMs: Ms }) => Promise<{ exitCode: number; stdout: string; stderr: string }>
+  // null when the file is not there
+  readFile: (path: string) => Promise<string | null>
+}
+
+// TokenFields: what was used, by the names the events give it; null: not known. model: the one that
+// did most of the work. cost_usd: at the prices the engine counts with.
+export type TokenFields = {
+  input_tokens: number | null
+  output_tokens: number | null
+  cache_read_tokens: number | null
+  cache_creation_tokens: number | null
+  model: string | null
+  cost_usd: number | null
+}
+
+export type TokenReading = { fields: TokenFields; problem: string | null }
 
 // CompanionHost: what the companion runs on.
 export type CompanionHost = SharedHost & {

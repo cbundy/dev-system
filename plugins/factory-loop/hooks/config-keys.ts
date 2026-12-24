@@ -1,8 +1,10 @@
 // The settings `/factory config set|unset` writes into the workspace config file (v2 SPEC 13.4.3): which
-// keys the file may hold, how a typed key and value are checked (by loadConfig itself, so the op
+// keys the file may hold, how a typed key and value are checked (by the loader itself, so the op
 // accepts exactly what the loader would), when a change applies, and the edit of the file's text.
 // Pure: control.ts runs it over the file's read and write.
-import { ATTEMPT_KEYS, COUNT_MAPS, DEFAULT_CONFIG, TIME_MAPS, loadConfig, parseDuration, shortDuration } from './config'
+import { CLAUDE_MODELS } from './claude-models'
+import { ATTEMPT_KEYS, COUNT_MAPS, DEFAULT_CONFIG, TIME_MAPS, loadConfigFor, parseDuration, shortDuration } from './config'
+import type { EngineModels } from './host'
 import type { Config } from './types'
 
 // The workspace file's keys that are not settings: the plugin's options and the runtime's own.
@@ -82,6 +84,9 @@ export const SETTING_EFFECT: Record<keyof Config | 'poolSize', Effect> = {
   flakeBugReadyCap: 'next-pass',
   flakeEpic: 'next-pass',
   maxLives: 'next-pass',
+  designerModel: 'next-pass',
+  builderModel: 'next-pass',
+  fixerModel: 'next-pass',
   triageModel: 'next-pass',
   regime: 'next-pass',
   intakeStamp: 'next-pass',
@@ -136,7 +141,8 @@ export function keyOf(typed: string): { key: string; fileKey: string; sub: strin
 }
 
 // checkKey: the typed key alone (unset); checkSetting: a key and value typed by the owner, checked by loadConfig alone on a candidate
-// file holding just that entry. Any problem, or an unknown key, refuses it with the loader's text.
+// file holding just that entry. Any problem, or an unknown key, refuses it with the loader's text;
+// models: the engine's (host.ts), what is wrong with those alone refusing nothing.
 export function checkKey(typed: string): Checked {
   const k = keyOf(typed)
   const bare = typed.split('.')[0] ?? typed
@@ -153,7 +159,7 @@ export function checkKey(typed: string): Checked {
   return { ok: true, ...k, value: undefined }
 }
 
-export function checkSetting(typed: string, value: unknown): Checked {
+export function checkSetting(typed: string, value: unknown, models: EngineModels = CLAUDE_MODELS): Checked {
   const keyed = checkKey(typed)
   if (!keyed.ok) return keyed
   const k = keyed
@@ -162,7 +168,8 @@ export function checkSetting(typed: string, value: unknown): Checked {
     return { ok: false, error: `poolSize: ${JSON.stringify(value)} is not a whole number of at least 1. Not changed.` }
   }
   const candidate = k.sub === null ? { [k.fileKey]: value } : { [k.fileKey]: { [k.sub]: value } }
-  const problems = loadConfig(candidate).problems
+  const standing = loadConfigFor(models, []).problems
+  const problems = loadConfigFor(models, [candidate]).problems.filter(p => !standing.includes(p))
   if (problems.length > 0) return { ok: false, error: `${problems.join('; ')}. Not changed.` }
   return { ok: true, ...k, value }
 }

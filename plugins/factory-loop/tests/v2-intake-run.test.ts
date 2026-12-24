@@ -7,6 +7,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { intakeAnswered } from '../hooks/act-between'
 import type { ActEnv } from '../hooks/act'
 import type { ActIo, ExecCtx, RunInit, RunResult } from '../hooks/exec'
+import { spentIn } from '../hooks/claude-spent'
 import { finish, loopEvent, start } from '../hooks/ledger'
 import type { Runtime } from '../hooks/observe'
 import { parseIssuesRead } from '../hooks/parse'
@@ -287,7 +288,6 @@ function world(over: { cfg?: Partial<Config>; store?: unknown; labels?: string[]
     poolSize: 16,
     cwd: '/work',
     loopDir: LOOP_DIR,
-    configDir: '/cfg',
     sessionCwd: '/work',
     sink: null,
     env: {},
@@ -331,6 +331,7 @@ function world(over: { cfg?: Partial<Config>; store?: unknown; labels?: string[]
     submit: async () => undefined,
     rename: async () => undefined,
     usage: async () => ({ fiveHour: 10, sevenDay: 10 }),
+    spent: spentIn(async () => '/cfg'),
     readFile: async p => w.files[p] ?? null,
     writeFile: async () => undefined,
     v2: {

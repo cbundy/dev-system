@@ -75,7 +75,8 @@ whose `to_state` is the issue's state: `queued`, `designing`, `building`, `revie
 - `claim_lost` is logged by `fabriek-claim` on exit 3 (`holder` says who holds the issue, `race`
   whether both devices claimed at once). `claim_renewed` is the lease heartbeat, not progress.
   `test_weakened` is one flagged commit of a merged PR. `implementer_routed` is the model chosen for
-  a build and `designer_routed` the model chosen for a design (reason `hash`, `label` or `fallback`).
+  a build and `designer_routed` the model chosen for a design (reason `default`, `hash`, `label`, `fallback`, or `setting` when a
+  setting names the role's model).
 
 The four version columns (`base_image`, `dev_image`, `template_version`, `plugin_version`: what
 `dev-version --json` calls the running base image, dev image, Coder template version and fabriek
@@ -3594,8 +3595,11 @@ ORDER BY m.merged_at, m.issue, regime;
 ## What-if cost per merged issue
 
 An ended agent step's `loop_entry` and an `intake_stamp` carry `cost_usd`
-([REFERENCE.md](factory-events/REFERENCE.md)): what the step would have cost at Anthropic's public API prices, not a
-bill (the loop runs on a subscription). The loop prices each request of the step agent and of every agent nested
+([REFERENCE.md](factory-events/REFERENCE.md)). On an event whose `engine` is `opencode` it is what the provider charged,
+and null when OpenCode had no price for a model, got no token counts, or a call was cut off before it was counted (the
+tokens are then those that OpenCode did count, and the decision log says which it was).
+On `claude-code`, and on older events, which name no engine, it is what the step would have cost at Anthropic's public
+API prices, not a bill (the loop runs on a subscription), and the rest of this paragraph is about those. The loop prices each request of the step agent and of every agent nested
 under it at that request's own model, from the table in `plugins/factory-loop/hooks/v2/prices.ts` (rates per
 million tokens, with their source and the date they were taken; keep it current), and adds them up. `cost_usd` is
 null on a running event, on every other kind, on events from a loop older than this field, when the transcript could
@@ -3705,7 +3709,8 @@ ORDER BY m.merged_at, m.issue;
 ```
 
 The table lagging behind a new model: per model, the ended agent steps (and intake stamps) that have tokens but no
-cost, with the newest such end. A model in this list needs a row in `prices.ts`:
+cost, with the newest such end. A model in this list needs a row in `prices.ts`, or on `opencode` a cost in OpenCode's
+config, unless the decision log says that a call was cut off:
 
 ```sql
 SELECT e.repo, coalesce(e.model, 'unknown') AS model, count(*) AS unpriced_steps, max(e.ts) AS last_seen
@@ -3771,8 +3776,8 @@ ORDER BY 1, repo, device;
 
 ## What-if cost of the loop's own work
 
-The loop's own main session (the orchestrator) is priced too, at Anthropic's public API prices, not a bill (the loop runs
-on a subscription), with the table of [What-if cost per merged issue](#what-if-cost-per-merged-issue). Two events carry it:
+The loop's own main session (the orchestrator) is priced too, under Claude Code at Anthropic's public API prices, not a
+bill (the loop runs on a subscription), with the table of [What-if cost per merged issue](#what-if-cost-per-merged-issue). Two events carry it:
 
 - `loop_passes` carries `cost_usd` for each minute: the cost of the same requests its token fields count, each priced at its
   own model. It is null when the tokens are null, when a model is unpriced and in events of older loops.
