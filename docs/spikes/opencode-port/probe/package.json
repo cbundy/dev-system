@@ -1,0 +1,9 @@
+{
+  "name": "probe",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7"
+  }
+}

@@ -1,0 +1,52 @@
+# OpenCode port spike
+
+Raw notes and probes for one question: could the factory run on an open harness, with open-weight
+models through OpenRouter, and no Claude Code? The write-up, with the model and price figures, is
+[The factory can run on OpenCode with open-weight models](https://claude.ai/artifact/7PMrYPHCKTAqtvL1xArEEB).
+
+No decision has been taken. When one is, carry it into the specs and link back here.
+
+## Results
+
+Run on 2026-12-24 with OpenCode 2.6.7 and a scripted stand-in for the model.
+
+| The factory needs | OpenCode offers | Result |
+| --- | --- | --- |
+| Start an agent in its own worktree, on a chosen model | `session.create` with `location` and `model`, then `session.prompt` | Works |
+| Refuse a write outside the slot | `ctx.tool.hook("execute.before")`, throw to refuse | Works, no file created |
+| Send an agent back when a gate fails | `ctx.session.hook("experimental.idle")` and `ctx.session.synthetic` | Works, marked experimental |
+| Schema-checked answers from agents a timer started | `ctx.tool.transform` | Works, malformed answers rejected |
+| Several agents at once | One session per agent | Works with 6 |
+| Stop an agent, retitle it, read its cost and tokens | `session.interrupt`, `session.update`, `session.get` | Works |
+
+Two behaviours to design around:
+
+- OpenCode loads a folder's plugins only when that folder is first used. Creating an idle session is
+  not enough, so an earlier version of `six-agents.ts` hung. Calling `agent.list` on the main folder
+  at startup fixes it. The loop should run only in the main checkout.
+- A permission with no matching rule defaults to `ask`, so every loop agent needs explicit rules.
+
+## Not tested
+
+A real model, a real repo, a run lasting days, a restart while agents are working, phone access,
+the permission hook, plugin commands and plugin storage. Pi was compared from its docs only.
+
+## Files
+
+- `probe/one-agent.ts`: write guard, stop gate, cost fields, retitle and interrupt.
+- `probe/six-agents.ts`: a loop plugin starts six agents from a timer, each in its own worktree.
+- `evidence/*.log`: the output of the run below, with the run folder's path shortened to `.`.
+
+## Run it again
+
+Needs `bun` and `git`. Copy `probe/` to a temporary folder first, since a run creates repos there.
+OpenCode reads its config from `HOME`, so give each probe its own.
+
+```sh
+bun install
+for r in repo repo2; do git init -q $r; git -C $r commit -q --allow-empty -m init; done
+git -C repo worktree add ../slot -b slot
+for i in 1 2 3 4 5 6; do git -C repo2 worktree add ../slots/$i -b s$i; done
+HOME=$PWD/home1 bun one-agent.ts
+HOME=$PWD/home2 bun six-agents.ts
+```
