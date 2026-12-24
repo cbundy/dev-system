@@ -38,6 +38,18 @@ export async function text($: EngineInterface, path: string): Promise<string | n
   }
 }
 
+// ownStat: this process's /proc/<pid>/stat, or null. A command reads it, since Claude Code refuses a
+// plugin's own read of it ($.fs.read, UNHELD, from 2.1.352 on). This process is the command's parent.
+// The companion reads it the same way for its handshake (its hooks/register.ts procStat).
+async function ownStat($: EngineInterface): Promise<string | null> {
+  try {
+    const r = await $.process.run(['sh', '-c', 'cat "/proc/$PPID/stat"'], { timeoutMs: 15_000 })
+    return r.exitCode === 0 ? r.stdout : null
+  } catch {
+    return null
+  }
+}
+
 export const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 // configDir: CLAUDE_CONFIG_DIR, else ~/.claude, with no doubled or trailing /: every path the loop
@@ -104,7 +116,7 @@ export async function runtime($: EngineInterface): Promise<Runtime & ViewInputs>
     loopDir,
     configDir: dir,
     sessionCwd: S.cwd,
-    workspace: { session, process: processIdOf(await text($, '/proc/self/stat')) },
+    workspace: { session, process: processIdOf(await ownStat($)) },
     sink,
     env,
     toolsDir: toolsDir || DEFAULT_TOOLS_DIR,

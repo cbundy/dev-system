@@ -26,7 +26,7 @@ const MARKER = {
   gateTimeoutMs: 600_000,
   loopDir: LOOP_DIR,
 }
-// this process's /proc/self/stat: its pid, its command name (spaces and all) and, as field 22, its
+// this process's /proc/<pid>/stat: its pid, its command name (spaces and all) and, as field 22, its
 // start time
 const SLOT_LINE = 'factory-gate-slot: slot 0 after 0 ms\n'
 const BUSY = "factory-gate-slot: busy: the container's 1 gate slots were all taken for 5 s; run a subset (npm test -- <id>) or leave the full run to the stop gate.\n"
@@ -77,7 +77,7 @@ function world(on: On, opts: { env?: Record<string, string>; marker?: unknown; h
     // engine would: a line appended to the companion log is read back
     files: undefined as unknown as Map<string, string>,
   }
-  const files = new Map<string, string>([[`${GIT_DIR}/factory-step.json`, JSON.stringify(opts.marker ?? MARKER)], ['/proc/self/stat', PROC_STAT], ['/proc/4242/stat', PROC_STAT]])
+  const files = new Map<string, string>([[`${GIT_DIR}/factory-step.json`, JSON.stringify(opts.marker ?? MARKER)], ['/proc/4242/stat', PROC_STAT]])
   w.files = files
   const gates = [...(opts.gates ?? [])]
   resetFallbacks() // what a run learned about the image's tools is per process; a test starts fresh
@@ -90,6 +90,8 @@ function world(on: On, opts: { env?: Record<string, string>; marker?: unknown; h
   on('session.id', () => ({ value: w.session }))
   on('fs.read', ($, e) => {
     if (e.path.endsWith('/.claude-plugin/plugin.json')) return { value: '{"version":"9.9.9"}' }
+    // as the engine does from 2.1.352 on (probed on 2.1.358)
+    if (e.path.startsWith('/proc/self/')) throw new Error('UNHELD')
     const text = files.get(e.path)
     // the default cgroup dir answers an empty file (no reading): a throw is slower than the stop gate's timing tests allow
     if (text === undefined && e.path.startsWith('/sys/fs/cgroup/memory.')) return { value: '' }
@@ -124,6 +126,11 @@ function world(on: On, opts: { env?: Record<string, string>; marker?: unknown; h
     if (cmd === 'git' && e.argv.at(-1) === '--porcelain') return opts.status === 'fail' ? ran('', 128) : ran(opts.status ?? '')
     if (cmd === 'git' && e.argv.at(-1) === 'HEAD') return ran(`${opts.heads?.shift() ?? '4c2d8aa0000000000000000000000000000000ff'}\n`)
     if (cmd === 'find') return ran('')
+    // a process's stat, by its pid; no pid is this process's own, the command's parent
+    if (cmd === 'sh' && a2 === 'cat "/proc/${1:-$PPID}/stat"') {
+      const stat = files.get(`/proc/${e.argv[4] || '4242'}/stat`)
+      return stat === undefined ? ran('', 1, 'cat: No such file or directory') : ran(`${stat}\n`)
+    }
     // the stop gate's idle slice while it queues: answers after a short real delay, never at once
     if (cmd === 'sleep') {
       w.sleeps++

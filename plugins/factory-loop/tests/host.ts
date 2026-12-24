@@ -16,7 +16,7 @@ export const CFG_DIR = '/cfg'
 export const LOOP_DIR = `${CFG_DIR}/factory-loop/cbundy__dev-system`
 export const TOOLS = '/usr/local/share/callum-tools'
 export const SESSION = 'session-1'
-// this process's /proc/self/stat (its comm holds a space), and the id the companion and the loop
+// this process's /proc/<pid>/stat (its comm holds a space), and the id the companion and the loop
 // make of it: pid and start time (v2 SPEC 10.9)
 export const PROC_STAT = '4242 (claude code) S 1 4242 4242 0 -1 4194560 52005 150552 0 2 67 12 101 54 20 0 24 0 342070008 5783855104'
 export const PROCESS = '4242:342070008'
@@ -133,7 +133,7 @@ export function host(on: On, opts: HostOptions = {}) {
   // an empty value leaves the variable unset
   const env = Object.entries({ CLAUDE_CONFIG_DIR: CFG_DIR, DEV_MACHINE_NAME: DEVICE, DEV_ROLE: 'orchestrator', ...opts.env }).filter(([, v]) => v !== '')
   mock.env(on, Object.fromEntries(env))
-  const files = new Map<string, string>([[`${CFG_DIR}/factory-loop/config.json`, JSON.stringify({ eventsSource: 'old', ...opts.config })], ['/proc/self/stat', PROC_STAT]])
+  const files = new Map<string, string>([[`${CFG_DIR}/factory-loop/config.json`, JSON.stringify({ eventsSource: 'old', ...opts.config })]])
   for (const [path, body] of Object.entries(opts.files ?? {})) files.set(path, body)
   const store = new Map<string, unknown>(Object.entries(opts.store ?? {}))
   const seen: Seen[] = []
@@ -235,6 +235,8 @@ export function host(on: On, opts: HostOptions = {}) {
   })
   on('fs.read', async ($, e) => {
     await opts.hold?.(e.path, 'read')
+    // as the engine does from 2.1.352 on (probed on 2.1.358)
+    if (e.path.startsWith('/proc/self/')) return { deny: 'UNHELD' }
     const body = files.get(e.path)
     return body === undefined ? { deny: `ENOENT ${e.path}` } : { value: body }
   })
@@ -282,6 +284,10 @@ export function host(on: On, opts: HostOptions = {}) {
     // unless it sets a memory of its own (the command prints memory.max and /proc/meminfo as JSON)
     if (argv[0] === 'node' && argv[1] === '-e' && (argv[2] ?? '').includes('memory.max')) {
       return { value: { exitCode: 0, stdout: `${JSON.stringify({ max: '68719476736\n', info: '' })}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    // this process's stat, read each pass by a child of it: environment too
+    if (argv[0] === 'sh' && argv[2] === 'cat "/proc/$PPID/stat"') {
+      return { value: { exitCode: 0, stdout: `${PROC_STAT}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     const s: Seen = { argv: [...argv], env: { ...(e.init?.env ?? {}) }, stdin: e.init?.stdin, cwd: e.init?.cwd }
     seen.push(s)
