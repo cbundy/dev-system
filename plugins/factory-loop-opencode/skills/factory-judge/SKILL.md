@@ -118,7 +118,7 @@ unfamiliar change, uncertain notes, or "the owner might want to know". Release, 
 shipped in one line. A release wait (an issue waiting on a release) is yours to answer, never the owner's.
 
 Answer:
-- **release**: check the version is not tagged yet (`git tag -l vX.Y.Z`). Start the release agent
+- **release**: check the version is not tagged yet (`git tag -l vX.Y.Z`). Start the release agent (`releaser`)
   in the background with the subagent tool: its prompt names the repo, the step (patch or minor; major
   only after the owner agreed) and says "Follow the repo's release skill
   (`.claude/skills/release/SKILL.md`, else `RELEASING.md`) end to end and report each step."
