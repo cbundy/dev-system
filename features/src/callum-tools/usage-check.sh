@@ -27,9 +27,10 @@
 #    (default 900): 5-hour utilization only rises until its reset, so an old
 #    snapshot under-reports.
 #
-# With DEV_CLAUDE_AUTH=api-key in the environment (the Coder template's API-key login) neither source is
-# tried: it prints `usage=unavailable reason=subscription:api-key-mode auth=api-key`. The manual path
-# stays fail-open on it; the factory loop applies its own spend budget (docs/factory-loop/v2/SPEC.md 13.13).
+# With FABRIEK_MODEL_AUTH=api-key in the environment, or the name it had first, DEV_CLAUDE_AUTH (the Coder
+# template's API-key login), neither source is tried: it prints
+# `usage=unavailable reason=subscription:api-key-mode auth=api-key`. The manual path stays fail-open on
+# it; the factory loop applies its own spend budget (docs/factory-loop/v2/SPEC.md 13.13).
 #
 # When no source answers it prints `usage=unavailable reason=<why>` and still
 # exits 0: the caller fails open (dispatches as if under every threshold) and
@@ -50,7 +51,7 @@
 # Environment: CALLUM_USAGE_STATE (snapshot path, default
 # ${XDG_STATE_HOME:-~/.local/state}/callum-tools/usage.json),
 # CALLUM_USAGE_MAX_AGE, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_SECURESTORAGE_CONFIG_DIR,
-# CLAUDE_CONFIG_DIR. On a subscription (DEV_CLAUDE_AUTH not api-key) a check's event also takes the loop's
+# CLAUDE_CONFIG_DIR. On a subscription (no api-key login, see above) a check's event also takes the loop's
 # what-if dollar total: CALLUM_USAGE_SPEND_USD (a non-negative number) with CALLUM_USAGE_SPEND_RESETS_AT (ISO 8601
 # UTC), or CALLUM_USAGE_SPEND_REASON (why the loop has none). The printed line never carries them.
 set -eu
@@ -108,7 +109,7 @@ TO_DATA_JQ='    (split(" ") | map(capture("^(?<k>[^=]+)=(?<v>.*)$") | {key: .k, 
          source: $t.source, reasons: []} + $auth
       end'
 
-# The subscription login's additions to the event data (check mode, DEV_CLAUDE_AUTH not api-key): auth, the
+# The subscription login's additions to the event data (check mode, no api-key login): auth, the
 # loop's what-if spend for the month and when it restarts (CALLUM_USAGE_SPEND_USD / _RESETS_AT), a null budget,
 # and the reason codes: why the total is missing (CALLUM_USAGE_SPEND_REASON, or spend:no-tally when nothing was
 # passed, spend:bad-input when a value does not parse) and spend:subscription-no-budget.
@@ -217,9 +218,10 @@ from_statusline() {
   fi
 }
 
-# An API-key login (DEV_CLAUDE_AUTH=api-key) has no plan windows to read: neither source is tried, so
+# An API-key login (FABRIEK_MODEL_AUTH=api-key, else DEV_CLAUDE_AUTH=api-key) has no plan windows to read: neither source is tried, so
 # no token is sent anywhere. The loop reads spend against a budget instead (factory-loop hooks/spend.ts).
-if [ "${DEV_CLAUDE_AUTH-}" = api-key ]; then
+auth=${FABRIEK_MODEL_AUTH:-${DEV_CLAUDE_AUTH-}}
+if [ "$auth" = api-key ]; then
   line="usage=unavailable reason=subscription:api-key-mode auth=api-key"
 else
   line=$(from_oauth || from_statusline || echo "usage=unavailable reason=${reasons%,}")
@@ -232,7 +234,7 @@ if command -v fabriek-event >/dev/null 2>&1; then
   data=$(printf '%s' "$line" | jq -Rc "$TO_DATA_JQ" 2>/dev/null) || data=
   # A subscription login's reading names it and carries the loop's what-if total (check mode only: --to-data
   # stays a pure translation of the printed line).
-  if [ -n "$data" ] && [ "${DEV_CLAUDE_AUTH-}" != api-key ]; then
+  if [ -n "$data" ] && [ "$auth" != api-key ]; then
     data=$(printf '%s' "$data" | jq -c \
       --arg usd "${CALLUM_USAGE_SPEND_USD-}" --arg at "${CALLUM_USAGE_SPEND_RESETS_AT-}" \
       --arg why "${CALLUM_USAGE_SPEND_REASON-}" "$SUBSCRIPTION_JQ" 2>/dev/null) || data=
