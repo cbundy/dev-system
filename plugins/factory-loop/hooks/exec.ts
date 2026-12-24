@@ -24,6 +24,8 @@ export type SpawnInput = {
   // the ledger entry it is started for, by which an engine whose agents outlive the loop finds it again
   // (host.ts startedFor); absent for an agent that no entry waits for
   key?: string
+  // where it records its answer, when it does; its prompt names the place too, for an agent that writes it itself
+  answerFile?: string
 }
 
 // STOP_NAME: what the trace and a stop that timed out have always called stopping an agent. The name is

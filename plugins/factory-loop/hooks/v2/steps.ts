@@ -392,6 +392,7 @@ export const stepExecutor = (deps: StepDeps = STEP_DEPS): Executor => async (ctx
     description: `${TITLE[action.step]} #${action.issue}`,
     name: `${action.step}-${action.issue}-s${action.seq}-a${action.attempt}`,
     key: action.key,
+    answerFile: place.file,
   }
   if (spawn.model !== null) input.model = spawn.model
   // the companion starts the agent there (10.3)

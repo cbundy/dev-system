@@ -103,8 +103,9 @@ export type Host = SharedHost & {
   agent: {
     list: () => Promise<{ id: string; type: string; status: AgentStatus }[]>
     // resolves once the agent started; its answer comes as its turnEnded. deny: why it did not start.
-    // key: the loop's own name for this one start
-    spawn: (agent: { type: string; prompt: string; description: string; name?: string; model?: string; cwd?: string; key?: string }) => Promise<{ agentId?: string; deny?: string }>
+    // key: the loop's own name for this one start. answerFile: where its answer goes, for an engine whose own
+    // tool records it (words.answer)
+    spawn: (agent: { type: string; prompt: string; description: string; name?: string; model?: string; cwd?: string; key?: string; answerFile?: string }) => Promise<{ agentId?: string; deny?: string }>
     // the agent that was started under a key, for a loop that was killed before it wrote the id down.
     // Absent: an agent never outlives the loop that started it
     startedFor?: (key: string) => Promise<string | undefined>

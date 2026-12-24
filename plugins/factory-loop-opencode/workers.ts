@@ -18,14 +18,16 @@ import { messageOf, newId, note, scoped } from './shared'
 type Spawn = Parameters<Host['agent']['spawn']>[0]
 type Start = { title: string; agent: string; model?: ModelRef; key?: string }
 
-// Worker: an agent's record. start: how to make its session, until that is made. message: the last one to it,
-// its prompt included; isSent: OpenCode has it. nudges: how often it had to be told to carry on since the
-// loop's own last message. told: when the last end was that the loop was told of, by OpenCode's clock, and how it
-// ended. usd: what it had cost when that was last read, and paidAt: the end that this counts up to.
+// Worker: an agent's record. answerFile: where the loop reads its answer (answer.ts). start: how to make its
+// session, until that is made. message: the last one to it, its prompt included; isSent: OpenCode has it. nudges:
+// how often it had to be told to carry on since the loop's own last message. told: when the last end was that the
+// loop was told of, by OpenCode's clock, and how it ended. usd: what it had cost when that was last read, and
+// paidAt: the end that this counts up to.
 export type Worker = {
   id: string
   type: string
   key?: string
+  answerFile?: string
   folder: string
   start?: Start
   message: { id: string; text: string; at: number; isSent: boolean }
@@ -132,7 +134,7 @@ export function workersOf({ ctx, workOf, refOf, held, turnEnded }: Needs): Worke
   const unrecorded = async (folder: string, { title, key }: Start) =>
     key === undefined ? undefined : (await listed(ctx, { directory: folder, search: title })).find(s => s.title === title && s.metadata?.factory === key && !all.has(s.id))
 
-  async function spawn({ type, prompt, description, name, model, cwd, key }: Spawn): Promise<{ agentId?: string; deny?: string }> {
+  async function spawn({ type, prompt, description, name, model, cwd, key, answerFile }: Spawn): Promise<{ agentId?: string; deny?: string }> {
     const why = held()
     if (why !== null) return { deny: why }
     // the loop asks again for a step whose agent it lost sight of
@@ -144,7 +146,7 @@ export function workersOf({ ctx, workOf, refOf, held, turnEnded }: Needs): Worke
     if (!existsSync(folder)) return { deny: `there is no folder ${folder}` }
     const start: Start = { title: name ?? description, agent: role, ...(model === undefined ? {} : { model: await refOf(model) }), ...(key === undefined ? {} : { key }) }
     const old = await unrecorded(folder, start)
-    const w: Worker = { id: old?.id ?? newId('ses'), type, folder, start, message: { id: newId('msg'), text: prompt, at: Date.now(), isSent: false }, nudges: 0, told: 0, ...(key === undefined ? {} : { key }) }
+    const w: Worker = { id: old?.id ?? newId('ses'), type, folder, start, message: { id: newId('msg'), text: prompt, at: Date.now(), isSent: false }, nudges: 0, told: 0, ...(key === undefined ? {} : { key }), ...(answerFile === undefined ? {} : { answerFile }) }
     if (old !== undefined && (await ctx.session.context({ sessionID: old.id })).some(m => m.type === 'user')) {
       // it has its prompt, and may have done its work by now
       delete w.start

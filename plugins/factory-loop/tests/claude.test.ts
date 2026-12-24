@@ -42,6 +42,12 @@ describe('hostOf', () => {
     expect(await fake({ HOME: '/home/node' }).host.session.configDir()).toBe('/home/node/.claude')
   })
 
+  test("what the loop says of a start for another engine never reaches Claude Code", async () => {
+    const { host, calls } = fake({})
+    await host.agent.spawn({ type: 'factory-loop:builder', prompt: 'p', description: 'd', key: 'k', answerFile: '/f.json' })
+    expect(calls).toEqual([{ subagentType: 'factory-loop:builder', prompt: 'p', description: 'd' }])
+  })
+
   test("Claude Code's own names: an agent's type, TaskStop, /rename, the session's variable, a tool's", async () => {
     const { host, calls } = fake({})
     expect(await host.agent.spawn({ type: 'factory-loop:builder', prompt: 'p', description: 'd', cwd: '/slot' })).toEqual({ agentId: 'a1' })

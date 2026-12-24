@@ -43,7 +43,7 @@ const SECRETS = /^(OPENCODE_(SERVER_PASSWORD|AUTH_CONTENT|API_KEY)|OPENROUTER_AP
 
 export const isSecret = (variable: string): boolean => SECRETS.test(variable)
 
-const withoutSecrets = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(env).filter(([name]) => !isSecret(name)))
+export const withoutSecrets = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(env).filter(([name]) => !isSecret(name)))
 
 // configDir: where OpenCode keeps its own settings, and the factory its folder (../factory-loop/bin/factory-reconcile
 // looks there too).
