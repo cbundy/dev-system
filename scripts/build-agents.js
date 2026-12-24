@@ -56,7 +56,7 @@ const load = (root, file) => import(pathToFileURL(path.join(root, file)).href);
 async function enginesOf(root) {
   const { commandRule, wakePointer } = await load(root, "plugins/factory-loop/hooks/prompts.ts");
   const { CLAUDE_WORDS } = await load(root, "plugins/factory-loop/hooks/claude-words.ts");
-  const { OPENCODE_WORDS, STEP_ANSWER, toolName } = await load(root, "plugins/factory-loop-opencode/words.ts");
+  const { OPENCODE_WORDS, STEP_ANSWER, skillName, toolName } = await load(root, "plugins/factory-loop-opencode/words.ts");
   const shared = (w) => ({
     commandRule: commandRule(w),
     wakePointer: wakePointer(w),
@@ -71,6 +71,8 @@ async function enginesOf(root) {
       dir: "plugins/factory-loop",
       agent: claudeAgent,
       skill: claudeSkill,
+      // Claude Code puts the plugin's name before it
+      skillName: (name) => name,
       words: {
         ...shared(CLAUDE_WORDS),
         readTool: "Read",
@@ -91,6 +93,7 @@ async function enginesOf(root) {
       dir: "plugins/factory-loop-opencode",
       agent: openCodeAgent,
       skill: openCodeSkill,
+      skillName,
       words: {
         ...shared(OPENCODE_WORDS),
         stepAnswerTool: STEP_ANSWER,
@@ -188,8 +191,8 @@ function claudeSkill(s) {
   return `---\n${s.front}\nversion: ${s.version}\n---\n${s.body}`;
 }
 
-function openCodeSkill(s, source) {
-  return `---\n${notice(source)}\nname: ${s.fields.name}\ndescription: ${JSON.stringify(s.fields.description)}\nversion: ${s.version}\n---\n${s.body}`;
+function openCodeSkill(s, source, name) {
+  return `---\n${notice(source)}\nname: ${name}\ndescription: ${JSON.stringify(s.fields.description)}\nversion: ${s.version}\n---\n${s.body}`;
 }
 
 // --- all of them ------------------------------------------------------------------------------------
@@ -213,7 +216,10 @@ async function build(root = REPO_ROOT) {
     const skill = { ...parse(read(source), source), version };
     if (skill.fields.name !== name) throw new Error(`${source}: its name must be ${name}, as its file's`);
     if (skill.fields.version !== undefined) throw new Error(`${source}: drop the version: line; it comes from package.json`);
-    for (const engine of Object.values(engines)) out.push([`${engine.dir}/skills/${name}/SKILL.md`, fill(engine.skill(skill, source), engine.words, source)]);
+    for (const engine of Object.values(engines)) {
+      const as = engine.skillName(name);
+      out.push([`${engine.dir}/skills/${as}/SKILL.md`, fill(engine.skill(skill, source, as), engine.words, source)]);
+    }
   }
   return out;
 }

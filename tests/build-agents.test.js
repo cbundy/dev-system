@@ -18,6 +18,7 @@ const LOOP = "plugins/factory-loop";
 const OPENCODE = "plugins/factory-loop-opencode";
 const COPIED = ["package.json", "scripts/build-agents.js", `${LOOP}/src`, `${LOOP}/hooks`, `${LOOP}/agents`, `${LOOP}/skills`, `${OPENCODE}/words.ts`, `${OPENCODE}/agents`, `${OPENCODE}/skills`];
 const AGENTS = ["builder", "designer-v2", "fixer", "intake", "reviewer", "triage"];
+const SKILLS = [`${LOOP}/skills/foreman/SKILL.md`, `${LOOP}/skills/judge/SKILL.md`, `${OPENCODE}/skills/factory-foreman/SKILL.md`, `${OPENCODE}/skills/factory-judge/SKILL.md`].sort();
 
 function copy(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "build-agents-"));
@@ -47,12 +48,12 @@ test("every agent of the loop has a form for each engine; the helper is OpenCode
   const agents = (dir) => files.filter((f) => f.startsWith(`${dir}/agents/`)).map((f) => path.basename(f, ".md"));
   assert.deepEqual(agents(LOOP), AGENTS);
   assert.deepEqual(agents(OPENCODE), [...AGENTS, "helper"].sort());
-  for (const dir of [LOOP, OPENCODE]) for (const skill of ["foreman", "judge"]) assert.ok(files.includes(`${dir}/skills/${skill}/SKILL.md`));
+  assert.deepEqual(files.filter((f) => f.includes("/skills/")).sort(), SKILLS);
 });
 
 test("a generated file edited by hand is stale, for either engine, and a build puts it back", async (t) => {
   const root = copy(t);
-  for (const file of [`${LOOP}/agents/reviewer.md`, `${LOOP}/skills/judge/SKILL.md`, `${OPENCODE}/agents/reviewer.md`, `${OPENCODE}/skills/judge/SKILL.md`]) {
+  for (const file of [`${LOOP}/agents/reviewer.md`, `${LOOP}/skills/judge/SKILL.md`, `${OPENCODE}/agents/reviewer.md`, `${OPENCODE}/skills/factory-judge/SKILL.md`]) {
     const was = read(root, file);
     fs.appendFileSync(path.join(root, file), "one more line\n");
     assert.deepEqual(await run({ root, check: true, ...quiet }), [file]);
@@ -86,9 +87,8 @@ test("a new version of the system is a new version of both engines' skills, as r
   const root = copy(t);
   const pkg = JSON.parse(read(root, "package.json"));
   fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify({ ...pkg, version: "9.8.7" }, null, 2)}\n`);
-  const skills = [LOOP, OPENCODE].flatMap((dir) => ["foreman", "judge"].map((s) => `${dir}/skills/${s}/SKILL.md`));
-  assert.deepEqual((await run({ root, check: true, ...quiet })).sort(), [...skills].sort());
-  for (const file of skills) change(root, file, `version: ${pkg.version}`, "version: 9.8.7");
+  assert.deepEqual((await run({ root, check: true, ...quiet })).sort(), SKILLS);
+  for (const file of SKILLS) change(root, file, `version: ${pkg.version}`, "version: 9.8.7");
   assert.deepEqual(await run({ root, check: true, ...quiet }), []);
 });
 
@@ -152,6 +152,19 @@ test("OpenCode's words name nothing of Claude Code's either", async () => {
     // its tool takes the answer itself: no command to run, and no file to write
     assert.doesNotMatch(text, /\/BIN|\/FILE/);
   }
+});
+
+// one skill silently takes the place of another of its name there, so `judge` alone would not do
+test("OpenCode's skills carry the factory's name, and its wakes point to the one that is there", async () => {
+  const { skillDefinitions } = await import(path.join(ROOT, OPENCODE, "agents.ts"));
+  const { OPENCODE_WORDS } = await import(path.join(ROOT, OPENCODE, "words.ts"));
+  const skills = skillDefinitions();
+  assert.deepEqual(skills.map((s) => s.id), ["factory-foreman", "factory-judge"]);
+  for (const { id, name, path: file } of skills) {
+    assert.equal(name, id);
+    assert.match(fs.readFileSync(file, "utf-8"), new RegExp(`^name: ${id}$`, "m"));
+  }
+  assert.equal(OPENCODE_WORDS.judge, "factory-judge");
 });
 
 test("an OpenCode agent is refused everything but what its source lets it do, by name, and is asked nothing", async () => {

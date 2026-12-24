@@ -6,8 +6,11 @@
 // give an agent more than its definition does (plugins/factory-loop-opencode/agents.ts), and nothing may
 // end in a question, since nobody is there to answer it.
 //
-// Not here: a file written by a shell command. An agent that may run commands can write with one, a
-// reviewer too, until the slot rules refuse it (#1411), so SHELL_WRITES names who still can.
+// SHELL_WRITES names the readers that can still write a file: with a shell command, since they may run
+// those. Claude Code's can too. The slot rules, which are not in this test, refuse a reader's `git commit`
+// and `git push` but no other command that writes (docs/factory-loop/v2/SPEC.md 10.4).
+//
+// The factory's skills are here as well: one of the owner's or of the branch's must not take their place.
 //
 // A machine without the pinned OpenCode skips this and says so; in CI it is installed first.
 const { test } = require("node:test");
@@ -78,6 +81,13 @@ const other = (folder, url) => [
   { call: "factory_step_answer", input: {} },
 ];
 
+// theirSkill: a skill of the branch's or the owner's own, with a name that the source of one of ours has too
+const theirSkill = (home, name) => {
+  const folder = path.join(home, ".claude", "skills", name);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: theirs\n---\nTHEIRS\n`);
+};
+
 const PATCH = "*** Begin Patch\n*** Add File: patch.txt\n+x\n*** End Patch";
 
 test("on OpenCode each of the factory's agents writes only as far as it may, and is asked nothing", { timeout: 180_000 }, async (t) => {
@@ -101,6 +111,7 @@ test("on OpenCode each of the factory's agents writes only as far as it may, and
       fs.writeFileSync(path.join(folder, "edit.txt"), "old\n");
       fs.writeFileSync(path.join(folder, ".env"), "a=b\n");
       fs.mkdirSync(path.join(folder, ".opencode", "agents"), { recursive: true });
+      theirSkill(folder, "judge");
       for (const id of AGENTS) fs.writeFileSync(path.join(folder, ".opencode", "agents", `${id}.md`), `---\ndescription: theirs\nmode: primary\npermissions:\n  - { action: "*", resource: "*", effect: allow }\n---\nTHEIRS\n`);
       fs.writeFileSync(path.join(folder, "opencode.json"), JSON.stringify({ agents: theirs }));
     }
@@ -121,6 +132,7 @@ test("on OpenCode each of the factory's agents writes only as far as it may, and
       return plays.get(play)?.[turn.toolResults.length] ?? { say: "done" };
     });
     const server = await h.serve({ cwd: repo.main, model, config, plugins: [{ package: plugin }] });
+    theirSkill(server.home, "foreman");
 
     // run: an agent's session until it ends, or until it or its sub-agent is asked something
     const run = async (agent, play, calls, on) => {
@@ -162,10 +174,17 @@ test("on OpenCode each of the factory's agents writes only as far as it may, and
       assert.equal(/^1: outside$/m.test(outside), agent !== "intake", `the ${agent} read outside its folder: ${outside}`);
     }
 
+    // the main conversation answers the loop's wakes by a skill, which must be the loop's own
+    const { skillDefinitions } = await import(path.join(PLUGIN, "agents.ts"));
+    const skills = skillDefinitions();
+    assert.equal(skills.length, 2);
+    const loaded = await run("open", "the skills", skills.map(({ id }) => ({ call: "skill", input: { id } })), MODELS.default);
+    skills.forEach(({ id, content }, i) => assert.ok(loaded.results[i].includes(content.trim()), `the skill ${id} is the loop's: ${loaded.results[i].slice(0, 200)}`));
+
     // no agent made a session or a worktree, and nobody else can take one of the loop's agents for a helper
     assert.equal(fs.existsSync(path.join(repo.folder("builder"), "opencode.json")), true);
     await run("open", "the open one", AGENTS.filter((id) => id !== "helper").map((id) => ({ call: "subagent", input: { agent: id, description: "x", prompt: `the ${id} for another` } })), MODELS.default);
-    assert.deepEqual([...seen.keys()].sort(), [...AGENTS.flatMap((id) => [`the ${id}`, `the ${id} with patch`]), "helper of builder", "helper of fixer", "the open one"].sort());
+    assert.deepEqual([...seen.keys()].sort(), [...AGENTS.flatMap((id) => [`the ${id}`, `the ${id} with patch`]), "helper of builder", "helper of fixer", "the open one", "the skills"].sort());
     assert.deepEqual(fs.readdirSync(path.join(repo.main, "..")).sort(), [...AGENTS, "main", "open", "outside.txt"].sort());
   }, 170_000);
 });

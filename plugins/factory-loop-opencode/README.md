@@ -36,6 +36,8 @@ plugin:
 
 - `defineAgents(ctx)` and `defineSkills(ctx)` add them. Neither the owner's `opencode.json` nor a branch's own
   `.opencode/` can change an agent's instructions or its rules after that.
+- Nothing protects a skill like that: another one of its name, the owner's or a branch's, silently takes its
+  place. So `judge` and `foreman` are called `factory-judge` and `factory-foreman` here.
 - `REMOVED_TOOLS` names the tools that no rule takes from an agent that writes. The adapter takes them away with
   `ctx.tool.transform`.
 
@@ -45,8 +47,6 @@ conversation.
 
 What the adapter must still do:
 
-- **Refuse a file written by a shell command.** The designer, reviewer and triage have no tool that writes, but
-  they run commands, and `echo x > file` is one (#1411).
 - **Refuse what OpenCode would still ask a person about.** Its `policies` setting, the owner's or a branch's, can
   turn a call that an agent's rules allow into a question. `ctx.permission.hook('evaluate')` can refuse it (#1411).
 - **Start the server with `OPENCODE_DISABLE_PROJECT_CONFIG=1`.** Without it OpenCode runs the plugins in a
@@ -54,6 +54,14 @@ What the adapter must still do:
   away or set `policies`. With it OpenCode no longer shows an agent the repository's `CLAUDE.md`; the prompts
   tell it to read that.
 - **Give the main conversation an agent.** None here is meant for it.
+
+**Still open: a read-only agent can write a file with a shell command.** The designer, reviewer and triage have
+no tool that writes, but they run commands, and `echo x > file` is one. Claude Code's agents can do the same: of a
+reader's commands the slot rules refuse `git commit` and `git push`, not one that writes a file in its slot
+([10.4](../../docs/factory-loop/v2/SPEC.md#104-the-write-guard), "Limits"). Such a file goes when the slot is
+prepared for the next step, unless git ignores it. The same rules on OpenCode (#1411) will not close this, and the
+engine check `reader-write` tries only the tool that writes. It takes a new rule with a check of its own, or the
+owner's word that it may stay.
 
 ## The engine checks
 

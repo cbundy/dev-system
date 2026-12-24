@@ -1,5 +1,5 @@
 // What the loop's texts call the things that are OpenCode's own (../factory-loop/hooks/host.ts EngineWords),
-// and the names of the tools that the factory adds to it.
+// and the names of the tools and skills that the factory adds to it.
 import type { EngineWords } from '../factory-loop/hooks/host'
 
 // toolName: what the model calls the loop's own tool `name` (Host.tool.nameOf): `answer` for a wake, `control`.
@@ -9,9 +9,12 @@ export const toolName = (name: string): string => `factory_${name}`
 // call it by this name (agents/), and their prompts tell them to.
 export const STEP_ANSWER = toolName('step_answer')
 
+// skillName: what the model calls the loop's skill `name`. A plugin's skills carry no name of the plugin's
+// there, and a skill of the owner's or the repository's silently takes the place of one of the same name.
+export const skillName = (name: string): string => `factory-${name}`
+
 export const OPENCODE_WORDS: EngineWords = {
-  // OpenCode's skills carry no plugin's name
-  judge: 'judge',
+  judge: skillName('judge'),
   shell: 'shell',
   subagents: 'subagent',
   sessions: 'OpenCode itself (`opencode`)',
