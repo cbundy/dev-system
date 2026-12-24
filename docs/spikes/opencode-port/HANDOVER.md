@@ -12,6 +12,7 @@ is what you need to know before you do.
 - Build it. The two engines live side by side, and the Claude Code one keeps working throughout.
 - Skip benchmarking and replaying old issues. Kimi-class models are taken as good enough for the price.
 - A fresh session on the owner's own instance does the work, using a dynamic workflow.
+- Leave room for a third engine, such as Pi, but build nothing for it yet.
 
 ## Still needed from the owner
 
@@ -36,8 +37,13 @@ Run one workflow per wave, not one for everything: each wave starts from what th
 ## The shape to build
 
 - **An interface shaped like the calls the loop already makes.** Fifteen files import `claude-code` (3,904 of
-  33,515 non-test lines). Define the loop's own `Host` type from the calls below, so in most of those files
+  33,515 non-test lines). Define the loop's own `Host` type from the calls in the table below, so in most of those files
   only an import changes, and the Claude adapter passes almost straight through.
+- **The loop doesn't need a harness around it.** Today's calls assume a plugin living inside one. Pi, going by its
+  docs, would instead be a plain Node program that starts agent sessions, with no permission rules of its own. So the
+  loop must also start from plain Node, and each engine states what it lacks. Missing conveniences (title, commands)
+  are skipped. Missing protections (write guard, stop gate, refusing prompts) keep the loop in observe mode. The
+  stand-in engine in issue 5 runs this way, so the tests keep it working.
 - **The interface lives in each plugin.** Claude Code plugins can't import across plugin folders, so the
   companion needs its own copy, with a test that holds the two together. `tool-name` already works this way.
 - **One OpenCode plugin, not two.** On Claude Code a plugin's hooks never see agents that plugin started, which

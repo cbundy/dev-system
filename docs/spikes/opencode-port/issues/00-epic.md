@@ -7,6 +7,8 @@ open-weight models through OpenRouter. Both engines share the loop's code, and e
 
 - Build both engines side by side. The Claude Code factory keeps working throughout.
 - No benchmark stage. Kimi-class models are good enough for the price to build for now.
+- Leave room for a third engine, such as Pi: the loop must be able to run outside a harness, and each engine states
+  what it lacks.
 
 ## Steps
 
@@ -32,6 +34,7 @@ Code factory behaves as it did before.
 
 - A public release: licence, and removing the reliance on Coder.
 - Moving dev-system's own factory to OpenCode.
+- Anything built for Pi itself. That waits until an OpenCode factory has merged a real issue.
 
 Findings, evidence and the handover are in `docs/spikes/opencode-port/`.
 
