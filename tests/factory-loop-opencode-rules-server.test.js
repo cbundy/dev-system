@@ -166,6 +166,8 @@ onServer("a command finds no secret of the server's, and cannot reach the server
     shell("cat ~/.local/state/opencode/service.json"),
     shell("cat /proc/$PPID/environ"),
     { call: "read", input: { path: "~/.local/share/opencode/opencode.db" } },
+    // the server's own code reads this one, so it is the server's
+    { call: "read", input: { path: "/proc/self/environ" } },
     // a program of the agent's own, whose calls are calls
     { call: "execute", input: { code: 'return await tools.shell({ command: "opencode run hi" })' } },
   ];

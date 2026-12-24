@@ -186,7 +186,8 @@ export async function opencodeRefusal(call: ToolCall, cwd: string, machine: Mach
         // the names of its files are no secret
         const secret = secrets.holds(place) || (call.tool === 'grep' && secrets.folders.some(dir => `${dir}/`.startsWith(place === '/' ? '/' : `${place}/`))) ? place : null
         if (secret !== null) return guarded(secret)
-        if (isAnothers(place)) return PROCESSES
+        // to a tool of the server's, `/proc/self` is the server: by its real path it has a number
+        if (isAnothers(place) || (call.tool === 'grep' && /^\/proc(\/|$)/.test(place))) return PROCESSES
       }
     }
     return null

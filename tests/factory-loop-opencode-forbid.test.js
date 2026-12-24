@@ -3,7 +3,7 @@
 // The guard that keeps the agents of an OpenCode server from starting OpenCode themselves and from reading the
 // server's password (#1411, plugins/factory-loop-opencode/forbid-opencode.ts): what it refuses, what it leaves
 // alone, and what it is known not to see. In a folder of its own, with real files; that a real server's agents
-// are held to it is what tests/factory-loop-opencode-rules.test.js shows.
+// are held to it is what tests/factory-loop-opencode-rules-server.test.js shows.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -267,7 +267,9 @@ test("refuses the files with the server's password and keys, for every tool that
 
 test("refuses another process's environment", async () => {
   await each(["cat /proc/1/environ", "tr '\\0' '\\n' < /proc/$PPID/environ", "cat /proc/*/environ", "cat /proc/12/task/12/environ", "cd /proc/1 && cat environ", "strings /proc/1/mem", "cat /proc/1/env*", "ps e", "ps auxe", "ps eww -p 1", "sh -c 'ps axe'"], PROCESSES);
-  assert.match(await verdict("read", { path: "/proc/1/environ" }), PROCESSES);
+  // to a tool of the server's, `/proc/self` is the server
+  for (const [tool, at] of [["read", "/proc/1/environ"], ["read", "/proc/self/environ"], ["grep", "/proc/self"], ["grep", "/proc"]]) assert.match((await verdict(tool, { path: at, pattern: "x" })) ?? "", PROCESSES, `${tool} ${at}`);
+  assert.equal(await verdict("read", { path: "/proc/meminfo" }), null);
   await each(["cat /proc/self/environ", "cat /proc/meminfo", "cat /proc/1/status", "env", "ps aux", "ps -ef", "ps -o pid,etime -p 1", "ps -o etime -p 1", "ps -e"], null);
 });
 
