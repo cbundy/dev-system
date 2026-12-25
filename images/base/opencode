@@ -1,0 +1,21 @@
+#!/bin/bash
+#
+# opencode: the OpenCode that the factory runs on, at the version that its plugin pins (FABRIEK_ENGINE=opencode).
+# `opencode` alone opens OpenCode's client on the factory's server, in the factory's conversation. With any argument
+# it is OpenCode's own command.
+#
+# With the settings of fabriek-start, since a client that finds no server starts one: without them it would run the
+# plugins of whatever branch is checked out.
+set -u
+share=${DEV_SYSTEM_SHARE:-/usr/local/share/dev-system}
+# shellcheck source=workspace.sh
+. "$share/workspace.sh"
+# shellcheck source=opencode.sh
+. "$share/opencode.sh"
+opencode_folders >&2 || exit 1
+binary=$(opencode_binary --install) || exit 1
+export OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_FILEWATCHER=1
+if [ $# = 0 ] && main=$(opencode_main) && session=$(opencode_get 'session?limit=100' "$main" | jq -er '[.data[] | select(.agent == "factory")][0].id'); then
+  cd "$main" && set -- --session "$session"
+fi
+exec "$binary" "$@"

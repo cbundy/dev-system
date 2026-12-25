@@ -74,7 +74,7 @@ every pass checks, before it acts:
   `.claude/factory-loop.json` (for a testbed);
 - no `orchestrator-watch.sh` is armed for the repo, and none has been for 10 minutes;
 - no other orchestrator workspace on the repo has sent a heartbeat in the last 2 minutes, and
-  this one has a `DEV_MACHINE_NAME`;
+  this one has a name of its own (`FABRIEK_NAME`, else `DEV_MACHINE_NAME`);
 - no other session in this workspace holds the act lock.
 
 While any fails, the pass runs as observe mode does, the title says `observe`, and the decision

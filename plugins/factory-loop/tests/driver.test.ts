@@ -127,6 +127,20 @@ describe('observe mode (v2 SPEC 13.11.1)', () => {
     })
   }
 
+  for (const [name, env, device] of [
+    ['FABRIEK_NAME', { FABRIEK_NAME: 'bare' }, 'bare'],
+    ['FABRIEK_NAME before DEV_MACHINE_NAME', { FABRIEK_NAME: 'bare', DEV_MACHINE_NAME: 'coder-spike' }, 'bare'],
+    ['DEV_MACHINE_NAME alone', { DEV_MACHINE_NAME: 'coder-spike' }, 'coder-spike'],
+  ] as const) {
+    test(`the factory's name is ${name}`, ENGINE_TEST, async ($, on) => {
+      const clock = mock.clock(on, { now: NOW })
+      const h = host(on, { config: { repo: REPO, runSource: 'events', checkout: '/work' }, env: { DEV_MACHINE_NAME: '', ...env } })
+      await $.session.start(START)
+      await clock.advance(6_000)
+      expect(JSON.parse(h.files.get(`${LOOP_DIR}/settings.json`) ?? '{}')).toMatchObject({ settings: { device }, layers: { device: 'env' } })
+    })
+  }
+
   test('every pass leaves the settings in force in settings.json; a failed write is a problem line, not a failed pass', ENGINE_TEST, async ($, on) => {
     const clock = mock.clock(on, { now: NOW })
     const h = shadow(on)

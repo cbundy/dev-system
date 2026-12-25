@@ -124,6 +124,9 @@ The full list, with every option, is in the [factory loop README](plugins/factor
 >
 > Where we're heading is simpler: install a plugin, type one command, and the session you're in
 > becomes the factory. [Set up a factory](coder/dev-system/README.md#loop-orchestrator-workspace).
+>
+> A factory on [OpenCode](https://opencode.ai) needs none of that, only
+> [Docker, a GitHub token and a model key](docs/run-with-docker.md).
 
 This evolved from my own setup, which relies heavily on Coder, a Docker swarm to run the
 workloads, and a few other things. I hope to soon have the capacity to make it more general, and
@@ -140,6 +143,7 @@ I'm open to learning how someone else would want to run it.
 |---|---|
 | [Factory loop](plugins/factory-loop/README.md) | Running and steering the loop, `/factory` commands |
 | [Factory loop v2 spec](docs/factory-loop/v2/SPEC.md) | States, steps, failure handling, the merge queue |
+| [Run the factory with Docker](docs/run-with-docker.md) | A factory on OpenCode, with nothing but Docker |
 | [Onboarding](docs/onboarding.md) | Making a repo a dev-system repo |
 | [Architecture](docs/architecture.md) | Layers, versioning, the runtime map |
 | [Base image](images/base/README.md) | The image every workspace runs: what the factory adds to the [agent-stack base](https://github.com/cbundy/agent-stack/blob/main/images/base/README.md), the general agent environment it is built on |

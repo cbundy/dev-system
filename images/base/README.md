@@ -88,6 +88,9 @@ work the same with `ghcr.io/cbundy/dev-system/base:2`.
    [The factory's drop-ins](#the-factorys-drop-ins)).
 8. A release stamp of its own, which also names the agent-stack base it was built on (see
    [Tags and versioning](#tags-and-versioning)).
+9. The factory's second engine: the pinned OpenCode server, this commit's `plugins/` in
+   `/opt/fabriek/plugins`, and what starts them (see
+   [The factory on OpenCode](#the-factory-on-opencode)).
 
 It keeps the agent-stack base's `ENTRYPOINT`, `CMD`, user, `/persist` contract and devcontainer
 metadata.
@@ -229,6 +232,50 @@ the first user, with one file in each:
 | `doctor.d/50-fabriek.sh` | [`doctor.d/50-fabriek.sh`](doctor.d/50-fabriek.sh) | `dev-doctor` | The factory's health checks (see [`dev-doctor`](#dev-doctor)) |
 | `stop.d/50-fabriek` | [`stop.d/50-fabriek`](stop.d/50-fabriek) | `dev-entrypoint` | The worker heartbeat's final beat when the container stops |
 | `persist-dirs.d/50-fabriek` | written by the [`Dockerfile`](Dockerfile) | `dev-init` and `dev-doctor` | `/persist/events` (see [Persistence contract](#persistence-contract)) |
+
+## The factory on OpenCode
+
+`FABRIEK_ENGINE` says what the factory in this container runs on. How to run one is in
+[Run the factory with Docker](../../docs/run-with-docker.md), with every setting; this is how the image does it.
+
+| `FABRIEK_ENGINE` | The image's default command |
+|---|---|
+| `claude-code`, or not set | `dev-remote-control`, as before: nothing in this section applies |
+| `opencode` | [`fabriek-start`](fabriek-start) runs an OpenCode server with the factory's plugin in it |
+| anything else | says so, starts no factory, and leaves the container up |
+
+**`fabriek-start`** runs in the foreground. It writes what the factory needs into OpenCode's settings, starts the
+server on 127.0.0.1, opens the main checkout in it (which loads the plugin), and logs whether the factory runs, or why
+not: the plugin does not load, or its loop waits because another container runs the one of the same checkout. A server
+that ends is started again, after a pause that grows from 5 seconds to 5 minutes, and `SIGTERM` stops it in good order.
+A runtime that replaces the image's entrypoint runs `dev-init` and then `dev-remote-control --post-start`, for either
+engine: `fabriek-start` then runs in the background, with its log in `/tmp/fabriek-start.log`.
+
+**The agent-stack base's commands** know only Claude Code, so a small switch, [`fabriek-engine`](fabriek-engine), is
+ahead of `dev-init`, `dev-doctor`, `dev-login` and `dev-remote-control` on the `PATH`. On Claude Code it runs them as
+they are. On OpenCode they ask for no login but GitHub's and install no Claude plugin.
+
+**The server and the plugin** are this image's own, both from the commit that it was built from, so they always match.
+The plugin's own script fetches the server and holds it to its checksum. `FABRIEK_OPENCODE_PLUGIN` points at another
+copy of the plugin, to try a change without an image.
+
+**What it keeps** is in `/persist/opencode` (`FABRIEK_OPENCODE_DIR`): `config` with OpenCode's settings and the loop's
+own folder, `data` with the sessions, and `state`. The server's password is in `config/service.json`: OpenCode makes it
+once, and a new container has the same one. OpenCode finds the three through links in the home directory. The
+directory is in the persistence contract for this engine alone, so a container on Claude Code reports nothing about
+it.
+
+**The model key** is the file `openrouter-api-key` in the workspace's own secrets
+(`/run/secrets/dev-system-workspace`), else in the shared ones (`/run/secrets/dev-system`), or the variable
+`OPENROUTER_API_KEY`. `fabriek-start` gives it to the server's process alone, and the plugin takes it out of the
+environment of every command that an agent runs.
+
+**`dev-doctor`** also checks, in [`doctor.d/60-opencode.sh`](doctor.d/60-opencode.sh): the model key, the budget, that
+OpenCode has the pinned version, that its server answers with the factory's plugin active, with the plugin's own
+error when it is not, and that the plugin runs the loop.
+
+`opencode` in this image is a [wrapper](opencode) around the real one: with no arguments it opens the factory's
+conversation.
 
 ## `dev-init`
 
@@ -884,7 +931,7 @@ unless its latest lifecycle event is `merged`, `abandoned`, `claim_lost`, `owner
 `reclaimed`. After `merged`, `abandoned`, `closed` or `claim_lost`, only a later `ready`, `reclaimed`, `claimed`,
 `briefed`, `design_routed`, `implementer_routed` or `delegated` reopens the issue, and after any of the idle events above the replayed
 run facts `failed`, `head_mismatch`, `conflict` and `ci_stalled` never reopen it. Noise events (`usage`, `untrusted_stripped`, `superseded`, `renewed`, `loop`, ...) never count. `FABRIEK_HEARTBEAT_STATE_SOURCE` (or `--source`) picks the log that decides this: `old` (the lines above), `new` (this device's local new log, `$CALLUM_EVENTS_DIR/factory/*.jsonl`, by the same rule over the new types: lifecycle `ready`, `claimed`, `requeued`, `claim_lost`, `closed`, `abandoned`, `merged`, `implementer_routed` and `finding_handled`; an issue is idle after `merged`, `abandoned`, `claim_lost`, `closed`, `ready` or `requeued`, and after the first four only `ready`, `requeued`, `claimed` or `implementer_routed` reopens it) or `shadow` (opt-in; the default is `new`, and `old` is the way back), which prints old's answer and records how new differs in `factory/.shadow/heartbeat-state.jsonl` (every difference or error, an agreeing run once per `FABRIEK_HEARTBEAT_STATE_SHADOW_QUIET_SECONDS`, default 600). The new read stops after `FABRIEK_HEARTBEAT_STATE_NEW_TIMEOUT_MS` (default 500) and the beat goes on with old's answer (`shadow`) or the chat alone (`new`). An invalid value warns on stderr and reads `old`. `critical_failures` lists the checks
-that failed on this beat, `[]` when none: `agentsview_push_not_running` (the container-local
+that failed on this beat, `[]` when none: `agentsview_push_not_running` (an agentsview database is configured, the container-local
 push lock is free and the shared data directory's `pg-watch.lock` is absent or free), `versions_snapshot_missing`, and
 `latest_lookup_failing` (the background lookup has failed for over an hour), and
 `factory_events_push_not_running` (the writer URL is configured and the `factory-event-push-loop` lock is free; never
@@ -1163,19 +1210,21 @@ The suite has two parts (cbundy/dev-system#1401):
   refuses to run when that checkout is another version, or when the release's groups are not
   the ones `test.sh` lists in `BASE_GROUPS`.
 - **The factory's sections**, in `images/base/test/factory/`, which use that suite's helpers
-  (its `lib.sh`). Their two groups are `factory` (sections 1 to 3: commands and tools, start-up
-  and the default plugin, `dev-doctor`) and `factory-database` (section 4, against a real
-  PostgreSQL).
+  (its `lib.sh`). Their three groups are `factory` (sections 1 to 3: commands and tools, start-up
+  and the default plugin, `dev-doctor`), `factory-database` (section 4, against a real
+  PostgreSQL) and `factory-opencode` (section 5: the commands of
+  [Run the factory with Docker](../../docs/run-with-docker.md), as they are on that page, with
+  stand-ins for GitHub and the model).
 
 With no further argument it runs everything, the agent-stack base's groups first. Add one or
-more group names (`test.sh --list-groups` prints the eight) to run just those, for example
+more group names (`test.sh --list-groups` prints the nine) to run just those, for example
 `... logins` or `... factory factory-database`. A new section file in `factory/` must be added
 to a group in `test.sh` (`groups.test.sh`, part of `npm test`,
 fails otherwise, and also checks the workflow matrix lists the same groups).
 
 What the groups need: `devcontainer-telemetry` the devcontainer CLI (set
 `DEVCONTAINER="npx -y @devcontainers/cli"` if it is not installed, or `SKIP_DEVCONTAINER=1`
-to skip that test); `agentsview-repo` and `factory-database` a throwaway
+to skip that test); `agentsview-repo`, `factory-database` and `factory-opencode` a throwaway
 `postgres:17` container; `logins` an `nginx:alpine` container for its reverse proxy; `basics`
 and `factory` the network (`factory` installs the fabriek plugin from GitHub). Both service
 images are pulled from Docker Hub. CI logs in to Docker Hub when `DOCKERHUB_TOKEN` and the
@@ -1188,11 +1237,15 @@ scripts are in cbundy/agent-stack.
 
 `.github/workflows/publish-base-image.yml`:
 
-- **Pull requests** touching `images/base/`, `features/src/callum-tools/`, `docs/metrics.md`
-  or the workflow build and test the image. Nothing is pushed.
+- **Pull requests** touching `images/base/`, `features/src/callum-tools/`,
+  `plugins/factory-loop-opencode/`, `docs/metrics.md` or the workflow build and test the image.
+  Nothing is pushed.
 - **Manual dispatch** on `main` (Actions tab, or `gh workflow run publish-base-image.yml`)
-  is the deliberate release: build, test, push the tags for the current `VERSION`. A
-  dispatch from any other branch fails, since it would overwrite the mutable tags.
+  is the deliberate release: build, test, push the tags for the current `VERSION`.
+- **Manual dispatch on any other branch** (`--ref <branch>`) publishes an image to try that
+  branch: the same build and tests, then the one tag `test-<short commit>`. It never writes a
+  version, `latest` or a `sha-` tag. Nothing removes a test tag: delete it by hand on the
+  package's page.
 - **Weekly schedule** (Mondays, 07:17 UTC, two hours after the agent-stack base rebuilds its own) rebuilds and re-pushes the current `VERSION`'s
   tags, but only once
   that version has been released by hand, so merging a `VERSION` bump never publishes it
@@ -1200,7 +1253,10 @@ scripts are in cbundy/agent-stack.
 - Every build pulls the current image of the pinned agent-stack release (`pull: true`) and
   pins the default plugin to this repo's latest release (`DEV_PLUGIN_REF`); the build fails
   when no release tag resolves.
-- The image is built once and saved as an artifact; the eight test groups run as parallel jobs
+- A factory on OpenCode has no such pin: its plugins are the ones of the commit that the image was
+  built from. The weekly run builds the head of `main`, so it brings such a factory what is merged
+  and not released yet.
+- The image is built once and saved as an artifact; the nine test groups run as parallel jobs
   against it, each with cbundy/agent-stack checked out at `v<AGENT_STACK_VERSION>`, and the
   push job (dispatch and schedule only) needs every one of them and
   sends that same tested image. The job `Base image result` is green only if the build and

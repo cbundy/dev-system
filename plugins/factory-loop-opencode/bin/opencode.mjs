@@ -11,7 +11,7 @@
 // dist.integrity`), and kept in the user's cache folder, one for every checkout.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,7 +62,8 @@ export async function install() {
   return path.join(target, "opencode");
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// by its real path, since Node leaves the links out of a module's own
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = process.argv.includes("--install") ? await install() : installed();
   if (file === null) {
     console.error(`OpenCode ${VERSION} is not installed. Install it with: ${INSTALL}`);

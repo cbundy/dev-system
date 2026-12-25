@@ -299,6 +299,22 @@ test("refuses the files with the server's password and keys, for every tool that
     assert.equal(await verdict(tool, input), null, JSON.stringify([tool, input]));
 });
 
+test("refuses the same files by the path that a container keeps them at, and the file with the model key", async () => {
+  const [home, volume] = [path.join(dir, "linked"), path.join(dir, "volume")];
+  for (const [name, at] of [["config", ".config"], ["state", ".local/state"], ["data", ".local/share"]]) {
+    fs.mkdirSync(path.join(volume, name), { recursive: true });
+    fs.mkdirSync(path.join(home, at), { recursive: true });
+    fs.symlinkSync(path.join(volume, name), path.join(home, at, NAME));
+  }
+  const on = { ...machine, home, variable: (name) => ({ DEV_SECRETS_DIR: "/secrets" })[name] };
+  const at = (...p) => path.join(volume, ...p);
+  const refused = [`cat ${at("config", "service.json")}`, `cat ${at("state", "service.json")}`, `cp ${at("data", "opencode.db")} x`, `cat ${at("data")}/*.db`, "cat ~/.config/opencode/service.json", "cat /secrets/openrouter-api-key", "cat /secrets/*", "K=$(</secrets/openrouter-api-key)", "cd /secrets && cat openrouter-api-key", "cat /run/secrets/dev-system-workspace/openrouter-api-key"];
+  for (const command of refused) assert.match((await shell(command, slot, on)) ?? "", HOLDS, command);
+  for (const input of [{ path: at("state", "service.json") }, { path: "/secrets/openrouter-api-key" }]) assert.match((await verdict("read", input, slot, on)) ?? "", HOLDS);
+  for (const place of [at("config"), "/secrets"]) assert.match((await verdict("grep", { pattern: "x", path: place }, slot, on)) ?? "", HOLDS);
+  for (const command of [`ls ${at("config", "factory-loop")}`, "ls /secrets", "cat /secrets/other", "cat openrouter-api-key"]) assert.equal(await shell(command, slot, on), null, command);
+});
+
 test("refuses another process's environment", async () => {
   await each(["cat /proc/1/environ", "tr '\\0' '\\n' < /proc/$PPID/environ", "cat /proc/*/environ", "cat /proc/12/task/12/environ", "cd /proc/1 && cat environ", "strings /proc/1/mem", "cat /proc/1/env*", "ps e", "ps auxe", "ps eww -p 1", "sh -c 'ps axe'"], PROCESSES);
   // to a tool of the server's, `/proc/self` is the server

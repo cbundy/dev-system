@@ -1,0 +1,25 @@
+#!/bin/bash
+#
+# fabriek-engine: the base image's commands as the factory's engine needs them (FABRIEK_ENGINE, fabriek-start). It
+# is installed ahead of them on the PATH under their own names: dev-init, dev-doctor, dev-login and
+# dev-remote-control, the image's default command. They are cbundy/agent-stack's, which knows only Claude Code.
+#
+# On Claude Code each of them runs as it is. On any other engine dev-remote-control is fabriek-start, and on OpenCode
+# the rest do without Claude Code and codex: no login of theirs is asked for, waited for or missed, Claude's plugins
+# are not installed, and OpenCode's folder on the volume is made and checked with the others.
+#
+# FABRIEK_NAME, the factory's own name, becomes DEV_MACHINE_NAME here, for all that these commands start.
+set -u
+name=$(basename "$0")
+bin=${FABRIEK_BIN_DIR:-/usr/local/bin}
+share=${DEV_SYSTEM_SHARE:-/usr/local/share/dev-system}
+
+[ -z "${FABRIEK_NAME:-}" ] || export DEV_MACHINE_NAME="$FABRIEK_NAME"
+
+if [ "$name" = dev-remote-control ] && [ "${FABRIEK_ENGINE:-claude-code}" != claude-code ]; then
+  exec "$bin/fabriek-start" "$@"
+fi
+if [ "${FABRIEK_ENGINE:-}" = opencode ]; then
+  export DEV_LOGIN_TOOLS="${DEV_LOGIN_TOOLS-gh}" DEV_DEFAULT_PLUGINS="" DEV_PERSIST_LIST="$share/persist-dirs-opencode"
+fi
+exec "$bin/$name" "$@"

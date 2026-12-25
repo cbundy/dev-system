@@ -2899,7 +2899,8 @@ pings the loop and gets its own decision-log line (`control`). Appendix E gives 
 
 - `update <reason>` first runs `dev-restart-self --check` (credentials only, no request) with a
   1000 ms timeout, before control.json is read or written. Exit 1 refuses the op at once with
-  `Not changed: this workspace cannot restart itself: <the check's reason>`, writes nothing and is
+  `Not changed: this container cannot restart itself: <the check's reason>` and how to update it from outside
+  (start it again from the newer image, on the same volumes), writes nothing and is
   logged (decision-log line, and an `op:update-refused` intervention in act mode) without pinging a
   pass. Exit 0 accepts as before. Exit 2 (an image without `--check`), a command that cannot run,
   a timeout or any other exit accepts as before and appends ` Credentials unchecked: <why>.` to the answer.

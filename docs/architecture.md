@@ -286,11 +286,15 @@ logins, Remote Control, persistence) and, for the factory's parts, in
 | Coder | agent `startup_script` (Coder replaces the entrypoint) | `dev-remote-control --post-start`, started in the background |
 | Desktop dev container | `postStartCommand` from image metadata | nobody by default (`DEV_REMOTE_CONTROL=0`) |
 
+With `FABRIEK_ENGINE=opencode` the same commands start the factory on OpenCode instead
+([how](../images/base/README.md#the-factory-on-opencode)).
+
 **Paths**
 
 | Path | What |
 |---|---|
 | `/persist/{claude,claude-auth,codex,gh,agentsview,events,dev-restart-self}` | Tool state, logins (a shared Claude login in `claude-auth`, where a runtime opts in), the factory event log and dev-restart-self's saved state. Directories added later reach existing volumes through `dev-init`. Mount layout depends on the runtime; see the [image persistence contract](../images/base/README.md#persistence-contract). |
+| `/persist/opencode` | On the OpenCode engine only: OpenCode's settings, sessions and state, and the loop's own folder ([how](../images/base/README.md#the-factory-on-opencode)). |
 | `/workspaces/<repo>` | The checkout (`DEV_WORKSPACE`). Cloned from `DEV_REPO_URL` on the first start. |
 | `/run/secrets/dev-system/` | Secrets mounted read-only by the runtime, e.g. `agentsview-pg-url`, and per-repo evidence storage under `evidence/<owner>/<repo>/` ([setup](evidence-storage.md)) |
 | `/shared` | Optional NAS share for files exchanged with the PC. Not for checkouts or state. |
@@ -303,6 +307,7 @@ logins, Remote Control, persistence) and, for the factory's parts, in
 |---|---|
 | container log (`docker logs`, `kubectl logs`) | `dev-init` report, supervisor, login links (headless) |
 | `/tmp/dev-remote-control.log` | Supervisor log on Coder |
+| `/tmp/fabriek-start.log` | The same on the OpenCode engine |
 | `/tmp/coder-startup-script.log` | Coder startup script |
 | `/tmp/dev-login-page.log` | Login page |
 | `/tmp/dev-agentsview-push.log`, `/persist/agentsview/pg-watch.log` | agentsview push |

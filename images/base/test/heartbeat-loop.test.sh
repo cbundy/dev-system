@@ -207,6 +207,12 @@ has_arg 1 repo=acme/desk-repo || fail "with no DEV_REPO_URL the repo comes from 
 cf() { sed -n 's/^critical_failures=//p' "$fakebin/psql-args-$1"; }
 [ "$(cf 1)" = '["agentsview_push_not_running"]' ] || fail "free locks must be reported (the old event-push-loop is no longer one): $(cf 1)"
 reset
+: > "$tmpdir/fev.lock"
+flock -n "$tmpdir/fev.lock" sleep 20 &
+sleep 0.5
+( HB_URL='' && hb env FACTORY_DB_WRITER_URL=postgres://w:s3cret@db/fdb "$BASH" "$LOOP" --once ) > /dev/null 2>&1 || fail "beat to the factory database alone"
+[ "$(cf 1)" = '[]' ] || fail "a factory without agentsview misses no push of it: $(cf 1)"
+reset
 : > "$tmpdir/av.lock"
 flock -n "$tmpdir/av.lock" sleep 20 &
 sleep 0.5
@@ -224,6 +230,10 @@ reset
 echo box > "$fakebin/dver-device"
 once > /dev/null 2>&1 || fail "beat with a snapshot naming another device"
 has_arg 1 device=dev-box || fail "DEV_MACHINE_NAME must name the device, not the snapshot's: $(grep '^device=' "$fakebin/psql-args-1")"
+# the factory's own name goes before it
+reset
+hb env FABRIEK_NAME=bare "$BASH" "$LOOP" --once > /dev/null 2>&1 || fail "beat with FABRIEK_NAME"
+has_arg 1 device=bare || fail "FABRIEK_NAME must name the device: $(grep '^device=' "$fakebin/psql-args-1")"
 rm -f "$fakebin/dver-device"
 
 # --- the latest cache: background, never waited for ---------------------------

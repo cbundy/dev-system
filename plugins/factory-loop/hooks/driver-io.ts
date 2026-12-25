@@ -53,6 +53,12 @@ async function ownStat($: Host): Promise<string | null> {
 
 export const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
+// machineName: this factory's own name, by which its claims, its events and its heartbeat are told from another
+// factory's: FABRIEK_NAME, else DEV_MACHINE_NAME, which it had first. '' when it has none.
+export async function machineName($: Host): Promise<string> {
+  return (await $.env.get('FABRIEK_NAME')) || (await $.env.get('DEV_MACHINE_NAME')) || ''
+}
+
 // runtime: the settings one pass runs with (v2 SPEC 13.4.1): plugin options, then the workspace
 // file <config folder>/factory-loop/config.json, then the repo's .claude/factory-loop.json.
 // env is every command's base environment: the repo, the configured labels (fabriek-claim
@@ -69,7 +75,7 @@ export async function runtime($: Host): Promise<Runtime & ViewInputs> {
   const requested = pick('mode')
   const mode = requested === 'off' || requested === 'act' ? requested : 'observe'
   const shadow = typeof pick('shadowDevice') === 'string' ? String(pick('shadowDevice')) : ''
-  const host = (await $.env.get('DEV_MACHINE_NAME')) || ''
+  const host = await machineName($)
   // the shadow device stands in only while nothing can be executed
   const shadowing = shadow !== '' && mode !== 'act'
   const device = shadowing ? shadow : host

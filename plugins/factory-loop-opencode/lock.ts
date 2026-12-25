@@ -1,9 +1,11 @@
 // One loop for a main checkout, whatever loads the plugin twice: OpenCode has a copy of it for every folder it
 // opens, sets a copy up again when its settings change, and may itself run twice on one machine. The copy that
 // runs the loop holds a lock of the kernel's (flock(1), as the act lock does, ../factory-loop/hooks/rails.ts):
-// no other can have it meanwhile, and a server that is killed lets go of it at once.
+// no other can have it meanwhile, and a server that is killed lets go of it at once. A container knows by this process
+// whether the loop runs (images/base/opencode.sh, opencode_has_lock).
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
+import { withoutSecrets } from './shared'
 
 const AGAIN_MS = 1_000
 
@@ -18,7 +20,7 @@ export function holdLock(file: string, on: { held: () => void; lost: () => void;
   let gone = Promise.resolve()
 
   const start = () => {
-    const own = spawn('flock', ['--nonblock', '--no-fork', file, 'sh', '-c', 'echo held && exec cat >/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const own = spawn('flock', ['--nonblock', '--no-fork', file, 'sh', '-c', 'echo held && exec cat >/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'], env: withoutSecrets(process.env) })
     child = own
     let said = ''
     own.stdin.on('error', () => undefined)

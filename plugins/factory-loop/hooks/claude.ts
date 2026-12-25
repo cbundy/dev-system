@@ -38,6 +38,7 @@ function variables($: EngineInterface): Record<string, () => Promise<string | un
     FABRIEK_DESIGN_SESSION_PCT: () => $.env.get('FABRIEK_DESIGN_SESSION_PCT'),
     FABRIEK_IMPLEMENTER_OPUS_PCT: () => $.env.get('FABRIEK_IMPLEMENTER_OPUS_PCT'),
     FABRIEK_MODEL_AUTH: () => $.env.get('FABRIEK_MODEL_AUTH'),
+    FABRIEK_NAME: () => $.env.get('FABRIEK_NAME'),
     ORCHESTRATOR_WATCH_LOCK_DIR: () => $.env.get('ORCHESTRATOR_WATCH_LOCK_DIR'),
     PATH: () => $.env.get('PATH'),
     TMPDIR: () => $.env.get('TMPDIR'),

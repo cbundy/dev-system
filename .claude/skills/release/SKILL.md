@@ -59,7 +59,8 @@ When a person runs this skill with no step given, pick the step yourself in step
   version is bumped, and note it is its own publish.
 
 Image inputs: `git diff --name-only <prev>..origin/main` paths under `images/base/` other than
-`images/base/VERSION`, or under `features/src/callum-tools/` (the publish workflow's PR paths). If
+`images/base/VERSION`, or under `features/src/callum-tools/`, and under `plugins/` while a factory runs
+on OpenCode, which takes its plugins from the image. If
 there are any, pick an image bump level with the RELEASING.md rules (patch for fixes, minor for
 a new tool or capability, major for a breaking change), starting from the current
 `images/base/VERSION`, and report it next to the release version. Feature PRs never bump that file;

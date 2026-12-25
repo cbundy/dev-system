@@ -610,6 +610,21 @@ test("github_errors_1h is 0 for a fresh file with no errors, and finds a folder 
   assert.equal(ghRun().out.github_errors_1h, 0);
 });
 
+test("on OpenCode the loop's settings and state are in OpenCode's config folder", () => {
+  writeSettings("owner__name", { ...snap, settings: { a: "claude" } });
+  writeGithub(ghFile({ errors: [] }));
+  const to = path.join(tmp, "xdg", "opencode", "factory-loop", "owner__name");
+  fs.mkdirSync(to, { recursive: true });
+  fs.writeFileSync(path.join(to, "settings.json"), JSON.stringify(snap));
+  fs.writeFileSync(path.join(to, "github.json"), JSON.stringify(ghFile()));
+  for (const where of [{ XDG_CONFIG_HOME: path.join(tmp, "xdg") }, { HOME: path.join(tmp, "home") }]) {
+    if (where.HOME) fs.cpSync(path.join(tmp, "xdg"), path.join(where.HOME, ".config"), { recursive: true });
+    const { out, stderr } = run({ FABRIEK_ENGINE: "opencode", ...where }, { args: ["--repo", "owner/name"] });
+    assert.deepEqual([out.config, out.github_errors_1h, stderr], [snap, 3, ""]);
+  }
+  assert.equal(run({ FABRIEK_ENGINE: "claude-code" }, { args: ["--repo", "owner/name"] }).out.config.settings.a, "claude");
+});
+
 test("github_errors_1h ignores entries that are not times", () => {
   writeGithub(ghFile({ errors: [minutesAgo(2), "soon", 5, null, minutesAgo(-30)] }));
   assert.equal(ghRun().out.github_errors_1h, 1);

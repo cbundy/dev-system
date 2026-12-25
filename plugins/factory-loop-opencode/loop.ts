@@ -36,8 +36,8 @@ export type Ctx = SessionCtx & {
 // how often the loop's sessions are looked at
 const LOOK_MS = 500
 // how long the list of models holds: a server that has just started has a longer one than it can serve. And how
-// long the loop waits at its start for one that stands: OpenCode reads the providers of its own settings after it
-// has set up its plugins
+// long the loop waits at its start for one that stands, with the main conversation's model in it: OpenCode reads the
+// providers of its own settings after it has set up its plugins, which on a slow machine takes a while
 const MODELS_MS = 60_000
 const LISTED_MS = 500
 const PATIENCE_MS = 15_000
@@ -158,6 +158,7 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
     return run.finally(() => underWay.delete(run))
   }
 
+  const mainModel = typeof ctx.options.mainModel === 'string' && ctx.options.mainModel !== '' ? ctx.options.mainModel : undefined
   let models: { at: number; list: OpenCodeModels } | null = null
   async function modelsNow(): Promise<OpenCodeModels> {
     await listed
@@ -174,7 +175,8 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
     for (const end = Date.now() + PATIENCE_MS; Date.now() < end && !isClosed; await sleep(LISTED_MS)) {
       const { data } = await ctx.model.list()
       const now = JSON.stringify(data.map(nameOf))
-      if (data.length > 0 && now === last) return
+      const all = openCodeModels(data)
+      if (data.length > 0 && now === last && (mainModel === undefined || all.pricing(all.refOf(mainModel)) !== null)) return
       last = now
     }
   }
@@ -185,7 +187,7 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
   const reads = readsOf(ctx, async model => (await modelsNow()).pricing(model))
   const conversation = conversationOf({
     ctx,
-    model: typeof ctx.options.mainModel === 'string' && ctx.options.mainModel !== '' ? ctx.options.mainModel : undefined,
+    model: mainModel,
     refOf,
     workOf,
     turnStarted: e => events.turnStarted(host, e),

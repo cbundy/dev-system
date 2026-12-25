@@ -31,6 +31,7 @@ export async function restartCheck(run: CheckRun): Promise<RestartCheck> {
   return { kind: 'unchecked', why: `the check exited ${r.exitCode}` }
 }
 
-// The words of the two outcomes that change the answer.
-export const refusedText = (reason: string): string => `Not changed: this workspace cannot restart itself: ${reason}`
+// The words of the two outcomes that change the answer. A container that cannot restart itself is updated from outside.
+export const refusedText = (reason: string): string =>
+  `Not changed: this container cannot restart itself: ${reason.replace(/(; nothing to do)?\.$/, '')}. To update it, start it again from the newer image, on the same volumes: the factory then carries on where it was. Until then the loop goes on as it is.`
 export const uncheckedText = (why: string): string => ` Credentials unchecked: ${why}.`

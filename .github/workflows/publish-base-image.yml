@@ -10,9 +10,12 @@ name: Publish base image
 # could require:
 #
 # - pull_request: build + test only, never pushes.
-# - workflow_dispatch: the deliberate release, from main only - build, test,
+# - workflow_dispatch on main: the deliberate release - build, test,
 #   push the tags for the version in images/base/VERSION (matching
 #   publish-features.yml).
+# - workflow_dispatch on any other branch: an image to try that branch with -
+#   build, test, push the one tag test-<short commit>, which nothing pulls by
+#   itself. No release tag is ever written from there.
 # - schedule (weekly): rebuild with fresh OS packages and the latest tools and
 #   re-push the current VERSION's tags. Tags are mutable by design (see
 #   images/base/README.md). Only a version that has already been released by
@@ -23,6 +26,7 @@ on:
       - "images/base/**"
       - "docs/metrics.md"
       - "features/src/callum-tools/**"
+      - "plugins/factory-loop-opencode/**"
       - ".github/workflows/publish-base-image.yml"
   workflow_dispatch:
   schedule:
@@ -52,6 +56,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tags: ${{ steps.meta.outputs.tags }}
+      image: ${{ steps.meta.outputs.image }}
       agent_stack: ${{ steps.meta.outputs.agent_stack }}
       push: ${{ steps.push.outputs.push }}
     steps:
@@ -70,16 +75,23 @@ jobs:
           minor=${BASH_REMATCH[2]}
           today=$(date -u +%Y%m%d)
           short_sha=${GITHUB_SHA::7}
+          tags=("$major" "$major.$minor" "$version" "$version-$today" "sha-$short_sha")
+          tested=$version
+          # The release tags are mutable, so an unreviewed branch would overwrite what every consumer pulls.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            tags=("test-$short_sha")
+            tested=${tags[0]}
+          fi
           {
             echo "version=$version"
             echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             # One cache key per day: same-day rebuilds reuse layers, the weekly
             # run always reinstalls the tools and OS packages.
             echo "cache_bust=$today"
+            # The one that the test jobs run.
+            echo "image=$IMAGE:$tested"
             echo "tags<<EOF"
-            for tag in "$major" "$major.$minor" "$version" "$version-$today" "sha-$short_sha"; do
-              echo "$IMAGE:$tag"
-            done
+            printf "$IMAGE:%s\n" "${tags[@]}"
             echo "EOF"
             # The cbundy/agent-stack release the image is built on: the test jobs check it out.
             echo "agent_stack=$(sed -n 's/^ARG AGENT_STACK_VERSION=//p' images/base/Dockerfile | sed -n 1p)"
@@ -125,19 +137,11 @@ jobs:
         id: push
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           case "$EVENT" in
-            workflow_dispatch)
-              # The tags are mutable, so a release from an unreviewed branch
-              # would overwrite what every consumer pulls.
-              if [ "$REF" != refs/heads/main ]; then
-                echo "::error::Publish only from main (this run is on $REF)."
-                exit 1
-              fi
-              push=true
-              ;;
+            # Off main, "Compute version and tags" leaves only the test tag.
+            workflow_dispatch) push=true ;;
             schedule)
               # Refresh only a version that was already published deliberately.
               # Anything other than "not found" is an error, so a broken
@@ -204,10 +208,10 @@ jobs:
   # groups.test.sh keeps this list in step). Each loads the image the build job
   # saved and runs only its group: the first six are cbundy/agent-stack's own
   # suite, checked out at the release the Dockerfile pins and run against this
-  # image as one built on the base; the last two are the factory's sections.
+  # image as one built on the base; the others are the factory's sections.
   # Needs are per group: the devcontainer CLI for devcontainer-telemetry, a
-  # postgres container for agentsview-repo and factory-database, the network
-  # for basics and factory.
+  # postgres container for agentsview-repo, factory-database and
+  # factory-opencode, the network for basics and factory.
   test:
     needs: build
     runs-on: ubuntu-latest
@@ -217,7 +221,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [basics, init-plugins, devcontainer-telemetry, entrypoint, agentsview-repo, logins, factory, factory-database]
+        group: [basics, init-plugins, devcontainer-telemetry, entrypoint, agentsview-repo, logins, factory, factory-database, factory-opencode]
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -255,10 +259,10 @@ jobs:
 
       - name: Test image (${{ matrix.group }})
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          TESTED: ${{ needs.build.outputs.image }}
           GROUP: ${{ matrix.group }}
           AGENT_STACK_DIR: ${{ github.workspace }}/.agent-stack
-        run: images/base/test/test.sh "$IMAGE:$VERSION" "$GROUP"
+        run: images/base/test/test.sh "$TESTED" "$GROUP"
 
   # Dispatch and schedule only, and only once every test job passed.
   push:
@@ -289,6 +293,11 @@ jobs:
         env:
           TAGS: ${{ needs.build.outputs.tags }}
         run: |
+          # Once more, where it counts: off main nothing but a test tag goes out.
+          if [ "$GITHUB_REF" != refs/heads/main ] && grep -qv "^$IMAGE:test-[0-9a-f]*$" <<< "$TAGS"; then
+            echo "::error::Only main publishes a release (this run is on $GITHUB_REF)."
+            exit 1
+          fi
           while read -r tag; do
             docker push "$tag"
           done <<< "$TAGS"
