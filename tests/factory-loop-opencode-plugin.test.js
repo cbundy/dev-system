@@ -197,7 +197,7 @@ const handshakeOf = (home, session) => path.join(home, ".config", "opencode", "f
 
 test("on a real server: every folder has the agents and the tools, one loop runs, and no agent starts while the slot rules are silent or the owner has stopped it", { timeout: 240_000 }, async (t) => {
   const { MODELS, missing, sleep, withOpenCode } = await harness;
-  const { worldIn } = await world;
+  const { RELEASE, worldIn } = await world;
   const why = await missing();
   if (why !== null) {
     console.log(`note: the factory's plugin on OpenCode: not run, ${why}`);
@@ -215,7 +215,7 @@ test("on a real server: every folder has the agents and the tools, one loop runs
     const w = worldIn(path.join(h.dir, "world"), {
       queue: [5],
       issues: { 5: { title: "The work" } },
-      milestone: "Next release (v1.0.0)\nExpected: patch\n#4 closed  Done\n",
+      milestone: RELEASE.ready,
       config: { mode: "act", passEvery: "5s", queueEvery: "5s", ...models },
     });
     // nobody answers: the wake is there for the owner to stop

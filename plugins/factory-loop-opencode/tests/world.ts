@@ -6,16 +6,16 @@
 //   ... serve({ cwd: world.main, env: world.env, ... })
 //   world.calls()   // what the loop ran, oldest first
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 export const REPO = 'acme/widgets'
 export const DEVICE = 'box'
 
 // Given: what the world is asked about. queue: the issues labelled ready; issues: every one there is, by number;
-// prs: the pull requests that are there already; milestone: what `fabriek-milestone show next` prints; factoryState: what `fabriek-factory-state` does; events:
-// the rows of the event store, as its CSV; leases: who holds a worktree of the pool already; config: more of the
-// factory's settings.
+// prs: the pull requests that are there already; milestone: what `fabriek-milestone show next` prints (RELEASE);
+// factoryState: what `fabriek-factory-state` does; events: the rows of the event store, as its CSV; leases: who holds a
+// worktree of the pool already; config: more of the factory's settings.
 export type Given = {
   queue?: number[]
   issues?: Record<number, { title: string; labels?: string[]; isClosed?: boolean }>
@@ -26,6 +26,10 @@ export type Given = {
   leases?: { holder: string; at: string }[]
   config?: Record<string, unknown>
 }
+
+// RELEASE: a milestone with one issue done, about which the loop asks the main conversation once an hour, and one with
+// none, which it does not ask about.
+export const RELEASE = { ready: 'Next release (v1.0.0)\nExpected: patch\n#4 closed  Done\n', none: 'Next release (v1.0.0)\nExpected: patch\n' }
 
 // Call: one command: the program, by its name alone, and its arguments; stdin when it had any.
 export type Call = { program: string; args: string[]; stdin: string }
@@ -196,7 +200,9 @@ export function worldIn(dir: string, given: Given = {}, slots = 2): World {
   const now: Given = {}
   const set = (more: Given) => {
     Object.assign(now, more)
-    writeFileSync(path.join(bin, 'given.json'), JSON.stringify({ queue: [], issues: {}, prs: [], ...now, slots: pool, origin }))
+    // moved into place: a program may be reading it
+    writeFileSync(path.join(bin, 'given.new'), JSON.stringify({ queue: [], issues: {}, prs: [], ...now, slots: pool, origin }))
+    renameSync(path.join(bin, 'given.new'), path.join(bin, 'given.json'))
   }
   set(given)
   given.leases?.forEach((l, i) => writeFileSync(path.join(bin, `lease-${i}.json`), JSON.stringify({ lease_id: `lease-${i}`, lease_holder: l.holder, leased_at: l.at })))

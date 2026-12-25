@@ -47,7 +47,7 @@ const count = (list) => Object.fromEntries([...new Set(list)].sort().map((x) => 
 
 test("the server is killed at every point between two things, and with agents at work: nothing is lost or done twice", { timeout: 330_000 }, async (t) => {
   const { MODELS, missing, sleep, withOpenCode } = await harness;
-  const { worldIn, DEVICE } = await world;
+  const { worldIn, DEVICE, RELEASE } = await world;
   const why = await missing();
   if (why !== null) {
     console.log(`note: the factory loop on a killed OpenCode server: not run, ${why}`);
@@ -58,7 +58,7 @@ test("the server is killed at every point between two things, and with agents at
     const w = worldIn(path.join(h.dir, "world"), {
       queue: [5],
       issues: { 5: { title: "The work" } },
-      milestone: "Next release (v1.0.0)\nExpected: patch\n#4 closed  Done\n",
+      milestone: RELEASE.ready,
       config: { mode: "act", passEvery: "5s", queueEvery: "5s", ...models },
     });
     const kills = path.join(h.dir, "kills.json");
@@ -83,7 +83,12 @@ test("the server is killed at every point between two things, and with agents at
       const done = turn.toolResults.filter((r) => !wasCut(r));
       const last = turn.toolResults.at(-1);
       seen.push({ who: /factory loop's (\w+)/.exec(first)?.[1] ?? "main", last });
-      if (wake !== undefined) return done.length === 0 ? { call: "factory_answer", input: { id: /id=(\S+)/.exec(wake)[1], decision: "hold" } } : { say: "It is answered." };
+      if (wake !== undefined && done.length === 0) return { call: "factory_answer", input: { id: /id=(\S+)/.exec(wake)[1], decision: "hold" } };
+      if (wake !== undefined) {
+        // the loop would ask again in the next hour, which may come at any moment
+        w.set({ milestone: RELEASE.none });
+        return { say: "It is answered." };
+      }
       const step = steps[/factory loop's (\w+)/.exec(first)?.[1]]?.[done.length];
       return step === undefined ? { say: "done" } : typeof step === "function" ? step(last) : step;
     });

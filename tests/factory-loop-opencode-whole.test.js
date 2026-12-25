@@ -46,18 +46,16 @@ const answer = (t) => ({ call: "factory_step_answer", input: { result: "built", 
 
 // factory: a machine of its own with the factory's settings, one issue that is ready and the scripted agents. The
 // gate of a build wants checked.txt, which the builder adds once it has heard so.
-//   plugins   where the plugin's folder is loaded from
-//   queue     what is ready at first
-async function factory(h, name, { plugins = PLUGINS, queue = [5] } = {}) {
+// plugins: where the plugin's folder is loaded from.
+async function factory(h, name, plugins = PLUGINS) {
   const { MODELS } = await harness;
-  const { worldIn } = await world;
+  const { RELEASE, worldIn } = await world;
   const dir = path.join(h.dir, name);
   const at = (file) => path.join(dir, file);
   fs.mkdirSync(dir);
-  const given = { queue, issues: { 5: { title: "The work" } }, milestone: "Next release (v1.0.0)\nExpected: patch\n#4 closed  Done\n" };
   const models = Object.fromEntries(["designer", "builder", "fixer", "reviewer", "triage", "intake"].map((role) => [`${role}Model`, MODELS.default]));
   const gateCommands = [`echo ran >> '${at("gates")}'; sleep 1; test -f checked.txt || { echo 'checked.txt is missing'; exit 3; }`];
-  const w = worldIn(at("world"), { ...given, config: { mode: "act", passEvery: "5s", queueEvery: "5s", gateCommands, ...models } });
+  const w = worldIn(at("world"), { queue: [5], issues: { 5: { title: "The work" } }, milestone: RELEASE.ready, config: { mode: "act", passEvery: "5s", queueEvery: "5s", gateCommands, ...models } });
 
   // what each agent does, one call after the other; a helper's session is asked for by the builder's words
   const steps = {
@@ -79,14 +77,19 @@ async function factory(h, name, { plugins = PLUGINS, queue = [5] } = {}) {
   const model = await h.model((t) => {
     const who = /factory loop's (\w+)/.exec(t.user[0])?.[1] ?? (/^help:/m.test(t.user[0]) ? "helper" : "main");
     asked.push(who);
-    const wake = t.user.findLast((text) => /^TASK release id=/m.test(text));
-    if (who === "main") return wake === undefined || t.toolResults.length > 0 ? { say: "ok" } : { call: "factory_answer", input: { id: /id=(\S+)/.exec(wake)[1], decision: "hold" } };
+    if (who === "main") {
+      const wake = t.user.findLast((text) => /^TASK release id=/m.test(text));
+      if (wake !== undefined && t.toolResults.length === 0) return { call: "factory_answer", input: { id: /id=(\S+)/.exec(wake)[1], decision: "hold" } };
+      // the loop would ask again in the next hour, which may come at any moment
+      if (wake !== undefined) w.set({ milestone: RELEASE.none });
+      return { say: "ok" };
+    }
     // a call that the server's end cut off is made again, as a model would
     const step = steps[who][t.toolResults.filter((r) => !r.includes('"type":"aborted"')).length];
     return step === undefined ? { say: "done" } : typeof step === "function" ? step(t) : step;
   });
 
-  const f = { w, asked, dir, given, server: undefined };
+  const f = { w, asked, server: undefined };
   const config = () => path.join(f.server.home, ".config", "opencode", "factory-loop");
   // start: the server, for the first time or again; it says why its plugin did not load
   f.start = async () => {
@@ -101,7 +104,6 @@ async function factory(h, name, { plugins = PLUGINS, queue = [5] } = {}) {
   f.entries = () => w.calls().filter((c) => c.program === "fabriek-event" && c.args[1] === "loop_entry").map((c) => JSON.parse(c.args[c.args.indexOf("--data") + 1])).filter((e) => ["agent-step", "task"].includes(e.kind));
   f.isDone = (step) => f.entries().some((e) => e.status === "done" && e.key.includes(`/${step}/`));
   f.companion = () => linesOf(path.join(config(), "acme__widgets", "companion.jsonl")).map((l) => JSON.parse(l));
-  f.decisions = () => fs.readdirSync(path.join(config(), "acme__widgets")).filter((n) => n.startsWith("decisions-")).sort().flatMap((n) => linesOf(path.join(config(), "acme__widgets", n))).map((l) => JSON.parse(l));
   return f;
 }
 
@@ -193,7 +195,7 @@ onServer("without the slot rules no agent starts, and one that was at work does 
     (async () => {
       const { plugins, breakIt } = broken("first");
       breakIt();
-      const f = await factory(h, "first", { plugins });
+      const f = await factory(h, "first", plugins);
       assert.match(await f.start(), /hooks\.json/);
       await hasNothing(f, f.w.main);
       // longer than the loop would take to claim the issue and to wake its conversation
@@ -202,7 +204,7 @@ onServer("without the slot rules no agent starts, and one that was at work does 
     })(),
     (async () => {
       const { plugins, breakIt, mend } = broken("later");
-      const f = await factory(h, "later", { plugins });
+      const f = await factory(h, "later", plugins);
       assert.equal(await f.start(), null);
       await until("the gate", () => f.gates() > 0);
       await f.server.stop("SIGKILL");
