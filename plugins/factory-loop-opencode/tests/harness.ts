@@ -120,9 +120,9 @@ async function scriptedModel(reply: (t: Turn) => Answer | Promise<Answer>) {
 // --- the server -------------------------------------------------------------------------------------
 
 export type ServeOptions = {
-  // the folder it is started in, and the model that answers
+  // the folder it is started in, and the model that answers: without one, those that `config` names (real-run.ts)
   cwd: string
-  model: Model
+  model?: Model
   // each loaded from its folder
   plugins?: { package: string; options?: Record<string, unknown> }[]
   // more of opencode.json, and more of its environment
@@ -196,7 +196,7 @@ async function startServer(binary: string, dir: string, o: ServeOptions, started
     experimental: { location_idle_timeout: false },
     ...o.config,
     plugins: o.plugins ?? [],
-    providers: { scripted: { package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: o.model.url, apiKey: 'none' }, models } },
+    ...(o.model === undefined ? {} : { providers: { scripted: { package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: o.model.url, apiKey: 'none' }, models } } }),
   }
   mkdirSync(path.join(home, '.config', 'opencode'), { recursive: true })
   mkdirSync(path.join(home, 'tmp'), { recursive: true })
@@ -210,7 +210,7 @@ async function startServer(binary: string, dir: string, o: ServeOptions, started
     // where the plugin's rules write an event is a folder of the machine's own otherwise
     CALLUM_EVENTS_DIR: path.join(home, 'events'),
     TERM: 'xterm-256color',
-    OPENCODE_DISABLE_MODELS_FETCH: '1',
+    ...(o.model === undefined ? {} : { OPENCODE_DISABLE_MODELS_FETCH: '1' }),
     OPENCODE_DISABLE_FILEWATCHER: '1',
     // OpenCode reads its password under either name
     ...(password === undefined ? {} : { OPENCODE_PASSWORD: password, OPENCODE_SERVER_PASSWORD: password }),
