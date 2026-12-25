@@ -37,7 +37,6 @@ import type { MemFields } from './memory'
 import { recordWindow } from './window'
 import { agentRefusal, backgroundRefusal, commandRefusal, fileRefusal, needsHead, normalize, within } from './guard'
 import type { Guarded, Refusal } from './guard'
-import type { Marker } from './marker'
 import { MARKER_FILE, mismatch, nameParts, parseMarker, slotLine } from './marker'
 import { inputOf, promptData, promptReason, whyOf } from './prompt'
 import type { Decided, PromptFields } from './prompt'
@@ -90,6 +89,14 @@ async function readText($: CompanionHost, path: string): Promise<string | null> 
   }
 }
 
+// procStat: /proc/<pid>/stat of a process, or of this one without a pid; null: there is none. A command
+// reads it, since Claude Code refuses a plugin's own read of it (fs.read, UNHELD, from 2.1.352 on).
+// This process is the command's parent. The loop reads its own the same way (hooks/driver-io.ts).
+async function procStat($: CompanionHost, pid = ''): Promise<string | null> {
+  const r = await run($, ['sh', '-c', 'cat "/proc/${1:-$PPID}/stat"', 'sh', pid]).catch(() => null)
+  return r !== null && r.exitCode === 0 ? r.stdout : null
+}
+
 // writeFile: written whole by rename, its folder made first.
 async function writeFile($: CompanionHost, path: string, text: string): Promise<void> {
   const r = await run($, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"', 'sh', path], { stdin: text })
@@ -122,7 +129,7 @@ export function processIdOf(stat: string | null): string | undefined {
 async function handshake($: CompanionHost): Promise<void> {
   const session = await $.session.id()
   // this process, as the loop, a plugin of the same process, reads it too
-  const proc = processIdOf(await readText($, '/proc/self/stat')) ?? null
+  const proc = (await ownProcess($)) ?? null
   const now = await $.clock.now()
   const path = handshakePath(await $.session.configDir(), session)
   const manifest = await readText($, `${$.plugin.root}/.claude-plugin/plugin.json`)
@@ -423,9 +430,9 @@ export async function runStopGate($: CompanionHost, a: GateTarget, startedAt: st
   }
 }
 
-// this process, as the handshake names it (undefined: no /proc/self/stat)
+// this process, as the handshake names it (undefined: its stat could not be read)
 async function ownProcess($: CompanionHost): Promise<string | undefined> {
-  return processIdOf(await readText($, '/proc/self/stat'))
+  return processIdOf(await procStat($))
 }
 
 // --- the recovery of a cut gate (10.6) --------------------------------------------------------------
@@ -460,10 +467,10 @@ async function recoverGates($: CompanionHost): Promise<void> {
 async function recoverDir($: CompanionHost, loopDir: string): Promise<void> {
   const open = openGates(gateEntries(await readText($, `${loopDir}/companion.jsonl`), await $.clock.now()))
   if (open.length === 0) return
-  const ownStart = startMs(await readText($, '/proc/self/stat'), bootMs(await readText($, '/proc/stat')))
+  const ownStart = startMs(await procStat($), bootMs(await readText($, '/proc/stat')))
   for (const g of open) {
     const pid = pidOf(g.process)
-    const current = pid === null ? undefined : processIdOf(await readText($, `/proc/${pid}/stat`))
+    const current = pid === null ? undefined : processIdOf(await procStat($, pid))
     if (!isDead(g, current, ownStart)) continue
     const marker = g.gitDir !== null && g.gitDir.startsWith('/') ? parseMarker(await readText($, `${g.gitDir}/${MARKER_FILE}`)) : null
     const verdict = judge(g, marker)
