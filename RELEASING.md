@@ -131,7 +131,8 @@ image inputs changed since the last tag (`images/base/` other than `VERSION`, an
 `features/src/callum-tools/`, the same paths the publish workflow builds on) and picks
 the level: patch for fixes, minor for a new tool or capability, major for a breaking
 change. A factory on OpenCode takes its plugins from the image, so while one is running a release that
-changes `plugins/` needs a patch of the image too. After the bump PR merges, run the `Publish base image` workflow (Actions tab, or
+changes `plugins/` needs a patch of the image too. (The weekly rebuild below takes them from the head of `main`, released
+or not.) After the bump PR merges, run the `Publish base image` workflow (Actions tab, or
 `gh workflow run publish-base-image.yml`) to push the new tags. The workflow also
 re-pushes the current version's tags weekly with fresh OS packages and tools, so tags
 are mutable - see `images/base/README.md`.

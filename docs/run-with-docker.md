@@ -142,8 +142,17 @@ factory writes its own part of the second at each start, and leaves the rest as 
 ## Reach it from another program
 
 The factory is an OpenCode server at `http://127.0.0.1:4096` in its container, and only there: nothing outside the
-container can reach it. The user is `opencode`. The server makes a new password at each start, and keeps it in
-`~/.local/state/opencode/service.json` while it runs. Whoever has that password can run commands in the container.
+container can reach it. The user is `opencode`, and the password is in `~/.local/state/opencode/service.json` while the
+server runs.
+
+Whoever has that password can run commands in the container, and **it stays the same**, also after a restart and in a
+new container: OpenCode makes it once, and keeps it on the volume. This gives the factory another one:
+
+<!-- test: password -->
+```bash
+docker exec fabriek rm /persist/opencode/config/service.json
+docker restart fabriek
+```
 
 ## Steps of your own at the start
 
