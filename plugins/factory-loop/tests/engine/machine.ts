@@ -14,7 +14,7 @@ export const SLOT = '/work/slot'
 export const GIT_DIR = `${MAIN}/.git/worktrees/slot`
 export const CONFIG = '/config'
 export const BRANCH = 'issue-1'
-// this process's /proc/self/stat, which the companion names it by
+// this process's /proc/<pid>/stat, which the companion names it by. Only a command can read it, as on Claude Code
 const PROC_STAT = `4242 (an engine) S 1 ${Array.from({ length: 48 }, (_, i) => i + 1).join(' ')}`
 // what one answer of a model uses here, in tokens, and costs, in dollars
 export const STEP_TOKENS: Tokens = { input: 100, output: 10 }
@@ -68,7 +68,7 @@ export type Machine = ReturnType<typeof machine>
 
 // machine: `helpers` says whether a call that starts a helper waits for its answer.
 export function machine(above: () => Above, helpers: 'wait' | 'background') {
-  const files = new Map<string, string>([['/proc/self/stat', PROC_STAT]])
+  const files = new Map<string, string>()
   const folders = [MAIN, SLOT]
   const scripts = new Map<string, Script>()
   const agents: Agent[] = []
@@ -121,6 +121,7 @@ export function machine(above: () => Above, helpers: 'wait' | 'background') {
     if (program === 'git' && argv.includes('symbolic-ref')) return done(`${BRANCH}\n`)
     if (program === 'git') return done(argv.at(-1) === 'HEAD' ? `${'a'.repeat(40)}\n` : '')
     if (program === 'sh' && flag === '-c' && text.startsWith('exec 2>&1\n')) return shell(text.slice('exec 2>&1\n'.length), init.cwd ?? MAIN, init.timeoutMs)
+    if (program === 'sh' && flag === '-c' && /^cat "\/proc\/.*\$PPID.*\/stat"$/.test(text) && !argv[4]) return done(`${PROC_STAT}\n`)
     if (program === 'sh' && flag === '-c' && text.includes('cat >')) {
       const path = argv[4] ?? ''
       files.set(path, `${text.includes('cat >>') ? (files.get(path) ?? '') : ''}${init.stdin ?? ''}`)
