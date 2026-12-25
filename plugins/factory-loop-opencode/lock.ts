@@ -1,7 +1,8 @@
 // One loop for a main checkout, whatever loads the plugin twice: OpenCode has a copy of it for every folder it
 // opens, sets a copy up again when its settings change, and may itself run twice on one machine. The copy that
 // runs the loop holds a lock of the kernel's (flock(1), as the act lock does, ../factory-loop/hooks/rails.ts):
-// no other can have it meanwhile, and a server that is killed lets go of it at once.
+// no other can have it meanwhile, and a server that is killed lets go of it at once. A container knows by this process
+// whether the loop runs (images/base/opencode.sh, opencode_has_lock).
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { withoutSecrets } from './shared'

@@ -12,7 +12,7 @@ share=${DEV_SYSTEM_SHARE:-/usr/local/share/dev-system}
 . "$share/workspace.sh"
 # shellcheck source=opencode.sh
 . "$share/opencode.sh"
-opencode_folders || exit 1
+opencode_folders >&2 || exit 1
 binary=$(opencode_binary --install) || exit 1
 export OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_FILEWATCHER=1
 if [ $# = 0 ] && main=$(opencode_main) && session=$(opencode_get 'session?limit=100' "$main" | jq -er '[.data[] | select(.agent == "factory")][0].id'); then

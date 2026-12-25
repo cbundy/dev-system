@@ -9,29 +9,53 @@
 #   FABRIEK_OPENCODE_PORT    the server's port on 127.0.0.1 (default 4096)
 #   FABRIEK_OPENCODE_DIR     what OpenCode keeps: config, data and state (default /persist/opencode)
 
-OPENCODE_PLUGIN=${FABRIEK_OPENCODE_PLUGIN:-/opt/fabriek/plugins/factory-loop-opencode}
+# written as OpenCode's list of plugins has it: absolute, with no slash at its end, and its links as they are
+OPENCODE_PLUGIN=$(realpath -ms "${FABRIEK_OPENCODE_PLUGIN:-/opt/fabriek/plugins/factory-loop-opencode}")
 OPENCODE_PORT=${FABRIEK_OPENCODE_PORT:-4096}
 OPENCODE_DIR=${FABRIEK_OPENCODE_DIR:-/persist/opencode}
 # held by fabriek-start while it runs; container-local on purpose
 OPENCODE_LOCK=${FABRIEK_OPENCODE_LOCK:-/tmp/fabriek-start.lock}
 
+# what OpenCode keeps, and where it looks for it in the home directory
+OPENCODE_FOLDERS=(config:.config data:.local/share state:.local/state)
+
+# opencode_in_the_way: names a folder of the home directory's own that is where one of the links has to be. Nothing,
+# and a failure, when there is none.
+opencode_in_the_way() {
+  local pair at
+  for pair in "${OPENCODE_FOLDERS[@]}"; do
+    at=$HOME/${pair#*:}/opencode
+    if [ -d "$at" ] && [ ! -L "$at" ]; then
+      echo "$at is a folder of its own, where a link to $OPENCODE_DIR/${pair%%:*} has to be: move what is in it there, or mount it there"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # opencode_folders: puts OpenCode's three folders on the volume. The home directory is the container's own, so
-# each is a link there: a new container finds them again.
+# each is a link there: a new container finds them again. Fails, and prints why, when it cannot.
 opencode_folders() {
   local pair at
-  for pair in config:.config data:.local/share state:.local/state; do
+  for pair in "${OPENCODE_FOLDERS[@]}"; do
     at=$HOME/${pair#*:}/opencode
-    mkdir -p "$OPENCODE_DIR/${pair%%:*}" "${at%/*}" || return 1
     [ -L "$at" ] || rmdir "$at" 2>/dev/null
-    ln -sfnT "$OPENCODE_DIR/${pair%%:*}" "$at" || return 1
+  done
+  if opencode_in_the_way; then return 1; fi
+  for pair in "${OPENCODE_FOLDERS[@]}"; do
+    at=$HOME/${pair#*:}/opencode
+    if ! { mkdir -p "$OPENCODE_DIR/${pair%%:*}" "${at%/*}" && ln -sfnT "$OPENCODE_DIR/${pair%%:*}" "$at"; }; then
+      echo "cannot keep OpenCode's folders in $OPENCODE_DIR: put a volume there that $(id -un) can write"
+      return 1
+    fi
   done
 }
 
 # opencode_binary [--install]: the path of the OpenCode that the plugin pins: this image's copy, else the user's,
 # which --install downloads when it is not there.
 opencode_binary() {
-  local find=$OPENCODE_PLUGIN/bin/opencode.mjs
-  XDG_CACHE_HOME=/opt/fabriek/cache node "$find" 2>/dev/null || node "$find" "$@"
+  local find=$OPENCODE_PLUGIN/bin/opencode.mjs path
+  path=$(XDG_CACHE_HOME=/opt/fabriek/cache node "$find" 2>/dev/null || node "$find" "$@") && [ -n "$path" ] && printf '%s\n' "$path"
 }
 
 # opencode_main: the factory's main checkout (DEV_WORKSPACE, workspace.sh), by its path without links: OpenCode and
@@ -88,8 +112,23 @@ opencode_get() {
   printf 'user = "opencode:%s"\n' "$password" | curl -sf --max-time 30 -K - -G "$url/api/$1" --data-urlencode "location[directory]=$2"
 }
 
+# opencode_has_lock MAIN: whether the server that runs has the lock of that checkout, without which its plugin runs no
+# loop. A child of the server holds it, which is `cat` once it does (plugins/factory-loop-opencode/lock.ts).
+opencode_has_lock() {
+  local server lock child fd
+  server=$(jq -r '.pid // empty' "$OPENCODE_DIR/state/service.json" 2>/dev/null) && [ -n "$server" ] || return 1
+  lock=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)/factory-loop.lock
+  for child in $(pgrep -P "$server" -x cat); do
+    for fd in "/proc/$child/fd/"*; do
+      [ ! "$fd" -ef "$lock" ] || return 0
+    done
+  done
+  return 1
+}
+
 # opencode_plugin_state MAIN: one line on the factory's plugin in the server that runs: `active`, `failed: <why>`,
-# `missing`, or `loading`. Fails when the server does not answer.
+# `missing`, `loading`, or `waits: <why>` when it is active and its loop does not run, for want of the lock. Fails when
+# the server does not answer.
 opencode_plugin_state() {
   local all state why log=$OPENCODE_DIR/data/log/opencode.log
   all=$(opencode_get plugin "$1") || return 1
@@ -97,7 +136,7 @@ opencode_plugin_state() {
   state=$(jq -r --arg plugin "$OPENCODE_PLUGIN" '
     .data
     | if length == 0 then "loading"
-      else ([.[] | select((.source.path // "") | startswith($plugin))][0].state
+      else ([.[] | select((.source.path // "") | . == $plugin or startswith($plugin + "/"))][0].state
         | if . == null then "missing" elif .status != "failed" then .status
           else "failed: \(.error // "" | tostring | gsub("\\s+"; " "))\(if .ref then " (\(.ref))" else "" end)" end)
       end' <<< "$all") || return 1
@@ -105,6 +144,10 @@ opencode_plugin_state() {
   if [[ "$state" =~ ^failed:.*\(([^\(\)]+)\)$ ]]; then
     why=$(grep -F -- "${BASH_REMATCH[1]}" "$log" 2>/dev/null | tail -n 1 | cut -c1-1000)
     [ -z "$why" ] || state="failed: $why"
+  elif [ "$state" = active ] && ! opencode_has_lock "$1"; then
+    # the plugin's own log has the reason
+    why=$(sed -n 's/^[^ ]* the loop waits: //p' "$OPENCODE_DIR/config/factory-loop/opencode.log" 2>/dev/null | tail -n 1 | cut -c1-1000)
+    state="waits: ${why:-it has no lock yet}"
   fi
   printf '%s\n' "$state"
 }

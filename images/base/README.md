@@ -245,11 +245,11 @@ the first user, with one file in each:
 | anything else | says so, starts no factory, and leaves the container up |
 
 **`fabriek-start`** runs in the foreground. It writes what the factory needs into OpenCode's settings, starts the
-server on 127.0.0.1, opens the main checkout in it (which loads the plugin), and logs whether the plugin works, or why
-not. A server that ends is started again, after a pause that grows from 5 seconds to 5 minutes, and `SIGTERM` stops it
-in good order. A runtime that replaces the image's entrypoint runs `dev-init` and then
-`dev-remote-control --post-start`, for either engine: `fabriek-start` then runs in the background, with its log in
-`/tmp/fabriek-start.log`.
+server on 127.0.0.1, opens the main checkout in it (which loads the plugin), and logs whether the factory runs, or why
+not: the plugin does not load, or its loop waits because another container runs the one of the same checkout. A server
+that ends is started again, after a pause that grows from 5 seconds to 5 minutes, and `SIGTERM` stops it in good order.
+A runtime that replaces the image's entrypoint runs `dev-init` and then `dev-remote-control --post-start`, for either
+engine: `fabriek-start` then runs in the background, with its log in `/tmp/fabriek-start.log`.
 
 **The agent-stack base's commands** know only Claude Code, so a small switch, [`fabriek-engine`](fabriek-engine), is
 ahead of `dev-init`, `dev-doctor`, `dev-login` and `dev-remote-control` on the `PATH`. On Claude Code it runs them as
@@ -260,7 +260,8 @@ The plugin's own script fetches the server and holds it to its checksum. `FABRIE
 copy of the plugin, to try a change without an image.
 
 **What it keeps** is in `/persist/opencode` (`FABRIEK_OPENCODE_DIR`): `config` with OpenCode's settings and the loop's
-own folder, `data` with the sessions, and `state`. OpenCode finds them through links in the home directory. The
+own folder, `data` with the sessions, and `state`. The server's password is in `config/service.json`: OpenCode makes it
+once, and a new container has the same one. OpenCode finds the three through links in the home directory. The
 directory is in the persistence contract for this engine alone, so a container on Claude Code reports nothing about
 it.
 
@@ -270,8 +271,8 @@ it.
 environment of every command that an agent runs.
 
 **`dev-doctor`** also checks, in [`doctor.d/60-opencode.sh`](doctor.d/60-opencode.sh): the model key, the budget, that
-OpenCode has the pinned version, and that its server answers with the factory's plugin active, with the plugin's own
-error when it is not.
+OpenCode has the pinned version, that its server answers with the factory's plugin active, with the plugin's own
+error when it is not, and that the plugin runs the loop.
 
 `opencode` in this image is a [wrapper](opencode) around the real one: with no arguments it opens the factory's
 conversation.
@@ -930,7 +931,7 @@ unless its latest lifecycle event is `merged`, `abandoned`, `claim_lost`, `owner
 `reclaimed`. After `merged`, `abandoned`, `closed` or `claim_lost`, only a later `ready`, `reclaimed`, `claimed`,
 `briefed`, `design_routed`, `implementer_routed` or `delegated` reopens the issue, and after any of the idle events above the replayed
 run facts `failed`, `head_mismatch`, `conflict` and `ci_stalled` never reopen it. Noise events (`usage`, `untrusted_stripped`, `superseded`, `renewed`, `loop`, ...) never count. `FABRIEK_HEARTBEAT_STATE_SOURCE` (or `--source`) picks the log that decides this: `old` (the lines above), `new` (this device's local new log, `$CALLUM_EVENTS_DIR/factory/*.jsonl`, by the same rule over the new types: lifecycle `ready`, `claimed`, `requeued`, `claim_lost`, `closed`, `abandoned`, `merged`, `implementer_routed` and `finding_handled`; an issue is idle after `merged`, `abandoned`, `claim_lost`, `closed`, `ready` or `requeued`, and after the first four only `ready`, `requeued`, `claimed` or `implementer_routed` reopens it) or `shadow` (opt-in; the default is `new`, and `old` is the way back), which prints old's answer and records how new differs in `factory/.shadow/heartbeat-state.jsonl` (every difference or error, an agreeing run once per `FABRIEK_HEARTBEAT_STATE_SHADOW_QUIET_SECONDS`, default 600). The new read stops after `FABRIEK_HEARTBEAT_STATE_NEW_TIMEOUT_MS` (default 500) and the beat goes on with old's answer (`shadow`) or the chat alone (`new`). An invalid value warns on stderr and reads `old`. `critical_failures` lists the checks
-that failed on this beat, `[]` when none: `agentsview_push_not_running` (the container-local
+that failed on this beat, `[]` when none: `agentsview_push_not_running` (an agentsview database is configured, the container-local
 push lock is free and the shared data directory's `pg-watch.lock` is absent or free), `versions_snapshot_missing`, and
 `latest_lookup_failing` (the background lookup has failed for over an hour), and
 `factory_events_push_not_running` (the writer URL is configured and the `factory-event-push-loop` lock is free; never
@@ -1252,6 +1253,9 @@ scripts are in cbundy/agent-stack.
 - Every build pulls the current image of the pinned agent-stack release (`pull: true`) and
   pins the default plugin to this repo's latest release (`DEV_PLUGIN_REF`); the build fails
   when no release tag resolves.
+- A factory on OpenCode has no such pin: its plugins are the ones of the commit that the image was
+  built from. The weekly run builds the head of `main`, so it brings such a factory what is merged
+  and not released yet.
 - The image is built once and saved as an artifact; the nine test groups run as parallel jobs
   against it, each with cbundy/agent-stack checked out at `v<AGENT_STACK_VERSION>`, and the
   push job (dispatch and schedule only) needs every one of them and

@@ -5,7 +5,8 @@
 # drop-in like 50-fabriek.sh. On Claude Code it says nothing.
 #
 # In order: the engine, the model key, the budget, the database's addresses, and the running factory: its server,
-# the version of it, and the plugin. dev-init runs dev-doctor before the factory starts: then the last is no failure.
+# the version of it, the plugin, and whether that runs the loop. dev-init runs dev-doctor before the factory starts:
+# then the last is no failure.
 
 case "${FABRIEK_ENGINE:-claude-code}" in
   claude-code) ;;
@@ -45,6 +46,8 @@ case "${FABRIEK_ENGINE:-claude-code}" in
       else
         fail "the factory is not running" "start the container again, or run: fabriek-start --post-start"
       fi
+    elif oc_problem=$(opencode_in_the_way); then
+      fail "the factory is not started: $oc_problem" "do that, and start the container again"
     elif ! oc_main=$(opencode_main); then
       fail "the factory waits for its main checkout: ${DEV_WORKSPACE:-DEV_WORKSPACE} is no git checkout" \
         "set DEV_REPO_URL to the repository, and log gh in when it is private"
@@ -60,7 +63,8 @@ case "${FABRIEK_ENGINE:-claude-code}" in
         fail "OpenCode is version ${oc_runs:-unknown}, and the factory's plugin needs $oc_pins" "start the container again"
       fi
       case "$oc_state" in
-        active) ok "the factory's plugin is active in $oc_main" ;;
+        active) ok "the factory's plugin is active in $oc_main, and runs the loop" ;;
+        waits*) fail "the factory does not run: its loop waits: ${oc_state#waits: }" "only one container at a time may run the factory of a checkout: stop the other one. If there is none, ask again in a minute, and see $OPENCODE_DIR/config/factory-loop/opencode.log" ;;
         failed*) fail "the factory does not run: its plugin did not load: ${oc_state#failed: }" "repair it, and start the container again ($OPENCODE_PLUGIN)" ;;
         missing) fail "the factory does not run: OpenCode does not load its plugin" "see plugins in $OPENCODE_DIR/config/opencode.json, and start the container again" ;;
         *) fail "the factory's plugin is not active yet: $oc_state" "ask again in a minute; if it stays so, see $OPENCODE_DIR/data/log/opencode.log" ;;

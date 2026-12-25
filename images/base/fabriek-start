@@ -97,8 +97,8 @@ write_settings() {
   [ ! -s "$file" ] || now=$(cat "$file")
   # shellcheck disable=SC2016 # jq's own variables
   new=$(jq --arg plugin "$OPENCODE_PLUGIN" --arg main "$1" '
-    def ours: type == "object" and ((.package // "") | tostring | endswith("/factory-loop-opencode"));
-    (([.plugins[]? | select(ours) | .options // {}][0]) // {}) as $options
+    def ours: (if type == "object" then .package else . end) | tostring | sub("/+$"; "") | . == $plugin or endswith("/factory-loop-opencode");
+    (([.plugins[]? | select(ours) | .options? // {}][0]) // {}) as $options
     | .update = "disable"
     | .experimental.location_idle_timeout = false
     | .plugins = [.plugins[]? | select(ours | not)] + [{package: $plugin, options: ($options + {main: $main})}]' <<< "$now") || return 1
@@ -125,37 +125,33 @@ take_over() {
 
 # watch_plugin: opens the main checkout in the server and says how the plugin does, each time that changes.
 watch_plugin() {
-  local state told="" since=$SECONDS
+  local state seen="" since=$SECONDS say told=""
   trap 'kill $! 2>/dev/null; exit 0' TERM
   while :; do
     opencode_get agent "$main" > /dev/null
     state=$(opencode_plugin_state "$main") || state="no answer"
+    [ "$state" = "$seen" ] || since=$SECONDS
+    seen=$state
+    say=""
     case "$state" in
-      active | failed* | missing)
-        if [ "$state" != "$told" ]; then
-          case "$state" in
-            active) log "the factory runs, on OpenCode $version at http://127.0.0.1:$OPENCODE_PORT, in $main" ;;
-            missing) log "the factory does NOT run: OpenCode does not load its plugin ($OPENCODE_PLUGIN)" ;;
-            *) log "the factory does NOT run: its plugin did not load: ${state#failed: }" ;;
-          esac
-          told=$state
-        fi
-        since=$SECONDS
-        pause 15
-        ;;
-      *)
-        if [ $((SECONDS - since)) -ge 60 ]; then
-          log "the factory does not run yet: $state from OpenCode for $((SECONDS - since)) seconds"
-          since=$SECONDS
-          told=""
-        fi
-        pause 1
-        ;;
+      active) say="the factory runs, on OpenCode $version at http://127.0.0.1:$OPENCODE_PORT, in $main" ;;
+      missing) say="the factory does NOT run: OpenCode does not load its plugin ($OPENCODE_PLUGIN)" ;;
+      failed*) say="the factory does NOT run: its plugin did not load: ${state#failed: }" ;;
+      # a loop that has only just started has its lock in a moment, or once a killed server's is gone
+      waits*) [ $((SECONDS - since)) -lt 5 ] || say="the factory does NOT run: its loop waits: ${state#waits: }" ;;
+      *) [ $((SECONDS - since)) -lt 60 ] || say="the factory does not run yet: $state from OpenCode for a minute" ;;
     esac
+    if [ -z "$say" ]; then
+      pause 1
+      continue
+    fi
+    [ "$say" = "$told" ] || log "$say"
+    told=$say
+    pause 15
   done
 }
 
-opencode_folders || hold "cannot keep OpenCode's folders in $OPENCODE_DIR: put a volume there that $(id -un) can write, and start the container again."
+problem=$(opencode_folders) || hold "$problem, and start the container again. No factory is started."
 
 told=""
 until main=$(opencode_main); do

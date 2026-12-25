@@ -31,7 +31,7 @@ page() {
       -e "s#^docker run -d --name fabriek #command docker run -d --name $oc $oc_more #" -e "s#--name fabriek-db #--name $oc-db --label $RUN_ID #" \
       -e "s#network create fabriek#network create --label $RUN_ID $oc#" -e "s#--network fabriek#--network $oc#" \
       -e "s#@fabriek-db:#@$oc-db:#" -e "s#-v fabriek-#-v $oc-#g" \
-      -e "s#docker \(logs\|exec\|exec -it\|stop\|rm\) fabriek#docker \1 $oc#g"
+      -e "s#docker \(logs\|exec\|exec -it\|stop\|rm\|restart\) fabriek#docker \1 $oc#g"
 }
 # follow <name>: runs them in this shell, as the page's reader does.
 follow() {
@@ -61,6 +61,7 @@ oc_loop=/persist/opencode/config/factory-loop/acme__widgets
 # oc_passes: how many passes the loop has made, in every container that had this volume
 oc_passes() { oc_in "cat $oc_loop/decisions-*.jsonl" 2> /dev/null | jq -s '[.[] | select(.pass != null)] | length'; }
 oc_passed() { [ "$(oc_passes)" -gt "$1" ]; }
+# oc_runs <times>: whether the log has said so often that the factory runs
 oc_runs() { [ "$(docker logs "$oc" 2>&1 | grep -c 'fabriek-start: the factory runs, on OpenCode')" -ge "$1" ]; }
 oc_logs() { docker logs "$oc" 2>&1 | tail -n 40; }
 
@@ -225,8 +226,30 @@ oc_renew() {
   was=$(oc_conversation) && [ -n "$was" ] && passes=$(oc_passes) && follow update && follow start && oc_goes_on 1 "$was" "$passes"
 }
 check "page: a new container on the same volumes goes on, with the same conversation" oc_renew
+oc_password() { oc_in 'jq -er .password ~/.local/state/opencode/service.json'; }
+oc_another() {
+  local was now
+  was=$(oc_password) && follow password || return 1
+  if ! wait_until 180 oc_runs 2 || ! now=$(oc_password); then oc_logs; return 1; fi
+  [ "$was" != "$now" ] || { echo "it is still the same"; return 1; }
+}
+check "page: the server gets another password" oc_another
 
 # --- what goes wrong ----------------------------------------------------------------------------------------
+
+# A second container on the same checkout, as far as the first can tell: one that has the loop's lock.
+oc_waits() {
+  local out
+  docker stop -t 60 "$oc" > /dev/null &&
+    run_bg --name "$oc-other" --entrypoint "" -v "$oc-workspaces:/workspaces" "$IMAGE" flock /workspaces/widgets/.git/factory-loop.lock sleep 600 &&
+    docker start "$oc" > /dev/null || return 1
+  wait_until 180 logs_have "$oc" "the factory does NOT run: its loop waits: another copy of the plugin runs the loop of this checkout" || { oc_logs; return 1; }
+  if out=$(docker exec "$oc" dev-doctor 2>&1); then echo "$out"; return 1; fi
+  grep -F 'FAIL the factory does not run: its loop waits: another copy of the plugin' <<< "$out" || { echo "$out"; return 1; }
+  docker rm -f "$oc-other" > /dev/null
+  wait_until 60 oc_runs 3 || { oc_logs; return 1; }
+}
+check "while another container runs the loop of the same checkout, the log and dev-doctor say that this one does not" oc_waits
 
 oc_broken() {
   local out

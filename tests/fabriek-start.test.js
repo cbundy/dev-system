@@ -195,6 +195,31 @@ test("settings that cannot be read are left alone, and the container stays", asy
   assert.doesNotMatch(run.out, /started/);
 });
 
+test("a settings folder that is in the home directory already is left alone, and named with what to do", async (t) => {
+  const dir = tempDir(t);
+  const c = container(dir, "one", { FABRIEK_ENGINE: "opencode", FABRIEK_OPENCODE_PLUGIN: standIn(dir, "echo started"), DEV_WORKSPACE: checkout(dir) });
+  const mine = path.join(c.env.HOME, ".config", "opencode");
+  fs.mkdirSync(mine, { recursive: true });
+  fs.writeFileSync(path.join(mine, "opencode.json"), "{}");
+  // an empty one gives way
+  fs.mkdirSync(path.join(c.env.HOME, ".local", "share", "opencode"), { recursive: true });
+  const run = c.start(t);
+  const why = `${mine} is a folder of its own, where a link to ${c.persist("config")} has to be: move what is in it there, or mount it there`;
+  await run.says(`fabriek-start: ${why}, and start the container again. No factory is started.`);
+  assert.equal(c.doctor().at(-1), `fail: the factory is not started: ${why} do that, and start the container again`);
+  assert.equal(fs.readFileSync(path.join(mine, "opencode.json"), "utf8"), "{}");
+  assert.doesNotMatch(run.out, /^started/m);
+});
+
+test("a plugin that does not say where its OpenCode is starts nothing, and that is said", async (t) => {
+  const dir = tempDir(t);
+  const plugin = standIn(dir, "echo started");
+  fs.writeFileSync(path.join(plugin, "bin", "opencode.mjs"), "");
+  const run = container(dir, "one", { FABRIEK_ENGINE: "opencode", FABRIEK_OPENCODE_PLUGIN: plugin, DEV_WORKSPACE: checkout(dir) }).start(t);
+  await run.says("OpenCode is not there and could not be installed (above). No factory is started.");
+  assert.doesNotMatch(run.out, /ended|^started/m);
+});
+
 // --- with OpenCode itself -----------------------------------------------------------------------------------
 
 function onServer(what, run) {
@@ -286,6 +311,8 @@ onServer("the factory starts on OpenCode, plans and does nothing, and a new cont
   process.kill(pid, "SIGKILL");
   await run.says("OpenCode ended (status 137)");
   await until(() => `it runs again:\n${run.out}`, () => run.out.split("the factory runs, on OpenCode").length === 3);
+  assert.doesNotMatch(run.out, /does NOT run/, "that the killed server's lock is only just free is no alarm");
+  const { password } = service(one);
   assert.equal(await run.stop(), 0);
   assert.equal(fs.existsSync(one.persist("state", "service.json")), false);
 
@@ -298,6 +325,7 @@ onServer("the factory starts on OpenCode, plans and does nothing, and a new cont
   await again.says("the factory runs, on OpenCode");
   assert.equal(bystander.exitCode ?? bystander.signalCode, null, "the other process still runs");
   assert.deepEqual(mainOf(await ask(two, "session?limit=100", m.w.main)), [session], "the same conversation");
+  assert.equal(service(two).password, password, "and the same password, as docs/run-with-docker.md says");
   assert.equal(await again.stop(), 0);
 
   assert.ok(!`${run.out}${again.out}`.includes(KEY), "the key is in no log");
@@ -323,6 +351,46 @@ onServer("a server that a client left behind gives way to the factory's", async 
   await ended;
   await run.says("the factory runs, on OpenCode");
   assert.equal(await run.stop(), 0);
+});
+
+onServer("while another container runs the loop of this checkout the factory does not run, which is said, until it does", async (t, h) => {
+  const m = await machine(h);
+  const c = m.container("one");
+  const passes = () => spawnSync("sh", ["-c", `cat '${m.config}'/factory-loop/acme__widgets/decisions-*.jsonl`], { encoding: "utf8" }).stdout;
+  const other = spawn("flock", ["--no-fork", path.join(m.w.main, ".git", "factory-loop.lock"), "sleep", "300"]);
+  t.after(() => other.kill("SIGKILL"));
+  await until(() => "the other one's lock", () => spawnSync("flock", ["--nonblock", path.join(m.w.main, ".git", "factory-loop.lock"), "true"]).status !== 0);
+  const run = c.start(t);
+  await run.says("the factory does NOT run: its loop waits: another copy of the plugin runs the loop of this checkout");
+  assert.match(c.doctor().at(-1), /^fail: the factory does not run: its loop waits: another copy of the plugin runs the loop of this checkout only one container at a time /);
+  assert.doesNotMatch(run.out, /the factory runs/);
+  assert.equal(passes(), "");
+  other.kill("SIGKILL");
+  await run.says("the factory runs, on OpenCode");
+  assert.match(c.doctor().at(-1), /^ok: the factory's plugin is active in .*, and runs the loop$/);
+  await until(() => "a pass", passes);
+  assert.equal(await run.stop(), 0);
+});
+
+onServer("the plugin's folder may be given with a slash at its end, and through a link", async (t, h) => {
+  const m = await machine(h);
+  const link = path.join(m.dir, "plugins-by-a-link");
+  fs.symlinkSync(PLUGINS, link);
+  const passwords = [];
+  for (const [name, given, written] of [["slash", `${PLUGINS}/factory-loop-opencode/`, `${PLUGINS}/factory-loop-opencode`], ["link", `${link}//factory-loop-opencode`, `${link}/factory-loop-opencode`]]) {
+    const c = m.container(name, { FABRIEK_OPENCODE_PLUGIN: given });
+    const run = c.start(t);
+    await run.says("the factory runs, on OpenCode");
+    assert.match(c.doctor().at(-1), /^ok: the factory's plugin is active/);
+    // one entry, with the owner's own option
+    const { plugins } = JSON.parse(fs.readFileSync(path.join(m.config, "opencode.json"), "utf8"));
+    assert.deepEqual(plugins, [{ package: written, options: { main: m.w.main, mainModel: "scripted/default" } }]);
+    // how docs/run-with-docker.md changes the password
+    passwords.push(service(c).password);
+    fs.rmSync(c.persist("config", "service.json"));
+    assert.equal(await run.stop(), 0);
+  }
+  assert.notEqual(passwords[0], passwords[1]);
 });
 
 onServer("a plugin that does not load is said, with the reason", async (t, h) => {
