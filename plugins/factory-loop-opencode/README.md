@@ -5,8 +5,8 @@ The factory loop inside an [OpenCode](https://opencode.ai) server, beside the Cl
 
 ## Starting it
 
-One OpenCode server runs the factory of one repository. Nothing starts it by itself yet
-([#1413](https://github.com/cbundy/dev-system/issues/1413)), so this is how to do it by hand. The commands that the
+One OpenCode server runs the factory of one repository. The base image does all of the below by itself
+([Run the factory with Docker](../../docs/run-with-docker.md)); this is how to do it by hand. The commands that the
 loop runs on Claude Code (`gh`, `treehouse`, the `fabriek-*` scripts) have to be on the `PATH`.
 
 **1. Say what the server loads**, in `~/.config/opencode/opencode.json`:

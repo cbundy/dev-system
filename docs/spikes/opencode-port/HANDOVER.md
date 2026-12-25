@@ -5,13 +5,12 @@ OpenRouter with no Claude Code. The loop's own code is shared, and each running 
 work is split into ten issues under epic [#1404](https://github.com/cbundy/dev-system/issues/1404). "Issue
 1" below is #1405, "issue 2" is #1406, and so on to "issue 10", #1414.
 
-**Where it stands (25 December):** waves 1 and 2 are in `opencode-port`. Wave 3 is built and waits in two pull
-requests, one on top of the other: the loop on OpenCode (#1410), then the slot rules with both joined into one plugin
-(#1411). That plugin takes an issue from ready to a reviewed pull request on a real OpenCode server, also when the
-server is killed in the middle, and starts no agent when its slot rules don't load. All of it with a scripted model
-and a stand-in for GitHub, never yet with a real model or a real repository. How it works, and how to start it by
-hand, is in [the plugin's README](../../../plugins/factory-loop-opencode/README.md). What is left is wave 4: running
-it on a workspace, and the first real runs.
+**Where it stands (25 December):** waves 1 to 3 are in `opencode-port`: the loop and its slot rules as one OpenCode
+plugin, which takes an issue from ready to merged, also when the server is killed in the middle. That has run with a
+scripted model, and once with both real models, always with a stand-in for GitHub and never on a real repository. Of
+wave 4, a plain container runs the factory: `FABRIEK_ENGINE=opencode` on the base image, by
+[Run the factory with Docker](../../run-with-docker.md), whose commands the image's own test runs. The Coder template
+passes the same setting on. What is left is Happier, the hosting itself, and the first runs on a real repository.
 
 The probes' own answers are in the [README](README.md). Happier was tried only in a browser and only with a test
 server, not with a factory's session or with `--service`, which is the form to run.
@@ -171,11 +170,11 @@ they do today.
 ## What the issues still need
 
 These two were written before the rest was built, and their text doesn't have what was found since. Copy it into
-each issue before it's built.
+each issue before the rest of it is built.
 
 | Issue | Add to it |
 | --- | --- |
-| [#1413](https://github.com/cbundy/dev-system/issues/1413), run bare, then Coder and Happier | The steps by hand are in [the plugin's README](../../../plugins/factory-loop-opencode/README.md#starting-it), and were run as written there, with a scripted model: the start-up script does the same. It waits until the plugin list shows the factory's plugin as `active`, and `dev-doctor` checks the same. **A plugin that shows `failed` takes the whole factory down, the loop with it, so nothing in it can tell the owner: the start-up script has to.** OpenCode makes the managed form's password itself and keeps it in a file, so a client such as Happier must be given it from there. Keep the model keys in the variables that the plugin removes from an agent's commands (`isSecret` in its `shared.ts`), and out of `OPENCODE_CONFIG_CONTENT`, which it leaves there. Try Happier with `--service`, with a factory's session, and with "Take over" while the loop is prompting |
+| [#1413](https://github.com/cbundy/dev-system/issues/1413), run bare, then Coder and Happier | The container and the Coder setting are done ([how](../../../images/base/README.md#the-factory-on-opencode)). For Happier: OpenCode makes the server's password itself, a new one at each start, and keeps it in `~/.local/state/opencode/service.json`, so a client must be given it from there. A file in `init.d` can start it, before the server is up. It must not start a server of its own: that one has no model key, and `fabriek-start` stops it to start the factory's. Never run `opencode service stop`: with a file left by a killed server it stops whatever has that process id now. Try it with `--service`, with a factory's session, and with "Take over" while the loop is prompting |
 | [#1414](https://github.com/cbundy/dev-system/issues/1414), the first real runs | An agent whose stop gate fails is sent back until it passes or its step runs out of time, 60 to 90 minutes, as on Claude Code. Here each round costs money, and a model that answers "done" without a repair can make many: watch for it. A slot whose copy of the plugin doesn't load has no agent to run, which costs nothing but uses up the issue's attempts and then parks it |
 
 ## What already helps

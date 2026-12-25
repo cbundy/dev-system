@@ -129,7 +129,11 @@ All of these are environment variables of the container.
 | `FABRIEK_OPENCODE_PLUGIN` | A folder with another copy of the factory's plugin (`plugins/factory-loop-opencode` in a checkout), to try a change without an image. |
 
 A key or an address may also come in a variable in the place of its file: `OPENROUTER_API_KEY`,
-`FACTORY_DB_WRITER_URL` and `FACTORY_DB_READER_URL`. Whoever may run `docker inspect` can read those.
+`FACTORY_DB_WRITER_URL` and `FACTORY_DB_READER_URL`. The files are better: `docker inspect` and every program in the
+container can read a variable.
+
+No command that an agent runs gets the model key in its environment. The agents do run as the same user as the
+server, so one that went looking for the key could find it: that is what the key's own limit is for.
 
 The loop's own settings are in `/persist/opencode/config/factory-loop/config.json`, which starts out empty
 ([the list](../plugins/factory-loop/README.md)), and OpenCode's in `/persist/opencode/config/opencode.json`. The
