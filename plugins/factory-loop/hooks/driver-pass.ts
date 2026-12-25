@@ -28,7 +28,7 @@ import { stateCounts } from './v2/rules-state'
 import { keepV2, noteIdle, noteKillSwitch, readStoredV2, storedV2 } from './v2/store'
 import { windDownFiles, withRemembered } from './v2/wind-down-files'
 import { windDownOf } from './v2/wind-down'
-import { actIo, acting, append, appendLine, fileIo, githubHealth, io, killed, lockIo, lockOp, observing, offTitle, originOf, runtime, setTitle, text, v2StoreIo, wakeIdAt } from './driver-io'
+import { actIo, acting, append, appendLine, fileIo, githubHealth, io, killed, lockIo, lockOp, machineName, observing, offTitle, originOf, runtime, setTitle, text, v2StoreIo, wakeIdAt } from './driver-io'
 import { offPassDone } from './driver-between'
 import { closeOrphans, ensureLedger, isMs, keepSettings, keysOf, noticesFrom, persist, railMemoryFrom, stale, storeDelete, storeGet, storeIo, storeSet } from './driver-store'
 import type { NoticeBook } from './driver-store'
@@ -209,7 +209,7 @@ export async function pass($: Host, rt: Runtime, breaker: BreakerNotice | null, 
   }
   // A shadow watches another session: this module's own load says nothing about when that
   // session restarted, so the first-pass heartbeat (rule H1) is left to real lease timing.
-  const shadowing = rt.device !== ((await $.env.get('DEV_MACHINE_NAME')) || '')
+  const shadowing = rt.device !== (await machineName($))
   const clock = clocked(tr === null ? io($, listed.agents) : tracedIo(tr, io($, listed.agents)), () => performance.now())
   const reads = clock.io
   // v2's records and heads: act mode's own, else the store's, read and never written (v2 SPEC 2.3)

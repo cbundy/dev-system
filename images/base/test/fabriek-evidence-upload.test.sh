@@ -96,6 +96,8 @@ EXTRA_ENV="CODER_WORKSPACE_NAME=Coder.WS" run --repo acme/widget --dry-run d sho
 expect_out "/acme/widget/coder-ws/d/" "CODER_WORKSPACE_NAME"
 EXTRA_ENV="CODER_WORKSPACE_NAME=Coder.WS DEV_CODER_WORKSPACE=Dev_WS" run --repo acme/widget --dry-run d shot.png
 expect_out "/acme/widget/dev-ws/d/" "DEV_CODER_WORKSPACE wins"
+EXTRA_ENV="FABRIEK_NAME=My.Factory DEV_CODER_WORKSPACE=Dev_WS" run --repo acme/widget --dry-run d shot.png
+expect_out "/acme/widget/my-factory/d/" "FABRIEK_NAME wins"
 EXTRA_ENV="GITHUB_ACTIONS=true GITHUB_RUN_ID=777" run --repo acme/widget --dry-run d shot.png
 expect_out "/acme/widget/ci-777/d/" "actions run id"
 EXTRA_ENV="GITHUB_ACTIONS=true GITHUB_RUN_ID=777 CODER_WORKSPACE_NAME=w" run --repo acme/widget --dry-run d shot.png

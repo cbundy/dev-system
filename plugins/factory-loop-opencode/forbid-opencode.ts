@@ -158,19 +158,26 @@ async function runsServer(line: string, folders: string[], machine: Machine, dep
 
 // --- the files --------------------------------------------------------------------------------------------
 
-// Secrets: OpenCode's folders, whose names it takes from the environment. samples: what a pattern is tried on.
-type Secrets = { folders: string[]; holds: (file: string) => boolean; samples: string[] }
+// Secrets: OpenCode's folders, whose names it takes from the environment, and the files that a container gives the
+// model key in (images/base/opencode.sh). samples: what a pattern is tried on.
+type Secrets = { folders: string[]; keys: string[]; holds: (file: string) => boolean; samples: string[] }
 
-function secretsOf({ home, variable }: Machine): Secrets {
-  const folder = (name: string, otherwise: string) => path.join(variable(name) || path.join(home, otherwise), 'opencode')
-  const [config, state, data] = [folder('XDG_CONFIG_HOME', '.config'), folder('XDG_STATE_HOME', '.local/state'), folder('XDG_DATA_HOME', '.local/share')]
+async function secretsOf({ home, variable, real }: Machine): Promise<Secrets> {
+  // each by its name and by where that leads: in a container they are links to the volume
+  const folder = async (name: string, otherwise: string) => {
+    const named = path.join(variable(name) || path.join(home, otherwise), 'opencode')
+    return [...new Set([named, await real(named)])]
+  }
+  const [config, state, data] = await Promise.all([folder('XDG_CONFIG_HOME', '.config'), folder('XDG_STATE_HOME', '.local/state'), folder('XDG_DATA_HOME', '.local/share')])
+  const keys = [variable('DEV_WORKSPACE_SECRETS_DIR') || '/run/secrets/dev-system-workspace', variable('DEV_SECRETS_DIR') || '/run/secrets/dev-system'].map(dir => path.join(dir, 'openrouter-api-key'))
   const holds = (file: string) => {
-    const [name, inside] = [base(file), (dir: string) => file.startsWith(`${dir}/`)]
+    const [name, inside] = [base(file), (dirs: string[]) => dirs.some(dir => file.startsWith(`${dir}/`))]
+    if (keys.includes(file)) return true
     if (inside(config) || inside(state)) return /^\.?service/.test(name)
     return inside(data) && (/^(mcp-)?auth.*\.json/.test(name) || /\.db(-\w+)?$/.test(name))
   }
-  const samples = [config, state].map(dir => `${dir}/service.json`).concat(['auth.json', 'mcp-auth.json', 'opencode.db', 'opencode-next.db', 'opencode.db-wal'].map(name => `${data}/${name}`))
-  return { folders: [config, state, data], holds, samples }
+  const samples = [...config, ...state].map(dir => `${dir}/service.json`).concat(data.flatMap(dir => ['auth.json', 'mcp-auth.json', 'opencode.db', 'opencode-next.db', 'opencode.db-wal'].map(name => `${dir}/${name}`)), keys)
+  return { folders: [...config, ...state, ...data], keys, holds, samples }
 }
 
 // matcher: the paths that a shell pattern stands for.
@@ -199,14 +206,14 @@ const showsProcesses = (argv: readonly string[]): boolean => program(argv) === '
 
 // opencodeRefusal: why the call is refused, or null. cwd: where it runs.
 export async function opencodeRefusal(call: ToolCall, cwd: string, machine: Machine): Promise<string | null> {
-  const secrets = secretsOf(machine)
+  const secrets = await secretsOf(machine)
   if (call.kind !== 'command' || call.command === undefined) {
     const { path: at } = (call.input ?? {}) as { path?: unknown }
     const named = call.kind === 'write' ? call.paths : typeof at === 'string' ? [placeOf(at, { folder: cwd, home: machine.home })] : []
     for (const file of named) {
       for (const place of [file, await machine.real(file)]) {
         // the names of its files are no secret
-        const secret = secrets.holds(place) || (call.tool === 'grep' && secrets.folders.some(dir => `${dir}/`.startsWith(place === '/' ? '/' : `${place}/`))) ? place : null
+        const secret = secrets.holds(place) || (call.tool === 'grep' && [...secrets.folders, ...secrets.keys].some(dir => `${dir}/`.startsWith(place === '/' ? '/' : `${place}/`))) ? place : null
         if (secret !== null) return guarded(secret)
         // to a tool of the server's, `/proc/self` is the server: by its real path it has a number
         if (isAnothers(place) || (call.tool === 'grep' && /^\/proc(\/|$)/.test(place))) return PROCESSES

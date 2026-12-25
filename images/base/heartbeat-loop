@@ -20,7 +20,7 @@
 # left the loop stops. An unreadable secret counts as not configured.
 #
 # Row: identity and versions come from `dev-version --local --snapshot`
-# ($DEV_VERSIONS_FILE), except the device name: $DEV_MACHINE_NAME first, then the
+# ($DEV_VERSIONS_FILE), except the device name: $FABRIEK_NAME first, then $DEV_MACHINE_NAME, then the
 # snapshot's device, then the hostname; `versions` is that document plus the cached `latest`
 # lookup (`dev-version --json`, which uses the network). The lookup runs in the
 # background, at most every 15 minutes, under a lock, and a beat only reads the
@@ -32,8 +32,8 @@
 #
 # critical_failures is a JSON array of check codes, [] when all is well:
 #   agentsview_push_not_running
-#       (a push loop whose lock is free; the loop is configured because this
-#       loop runs only with a URL)
+#       (an agentsview database is configured and the push loop's lock is free;
+#       a factory without agentsview has no such loop to miss)
 #   factory_events_push_not_running   (the writer URL is configured and the
 #       factory-event-push-loop lock is free; never present without the writer URL)
 #   versions_snapshot_missing   (no readable snapshot after dev-version)
@@ -68,8 +68,8 @@
 #
 # Settings snapshot: each running beat also sends a third, separate psql call per target, after that
 # target's stats call: `-- heartbeat config`, an UPDATE of factory.workers.config with the factory
-# loop's settings snapshot heartbeat-state read from $CLAUDE_CONFIG_DIR/factory-loop/<owner>__<name>/
-# settings.json (heartbeat-state --repo; the repo is the one in the row). A null config (no repo, no
+# loop's settings snapshot heartbeat-state read from factory-loop/<owner>__<name>/settings.json in the
+# engine's config folder (heartbeat-state --repo; the repo is the one in the row). A null config (no repo, no
 # file, an unreadable, invalid or oversize file) writes NULL, so the row never shows a snapshot that
 # is gone. It is separate for the same reason as the stats: a database without the column rejects
 # only it, logged, masked, as "<target> config write failed", never changing the exit code. The
@@ -456,8 +456,9 @@ is_running() { # LOCKFILE: 0 when something holds the lock
 }
 
 critical_failures() { # prints a JSON array
-  local out='' now age
-  if ! is_running "$AV_LOCK"; then
+  local out='' now age rc=0
+  agentsview_pg_url > /dev/null 2>&1 || rc=$?
+  if [ "$rc" != 1 ] && ! is_running "$AV_LOCK"; then
     # a watcher of another container sharing the data dir also counts
     if ! { [ -e "$AV_DIR/pg-watch.lock" ] && is_running "$AV_DIR/pg-watch.lock"; }; then
       out="$out agentsview_push_not_running"
@@ -659,7 +660,7 @@ beat() {
   sessions=$(jq -c '.sessions // []' <<< "$state_json")
   [ -z "${HEARTBEAT_STOPPING:-}" ] || sessions='[]'
   # the device names itself from its own environment first, so a snapshot cannot rename the row (#1051)
-  device=${DEV_MACHINE_NAME:-}
+  device=${FABRIEK_NAME:-${DEV_MACHINE_NAME:-}}
   [ -n "$device" ] || device=$(jq -r '.device // empty' <<< "$snap")
   [ -n "$device" ] || device=$(hostname)
   g() { jq -r --arg k "$1" '.[$k] // ""' <<< "$snap"; }

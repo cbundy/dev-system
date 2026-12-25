@@ -54,7 +54,18 @@ describe('runOp update with the check', () => {
     const s = setup()
     const c = check({ kind: 'missing', reason: 'no Coder session token' })
     const r = await runOp(s.io, PATHS, 'update x', NOW, { restartCheck: c.restartCheck })
-    expect(r).toMatchObject({ ok: false, text: 'Not changed: this workspace cannot restart itself: no Coder session token', noted: 'update-refused no Coder session token', ping: false, logged: null })
+    expect(r).toMatchObject({ ok: false, text: 'Not changed: this container cannot restart itself: no Coder session token. To update it, start it again from the newer image, on the same volumes: the factory then carries on where it was. Until then the loop goes on as it is.', noted: 'update-refused no Coder session token', ping: false, logged: null })
+    expect(s.writes).toEqual([])
+  })
+  // what the image's own command prints in a container that has none of Coder's variables (tests/fabriek-start.test.js)
+  test('in a bare container the update is refused, with what to do', async () => {
+    const s = setup()
+    const { run } = runs({ exitCode: 1, stderr: 'dev-restart-self: not running in a Coder workspace (CODER_WORKSPACE_ID is unset); nothing to do.\n' })
+    const r = await runOp(s.io, PATHS, 'update x', NOW, { restartCheck: () => restartCheck(run) })
+    expect(r).toMatchObject({
+      ok: false,
+      text: 'Not changed: this container cannot restart itself: not running in a Coder workspace (CODER_WORKSPACE_ID is unset). To update it, start it again from the newer image, on the same volumes: the factory then carries on where it was. Until then the loop goes on as it is.',
+    })
     expect(s.writes).toEqual([])
   })
   test('ok accepts as today', async () => {

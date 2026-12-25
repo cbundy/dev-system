@@ -141,7 +141,7 @@ esac
 # The record: one loop_entry task, when the version is known (the key needs it).
 if [ -n "$to" ]; then
   case "$outcome" in migrated | current) status='done' ;; *) status=$outcome ;; esac
-  agent=${DEV_MACHINE_NAME:-dev-init}
+  agent=${FABRIEK_NAME:-${DEV_MACHINE_NAME:-dev-init}}
   agent_json=$(json_str "$agent")
   fmt='{"kind":"task","key":"task:migrate:%s","status":"%s","attempts":1,"class":"free","rule":"dev-init",'
   fmt="$fmt"'"started_at":"%s","ended_at":"%s","agent_id":%s,"wake":"migrate","database":%s,"from_version":%s,'

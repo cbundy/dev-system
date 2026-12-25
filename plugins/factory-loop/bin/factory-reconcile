@@ -53,7 +53,7 @@
 // stopped from here; both loops are in observe mode while this runs.
 //
 // Exit codes: 0 ok (observe, or every approved action done), 1 a required read or an approved
-// action failed or --act was refused, 2 usage. Environment: DEV_MACHINE_NAME (the device),
+// action failed or --act was refused, 2 usage. Environment: FABRIEK_NAME, else DEV_MACHINE_NAME (the device),
 // CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME (the loop dir, configDirOf), FABRIEK_EVENT_BIN (the event CLI); for tests
 // FABRIEK_FACTORY_STATE_BIN, FABRIEK_DEV_QUERY_BIN, FABRIEK_GH_BIN, FABRIEK_ISSUE_READ_BIN,
 // FABRIEK_TREEHOUSE_BIN and FABRIEK_GIT_BIN. Each also reads the old CALLUM_FLOW_<X>_BIN name,
@@ -76,7 +76,7 @@ const USAGE = `usage: ${ME} --repo <owner/name> [--device <name>] [--checkout <d
   --act <N>... | all   do what each named issue's proposal says now (all: every proposal but live;
                        a live issue named is released all the same); refused until
                        hooks/v2/events.ts and fabriek-event carry v2's events (U4)
-  --device <name>      the device whose claims to reconcile (default DEV_MACHINE_NAME, else the hostname)
+  --device <name>      the device whose claims to reconcile (default FABRIEK_NAME, else DEV_MACHINE_NAME, else the hostname)
   --checkout <dir>     the repo's main checkout: its pool and settings (default the current directory)
   --loop-dir <dir>     where the report and leftovers go (default the loop's own: <CLAUDE_CONFIG_DIR>/factory-loop/<owner>__<repo>,
                        or ~/.config/opencode/factory-loop/<owner>__<repo> when it last ran on OpenCode)`
@@ -930,7 +930,7 @@ async function main(argv, env = process.env, deps = {}) {
   }
   const loaded = await loadHooks()
   const h = deps.withHooks ? deps.withHooks(loaded) : loaded
-  const machine = env.DEV_MACHINE_NAME || os.hostname()
+  const machine = env.FABRIEK_NAME || env.DEV_MACHINE_NAME || os.hostname()
   const device = o.device || machine
   const configDir = configDirOf(h, env, o.repo)
   const checkout = path.resolve(o.checkout || process.cwd())

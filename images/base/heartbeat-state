@@ -5,9 +5,10 @@
 // for heartbeat-loop (cbundy/dev-system#339). One call per beat.
 //
 // Usage: heartbeat-state [--repo <owner/name>] [--source old|new|shadow]
-// config is the parsed $CLAUDE_CONFIG_DIR/factory-loop/<owner>__<name>/settings.json (the factory
-// loop's settings snapshot; default config dir ~/.claude), the file heartbeat-loop writes to
-// factory.workers.config. When that exact folder is missing, a folder under factory-loop/ whose
+// config is the parsed factory-loop/<owner>__<name>/settings.json in the engine's config folder (the
+// factory loop's settings snapshot), the file heartbeat-loop writes to factory.workers.config. That folder is
+// $CLAUDE_CONFIG_DIR (default ~/.claude), and with FABRIEK_ENGINE=opencode
+// ${XDG_CONFIG_HOME:-~/.config}/opencode. When that exact folder is missing, a folder under factory-loop/ whose
 // name matches case-insensitively is used (heartbeat-loop lowercases the repo). config is null
 // with no --repo, a missing file, or a file that is unreadable, not valid JSON, not a JSON object
 // or over 256 KiB; every case but "missing" warns once on stderr and never fails the call. It is
@@ -72,7 +73,7 @@
 //
 // Environment: FABRIEK_HEARTBEAT_STATE_SOURCE, FABRIEK_HEARTBEAT_STATE_NEW_TIMEOUT_MS (500),
 //   FABRIEK_HEARTBEAT_STATE_SHADOW_QUIET_SECONDS (600), HEARTBEAT_TEST_NEW_DELAY_MS (tests),
-//   CALLUM_EVENTS_DIR, CLAUDE_CONFIG_DIR,
+//   CALLUM_EVENTS_DIR, CLAUDE_CONFIG_DIR, FABRIEK_ENGINE, XDG_CONFIG_HOME,
 //   DEV_MACHINE_NAME, DEV_CONTEXT_WINDOW_DIR (default /tmp/dev-context-window),
 //   HEARTBEAT_EVALUATE (path of fabriek-evaluate), HEARTBEAT_NOW_MS (tests).
 
@@ -384,6 +385,12 @@ function repoOf(argv) {
   return null;
 }
 
+// loopConfigDir: the folder that the loop's own is in: the config folder of the engine it runs on (see the header).
+function loopConfigDir(env) {
+  if (env.FABRIEK_ENGINE === 'opencode') return path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'opencode');
+  return env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+}
+
 // loopDirOf: the repo's folder of the loop under configDir, or null (see the header).
 function loopDirOf(configDir, repo) {
   if (!repo || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repo)) return null;
@@ -492,9 +499,9 @@ async function main() {
       process.env.DEV_CONTEXT_WINDOW_DIR || '/tmp/dev-context-window', counts);
   } catch (e) { warn(`sessions: ${e.message}`); }
   let config = null;
-  try { config = readConfig(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), repo); } catch (e) { warn(`config: ${e.message}`); }
+  try { config = readConfig(loopConfigDir(process.env), repo); } catch (e) { warn(`config: ${e.message}`); }
   let githubErrors = null;
-  try { githubErrors = readGithubErrors(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), repo, now); } catch (e) { warn(`github: ${e.message}`); }
+  try { githubErrors = readGithubErrors(loopConfigDir(process.env), repo, now); } catch (e) { warn(`github: ${e.message}`); }
   process.stdout.write(`${JSON.stringify({ state, in_flight: inFlight, chat_active_at: chat, sessions, claude_sessions: counts, config, github_errors_1h: githubErrors, skipped_events: source === 'old' ? [] : skipped })}\n`);
 }
 

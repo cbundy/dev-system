@@ -313,7 +313,7 @@ export function heartbeatVerdict(beats: Beat[] | null, prev: Spell | null, now: 
 // another's, so it refuses rather than guess.
 export async function heartbeatGuard(io: RailIo, repo: string, device: string, prev: Spell | null, now: Ms, workspace = ''): Promise<GuardVerdict> {
   if (device === '') {
-    return { ok: false, reason: 'heartbeat: this device has no name (DEV_MACHINE_NAME), so its own beat cannot be told apart', spell: prev, notice: null, twins: [] }
+    return { ok: false, reason: 'heartbeat: this device has no name (FABRIEK_NAME, or DEV_MACHINE_NAME), so its own beat cannot be told apart', spell: prev, notice: null, twins: [] }
   }
   try {
     const r = await io.cmd(heartbeatArgv(repo, device), { stdin: HEARTBEAT_SQL, timeoutMs: QUERY_TIMEOUT_MS })

@@ -105,7 +105,9 @@ esac
 if [ "${repo%%/*}" = .. ] || [ "${repo##*/}" = .. ]; then die 2 "bad repo '$repo' (want owner/name)"; fi
 
 # --- workspace ------------------------------------------------------------------------------
-if [ -n "${DEV_CODER_WORKSPACE:-}" ]; then
+if [ -n "${FABRIEK_NAME:-}" ]; then
+  ws=$FABRIEK_NAME
+elif [ -n "${DEV_CODER_WORKSPACE:-}" ]; then
   ws=$DEV_CODER_WORKSPACE
 elif [ -n "${CODER_WORKSPACE_NAME:-}" ]; then
   ws=$CODER_WORKSPACE_NAME

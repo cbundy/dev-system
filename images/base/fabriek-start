@@ -1,0 +1,199 @@
+#!/bin/bash
+#
+# fabriek-start: starts the factory, in the foreground. The image's default command runs it (fabriek-engine), and
+# so can anything that starts a container in its own way.
+#
+# Usage: fabriek-start [--post-start]
+#   --post-start  start it in the background and return, for a runtime that has a start hook and no command
+#                 (log: /tmp/fabriek-start.log)
+#
+# FABRIEK_ENGINE says what the factory runs on:
+#   claude-code   (the default) Claude Code, as the base image starts it: dev-remote-control
+#   opencode      an OpenCode server with the factory's plugin, which is the rest of this script
+# With anything else it says so, starts nothing and stays, so that the container can be looked into.
+#
+# On OpenCode it writes the server's settings, starts the server on 127.0.0.1, opens the main checkout in it, which
+# is what loads the plugin, and says whether the plugin works, and if not, why. A server that ends is started again,
+# after a pause that grows from 5 seconds to 5 minutes. SIGTERM stops it in good order.
+#
+# opencode.sh has where everything is, and its settings. images/base/README.md, "The factory on OpenCode".
+set -u
+
+case "${1:-}" in
+  "" | --post-start) ;;
+  *)
+    echo "usage: fabriek-start [--post-start]" >&2
+    exit 2
+    ;;
+esac
+engine=${FABRIEK_ENGINE:-claude-code}
+if [ "$engine" = claude-code ]; then
+  exec "$(dirname "$(readlink -f "$0")")/dev-remote-control" "$@"
+fi
+
+DEV_SYSTEM_SHARE=${DEV_SYSTEM_SHARE:-/usr/local/share/dev-system}
+# shellcheck source=workspace.sh
+. "$DEV_SYSTEM_SHARE/workspace.sh"
+# shellcheck source=fabriek-env.sh
+. "$DEV_SYSTEM_SHARE/fabriek-env.sh"
+# shellcheck source=opencode.sh
+. "$DEV_SYSTEM_SHARE/opencode.sh"
+
+LOG=/tmp/fabriek-start.log
+PAUSE_MIN=${FABRIEK_RESTART_PAUSE:-5}
+PAUSE_MAX=300
+# a server that ran this long was fine: the next pause is short again
+STABLE_AFTER=600
+
+log() {
+  echo "fabriek-start: $*"
+}
+
+# Every wait is on a child, so that a signal is heard at once. No child inherits the lock.
+pause() {
+  sleep "$1" 9>&- &
+  wait $!
+}
+
+# hold: says what is wrong, and stays until the container stops.
+hold() {
+  log "$*"
+  while :; do pause 3600; done
+}
+
+if [ "${1:-}" = --post-start ]; then
+  setsid -f "$0" >> "$LOG" 2>&1 < /dev/null
+  log "starting in the background (log: $LOG)"
+  exit 0
+fi
+
+server=""
+watcher=""
+# shellcheck disable=SC2317,SC2329 # invoked by the traps
+stop() {
+  if [ -n "$server" ]; then
+    log "stopping OpenCode"
+    kill -TERM "$server" 2>/dev/null
+    wait "$server"
+  fi
+  exit 0
+}
+trap stop TERM INT HUP
+# shellcheck disable=SC2046 # one word for each job
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
+
+[ "$engine" = opencode ] || hold "FABRIEK_ENGINE is '$engine', which is neither claude-code nor opencode: no factory is started. Set it right and start the container again."
+[ "$(id -u)" != 0 ] || hold "this runs as root, and what it writes would be root's: run it as node. No factory is started."
+exec 9> "$OPENCODE_LOCK"
+if ! flock -n 9; then
+  log "already running"
+  exit 0
+fi
+
+# write_settings: what the factory needs of OpenCode, in OpenCode's own settings file. All else in it is the
+# owner's and stays, the plugin's other options too.
+write_settings() {
+  local file=$OPENCODE_DIR/config/opencode.json now='{}' new
+  [ ! -s "$file" ] || now=$(cat "$file")
+  # shellcheck disable=SC2016 # jq's own variables
+  new=$(jq --arg plugin "$OPENCODE_PLUGIN" --arg main "$1" '
+    def ours: type == "object" and ((.package // "") | tostring | endswith("/factory-loop-opencode"));
+    (([.plugins[]? | select(ours) | .options // {}][0]) // {}) as $options
+    | .update = "disable"
+    | .experimental.location_idle_timeout = false
+    | .plugins = [.plugins[]? | select(ours | not)] + [{package: $plugin, options: ($options + {main: $main})}]' <<< "$now") || return 1
+  (umask 077 && printf '%s\n' "$new" > "$file.new") && mv -f "$file.new" "$file"
+}
+
+# take_over: OpenCode keeps one server for a home directory, and a second one ends at once. A client that finds none
+# starts its own, without the model key: that one has to go. And what a killed server left behind may name a pid that
+# is another process's by now, which OpenCode would stop.
+take_over() {
+  local file=$OPENCODE_DIR/state/service.json pid i
+  [ -e "$file" ] || return 0
+  pid=$(jq -r '.pid // empty' "$file" 2>/dev/null)
+  if [ -n "$pid" ] && [ "$(readlink -f "/proc/$pid/exe")" = "$(readlink -f "$binary")" ]; then
+    log "another OpenCode server runs here (pid $pid), which is not the factory's: stopping it"
+    kill -TERM "$pid" 2>/dev/null
+    for ((i = 0; i < 20; i++)); do
+      kill -0 "$pid" 2>/dev/null || break
+      pause 0.5
+    done
+  fi
+  rm -f "$file"
+}
+
+# watch_plugin: opens the main checkout in the server and says how the plugin does, each time that changes.
+watch_plugin() {
+  local state told="" since=$SECONDS
+  trap 'kill $! 2>/dev/null; exit 0' TERM
+  while :; do
+    opencode_get agent "$main" > /dev/null
+    state=$(opencode_plugin_state "$main") || state="no answer"
+    case "$state" in
+      active | failed* | missing)
+        if [ "$state" != "$told" ]; then
+          case "$state" in
+            active) log "the factory runs, on OpenCode $version at http://127.0.0.1:$OPENCODE_PORT, in $main" ;;
+            missing) log "the factory does NOT run: OpenCode does not load its plugin ($OPENCODE_PLUGIN)" ;;
+            *) log "the factory does NOT run: its plugin did not load: ${state#failed: }" ;;
+          esac
+          told=$state
+        fi
+        since=$SECONDS
+        pause 15
+        ;;
+      *)
+        if [ $((SECONDS - since)) -ge 60 ]; then
+          log "the factory does not run yet: $state from OpenCode for $((SECONDS - since)) seconds"
+          since=$SECONDS
+          told=""
+        fi
+        pause 1
+        ;;
+    esac
+  done
+}
+
+opencode_folders || hold "cannot keep OpenCode's folders in $OPENCODE_DIR: put a volume there that $(id -un) can write, and start the container again."
+
+told=""
+until main=$(opencode_main); do
+  [ -n "$told" ] || log "waiting for the main checkout ${DEV_WORKSPACE:+in $DEV_WORKSPACE}: set DEV_REPO_URL to the repository, and see dev-doctor for its login"
+  told=1
+  pause 2
+done
+binary=$(opencode_binary --install 9>&-) || hold "OpenCode is not there and could not be installed (above). No factory is started."
+version=$("$binary" --version 9>&- | sed 's/.*v//')
+write_settings "$main" || hold "$OPENCODE_DIR/config/opencode.json cannot be read as plain JSON, or not written: repair it, and start the container again. Comments go in opencode.jsonc, beside it."
+
+opencode_key > /dev/null || log "no model key: put it in the file openrouter-api-key in ${DEV_SECRETS_DIR:-/run/secrets/dev-system}, or in OPENROUTER_API_KEY. No agent can work without it."
+if problem=$(opencode_budget_problem); then log "$problem: the factory looks and plans, and takes no work until it has a budget"; fi
+[ -n "${DEV_MACHINE_NAME:-}" ] || log "this factory has no name: set FABRIEK_NAME, which must stay the same in every new container"
+
+wait_s=$PAUSE_MIN
+while :; do
+  take_over
+  began=$SECONDS
+  (
+    # the server's alone: the plugin keeps it from what the agents run (isSecret in its shared.ts)
+    if key=$(opencode_key); then export OPENROUTER_API_KEY="$key"; fi
+    export OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_FILEWATCHER=1
+    cd "$main" && exec "$binary" serve --service --port "$OPENCODE_PORT"
+  ) 9>&- &
+  server=$!
+  watch_plugin 9>&- &
+  watcher=$!
+  # bash would print the lines above for one that is killed
+  wait "$server" 2>/dev/null
+  status=$?
+  server=""
+  kill "$watcher" 2>/dev/null
+  wait "$watcher" 2>/dev/null
+  ran=$((SECONDS - began))
+  [ "$ran" -lt "$STABLE_AFTER" ] || wait_s=$PAUSE_MIN
+  log "OpenCode ended (status $status) after $ran seconds: starting it again in $wait_s seconds"
+  pause "$wait_s"
+  wait_s=$((wait_s * 2))
+  [ "$wait_s" -le "$PAUSE_MAX" ] || wait_s=$PAUSE_MAX
+done

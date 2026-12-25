@@ -49,6 +49,23 @@ RUN install -d -o 1000 -g 1000 -m 0700 /persist/events \
   && echo "/persist/events CALLUM_EVENTS_DIR" > /usr/local/share/dev-system/persist-dirs.d/50-fabriek \
   && chmod 0644 /usr/local/share/dev-system/persist-dirs.d/50-fabriek
 
+# On OpenCode (FABRIEK_ENGINE, fabriek-start) one more directory: OpenCode's settings, its sessions and the
+# loop's state. It has a list of its own, the base's with this one behind it (fabriek-engine), since a container
+# on Claude Code has no use for the directory and would report a missing volume for it.
+RUN install -d -o 1000 -g 1000 -m 0700 /persist/opencode \
+  && cd /usr/local/share/dev-system \
+  && { cat persist-dirs; echo "/persist/opencode FABRIEK_OPENCODE_DIR"; } > persist-dirs-opencode \
+  && chmod 0644 persist-dirs-opencode \
+  && ln -s persist-dirs.d persist-dirs-opencode.d
+
+# The OpenCode server at the version that the factory's plugin pins, fetched and checked by the plugin's own
+# script. The plugins themselves come with the scripts, below, from the same commit.
+COPY plugins/factory-loop-opencode/package.json /opt/fabriek/plugins/factory-loop-opencode/
+COPY plugins/factory-loop-opencode/bin/opencode.mjs /opt/fabriek/plugins/factory-loop-opencode/bin/
+RUN XDG_CACHE_HOME=/opt/fabriek/cache node /opt/fabriek/plugins/factory-loop-opencode/bin/opencode.mjs --install \
+  && chown -R root:root /opt/fabriek \
+  && chmod -R a+rX /opt/fabriek
+
 USER node
 
 # treehouse uses the repo's own installer, not its upstream one: that one asks
@@ -112,8 +129,10 @@ COPY --chmod=0755 \
   images/base/callum-flow-evidence-upload \
   images/base/fabriek-capture \
   images/base/callum-flow-capture \
+  images/base/fabriek-start \
+  images/base/opencode \
   /usr/local/bin/
-COPY --chmod=0755 images/base/event-push-loop images/base/factory-event-push-loop images/base/heartbeat-loop images/base/heartbeat-state /usr/local/share/dev-system/
+COPY --chmod=0755 images/base/event-push-loop images/base/factory-event-push-loop images/base/heartbeat-loop images/base/heartbeat-state images/base/fabriek-engine /usr/local/share/dev-system/
 # The migrations factory-db-bootstrap applies (cbundy/dev-system#646); it finds them here.
 COPY --chmod=0644 images/base/factory-db/migrations/*.sql /usr/local/share/dev-system/factory-db/migrations/
 # The claim rule fabriek-claim and fabriek-sweep share (cbundy/dev-system#660), and fabriek-env.sh / fabriek-env.js,
@@ -121,17 +140,25 @@ COPY --chmod=0644 images/base/factory-db/migrations/*.sql /usr/local/share/dev-s
 COPY --chmod=0644 images/base/claim-events.sh images/base/fabriek-env.sh images/base/fabriek-env.js /usr/local/share/dev-system/
 COPY --chmod=0644 images/base/factory-db.sh images/base/github-health.sh \
   images/base/factory-event-translate.js images/base/factory-source.js images/base/evaluate-new-events.js images/base/factory-event-write.js images/base/release-contents.js images/base/factory-event-shapes.json \
-  images/base/trusted-authors.sh \
+  images/base/trusted-authors.sh images/base/opencode.sh \
   /usr/local/share/dev-system/
+# The factory's plugins, for the engine that loads them from a folder (OpenCode). They are root's, so that no agent
+# changes them.
+COPY plugins /opt/fabriek/plugins
 # The factory's drop-ins: its start-up steps (schema migrate, event push, heartbeat), its health
 # checks, and the heartbeat's final beat when the container stops.
 COPY --chmod=0644 images/base/init.d/50-fabriek.sh /usr/local/share/dev-system/init.d/
-COPY --chmod=0644 images/base/doctor.d/50-fabriek.sh /usr/local/share/dev-system/doctor.d/
+COPY --chmod=0644 images/base/doctor.d/50-fabriek.sh images/base/doctor.d/60-opencode.sh /usr/local/share/dev-system/doctor.d/
 COPY --chmod=0755 images/base/stop.d/50-fabriek /usr/local/share/dev-system/stop.d/
 # COPY --chmod gives the directories it creates the files' mode, so node could not traverse them (cbundy/dev-system#797).
 RUN chmod 0755 /usr/local/share/dev-system/factory-db /usr/local/share/dev-system/factory-db/migrations
 
 USER node
+
+# The base's own commands go through the engine's switch, which is ahead of them on the PATH (fabriek-engine).
+RUN for c in dev-init dev-doctor dev-login dev-remote-control; do \
+    ln -s /usr/local/share/dev-system/fabriek-engine "/home/node/.local/bin/$c" || exit 1; \
+  done
 
 # The Claude plugins every factory workspace gets (cbundy/dev-system#148): dev-init
 # installs each one on every start, with or without a repo, so the fabriek
