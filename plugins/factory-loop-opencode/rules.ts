@@ -85,9 +85,13 @@ type Event = { location?: { directory: string } } & ({ type: 'permission.asked';
 // refused: one that the companion does not let start, and why.
 type Who = { agent: string; isChild: boolean } & ({ kind: 'ours' | 'other' } | { kind: 'refused'; why: string })
 
-// attach: the rules, on this folder's copy of the plugin. It rejects when a guard is not there to load. The
-// answer undoes what OpenCode does not undo itself.
-export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() => void> {
+// Rules: detach undoes what OpenCode does not undo itself. vouch writes the handshake, now and every minute, until
+// its answer is called. Only the copy that is about to run the loop calls it: another server on the same checkout
+// has the same main conversation, so a copy that waits there would write over the file of the one that runs.
+export type Rules = { detach: () => void; vouch: () => Promise<() => void> }
+
+// attach: the rules, on this folder's copy of the plugin. It rejects when a guard is not there to load.
+export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<Rules> {
   const guards = guardsOf(FABRIEK)
   const loops = new Set(agentDefinitions().map(a => a.id))
   const { host: calls, close } = shared(ctx, path.join(PLUGINS, 'factory-loop-workspace'))
@@ -305,13 +309,17 @@ export async function attach(ctx: Ctx, companion: CompanionEvents): Promise<() =
     }
   })
 
-  // --- the handshake ----------------------------------------------------------------------------------------
-
-  // last: all that it vouches for is in place
-  if (folder === ctx.options.main) await companion.sessionStarted(host)
-
-  return () => {
-    over.abort()
-    close()
+  return {
+    detach: () => {
+      over.abort()
+      close()
+    },
+    vouch: async () => {
+      let beat: { cancel: () => void } | undefined
+      const every: CompanionHost['clock']['every'] = (ms, fn) => (beat = host.clock.every(ms, fn))
+      // without it the loop starts no agent, and says why
+      await companion.sessionStarted({ ...host, clock: { ...host.clock, every } }).catch((err: unknown) => note(`the handshake could not be written: ${messageOf(err)}`))
+      return () => beat?.cancel()
+    },
   }
 }

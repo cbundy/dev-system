@@ -146,8 +146,9 @@ async function opencode({ folder = slot, storage = new Map(), change = (ctx) => 
       },
     },
   });
-  const undo = await rules.attach(ctx, companion);
-  left.push(undo);
+  const { detach, vouch } = await rules.attach(ctx, companion);
+  left.push(detach);
+  o.vouch = vouch;
 
   // open: a session and its first message, as whoever starts one does it
   o.open = async ({ agent = "builder", title = NAME, text = `factory-slot: ${slot}\nYou are the builder.`, parentID, at = folder } = {}) => {
@@ -179,7 +180,7 @@ async function opencode({ folder = slot, storage = new Map(), change = (ctx) => 
     return e;
   };
   o.idle = (sessionID, background = []) => hooks["experimental.idle"]({ sessionID, background });
-  o.undo = undo;
+  o.undo = detach;
   return o;
 }
 
@@ -526,8 +527,9 @@ test("each copy takes the tool away and cleans the environment, and the main che
     const env = { OPENCODE_PASSWORD: "p", OPENCODE_SERVER_PASSWORD: "p", OPENROUTER_API_KEY: "k", OPENCODE_API_KEY: "k", GH_TOKEN: "t", HOME: "/h", TMPDIR: "/t" };
     o.hooks["create.before"]({ env });
     assert.deepEqual(Object.entries(env).filter(([, value]) => value !== undefined).map(([name]) => name), ["GH_TOKEN", "HOME", "TMPDIR"]);
-    assert.equal(fs.existsSync(folder), at === main);
+    assert.equal(fs.existsSync(folder), false, "only a copy that is to run the loop says that the rules are there");
     if (at !== main) continue;
+    await o.vouch();
     const [file] = fs.readdirSync(folder);
     text = fs.readFileSync(path.join(folder, file), "utf8");
     o.undo();
@@ -554,10 +556,18 @@ test("a gate that the server's end cut off is not run beside its agent, which co
   const handshake = path.join(dir, "home", ".config", "opencode", "factory-loop", "workspace", `${session}.json`);
 
   t.mock.timers.enable({ apis: ["setInterval"] });
-  await opencode({ folder: main, storage: new Map([[`${main}\nmain-session`, JSON.stringify(session)]]) });
+  const o = await opencode({ folder: main, storage: new Map([[`${main}\nmain-session`, JSON.stringify(session)]]) });
+  const silence = await o.vouch();
   fs.rmSync(handshake);
   t.mock.timers.tick(60_000);
   await until("the next minute's handshake", () => fs.existsSync(handshake));
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l).cause), ["gate-start"]);
+
+  // a copy that no longer runs the loop leaves the file to the one that does
+  silence();
+  fs.rmSync(handshake);
+  t.mock.timers.tick(180_000);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(fs.existsSync(handshake), false);
 });

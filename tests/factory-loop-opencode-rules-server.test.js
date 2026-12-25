@@ -47,7 +47,8 @@ export default {
     try {
       const { attach } = await load('factory-loop-opencode/rules.ts')
       const { companionOf } = await load('factory-loop-workspace/hooks/register.ts')
-      await attach(ctx, companionOf('OpenCode'))
+      const { vouch } = await attach(ctx, companionOf('OpenCode'))
+      if (ctx.location.directory === main) await vouch()
       if (isOpen) await ctx.agent.transform(agents => {
         for (const [id, mode] of [['builder', 'primary'], ['helper', 'subagent']]) agents.update(id, a => Object.assign(a, { mode, description: id, system: 'You play a script.', permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'webfetch', resource: '*', effect: 'ask' }] }))
       })

@@ -65,7 +65,8 @@ factory is not running:** OpenCode carries on without a plugin that does not loa
 its agents, and one that was at work before a restart does nothing. The state says why. Repair it, and start the
 server again.
 
-**5. Look in** with `"$OPENCODE"`, in the main checkout: it opens OpenCode's own client on this server. The loop's
+**5. Look in** with `"$OPENCODE"`, in the main checkout: it opens OpenCode's own client on this server. (On a server
+without `--service` it starts one of its own beside it, which shows the same conversations and runs no loop.) The loop's
 conversation is named after the repository, and `/factory status` in it says what the loop is doing.
 
 Stop the server with Ctrl-C. Whether it is stopped or killed, after steps 3 and 4 the loop and its agents go on where
@@ -90,7 +91,7 @@ checkout's copy also runs the loop.
 
 **One loop.** Only the copy in the folder `main` runs it, and only while it holds a lock of the kernel's on
 `factory-loop.lock` in that checkout's git folder. Another copy, or another server that opens the same checkout,
-waits for the lock. A server that is killed lets go of it at once.
+waits for the lock, and starts nothing meanwhile. A server that is killed lets go of it at once.
 
 **Nothing is lost or done twice when the server dies.** An agent, a message to one and a wake are each written down
 before OpenCode is asked for them, under an id that we choose, and OpenCode makes one session, or one message, of an
@@ -161,7 +162,7 @@ To close this takes a new rule with a check of its own, or the owner's word that
 [companion](../factory-loop-workspace/README.md)'s rules and the fabriek plugin's guard scripts. Neither knows
 that it runs on OpenCode: [calls.ts](calls.ts) translates each call for them, and [guards.ts](guards.ts) runs the
 scripts. The plugin loads the rules in every folder's copy, **before it defines the agents**, so a copy whose rules do
-not load has no agent to run, and its folder no loop. The main checkout's copy also writes the handshake, and without
+not load has no agent to run, and its folder no loop. The copy that runs the loop also writes the handshake, and without
 it the loop holds every agent step.
 
 | Whose session | What it meets |

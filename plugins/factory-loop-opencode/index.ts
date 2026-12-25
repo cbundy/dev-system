@@ -89,7 +89,7 @@ export default {
     const ctx = Object.create(given, { options: { enumerable: true, value: Object.freeze({ mainModel: MAIN_MODEL, ...given.options, main }) } }) as Context
 
     // first: a copy whose rules do not load fails here, and then its folder has no agent to run
-    const detachRules = await attachRules(ctx, companionOf('OpenCode'))
+    const rules = await attachRules(ctx, companionOf('OpenCode'))
     await defineAgents(ctx)
     await defineSkills(ctx)
     await ctx.provider.transform(providers => {
@@ -99,10 +99,10 @@ export default {
     })
     await ctx.model.transform(pinModels)
     await offerStepAnswer(ctx)
-    const detachLoop = await attachLoop(ctx, loopEvents())
+    const detachLoop = await attachLoop(ctx, loopEvents(), rules.vouch)
     return async () => {
       await detachLoop()
-      detachRules()
+      rules.detach()
     }
   },
 }

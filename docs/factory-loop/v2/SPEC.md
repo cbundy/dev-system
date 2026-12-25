@@ -2330,7 +2330,9 @@ safeguards remain:
 - **The rail.** From its `session.start` the companion writes
   `<CLAUDE_CONFIG_DIR>/factory-loop/workspace/<session>.json` = `{ v, session, process, version,
   at }`, and again every minute. It is one file per session, so a second session with the
-  companion never writes over the loop's. `process` is this process's id, `<pid>:<start time>`
+  companion never writes over the loop's. (On OpenCode every server that opens the main checkout
+  has the same main conversation, so there only the one that runs the loop writes it.)
+  `process` is this process's id, `<pid>:<start time>`
   from `/proc/self/stat`, which the loop, a plugin of the same process, reads the same way. No
   other process has it: a child has its own, and a later process given the same pid has another
   start time. When this session's file is missing, names another session or another process, or

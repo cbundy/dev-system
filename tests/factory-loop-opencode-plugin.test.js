@@ -7,7 +7,7 @@
 // A machine without the pinned OpenCode skips what needs the server and says so; in CI it is installed first.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { register } = require("node:module");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -164,18 +164,36 @@ test("a copy that has to wait before it takes the loop up again starts one, and 
     await new Promise((r) => setTimeout(r, 200));
   };
 
-  detach = await attach(ctx, events);
+  // vouched: how many of its loops the slot rules speak for now
+  const vouched = new Set();
+  const vouch = async () => {
+    const own = {};
+    vouched.add(own);
+    return () => void vouched.delete(own);
+  };
+  // a copy elsewhere has the lock: this one runs no loop, and says nothing in its place
+  const other = spawn("flock", [lock, "sleep", "60"], { detached: true });
+  t.after(() => other.exitCode === null && other.signalCode === null && process.kill(-other.pid, "SIGKILL"));
+  await until("the other one's lock", () => isLocked(main));
+  detach = await attach(ctx, events, vouch);
+  await new Promise((r) => setTimeout(r, 1_500));
+  assert.deepEqual([loops.length, vouched.size], [0, 0]);
+  process.kill(-other.pid, "SIGKILL");
   await until("the loop", () => loops.length === 1);
+  assert.equal(vouched.size, 1);
   await loseLock();
   await loseLock();
   assert.deepEqual(loops, [{ isBusy: true }], "the next loop waits for what the last one still runs");
+  assert.equal(vouched.size, 0);
   await until("the next loop", () => loops.length > 1);
   assert.equal(loops[0].isBusy, false);
+  assert.equal(vouched.size, 1);
   await loseLock();
   assert.deepEqual(loops.map((l) => l.isBusy), [false, true], "it had the lock twice, and started two loops");
   await detach();
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(loops.length, 2, "a loop started in a copy that had been unloaded");
+  assert.equal(vouched.size, 0);
   assert.equal(isLocked(main), false);
 });
 

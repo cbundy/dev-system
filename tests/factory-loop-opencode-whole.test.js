@@ -31,7 +31,8 @@ function onServer(what, ms, run) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(what, look, ms = 90_000) {
+// the first gate comes after some 70 s on a machine with nothing else to do
+async function until(what, look, ms = 180_000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
     const found = await look();
     if (found) return found;
@@ -155,7 +156,7 @@ const OUTCOME = {
   files: ["checked.txt", "steps.txt"],
 };
 
-onServer("one issue goes from ready to its pull request, and ends just the same when the server is killed in the middle", 280_000, async (h) => {
+onServer("one issue goes from ready to its pull request, and ends just the same when the server is killed in the middle", 420_000, async (h) => {
   const [calm, killed] = await Promise.all(["calm", "killed"].map((name) => factory(h, name)));
   const run = async (f, kills) => {
     assert.equal(await f.start(), null);
@@ -179,7 +180,7 @@ onServer("one issue goes from ready to its pull request, and ends just the same 
   assert.deepEqual([calm.gates(), killed.gates()], [2, 3]);
 });
 
-onServer("without the slot rules no agent starts, and one that was at work does nothing until they are back", 280_000, async (h) => {
+onServer("without the slot rules no agent starts, and one that was at work does nothing until they are back", 420_000, async (h) => {
   // broken: a copy of the plugins, whose rules load no more once one of the files they read is gone
   const broken = (name) => {
     const plugins = path.join(h.dir, `plugins-${name}`);

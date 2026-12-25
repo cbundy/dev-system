@@ -150,7 +150,8 @@ export async function loopRig(h: Harness, adapter: string): Promise<LoopRig> {
     ...rig,
     host: () => farHost(ask),
     get heard() {
-      return readdirSync(far.heard).sort().map(name => read<Heard>(path.join(far.heard, name))).filter(h => h !== null)
+      // without the drafts of what is being written, whose names begin with a dot
+      return readdirSync(far.heard).filter(name => !name.startsWith('.')).sort().map(name => read<Heard>(path.join(far.heard, name))).filter(h => h !== null)
     },
     model: MODELS.other,
     ranOn: async script => played.get(script)?.model,
