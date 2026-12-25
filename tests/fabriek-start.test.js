@@ -3,7 +3,7 @@
 // The command that starts the factory in a container (images/base/fabriek-start, cbundy/dev-system#1413) and the
 // switch in front of the base image's own commands (fabriek-engine), without Docker: their folders are temp ones.
 // The first half runs a stand-in for OpenCode, the second the pinned server with the factory's own plugin and a
-// scripted model. The image's container test (images/base/test/factory/05-opencode.sh) runs the same in a container.
+// scripted model, and no way to the internet. The image's container test (images/base/test/factory/05-opencode.sh) runs the same in a container.
 //
 // A machine without the pinned OpenCode skips the second half and says so; in CI it is installed first.
 const { test } = require("node:test");
@@ -226,7 +226,7 @@ async function machine(h, plugin = path.join(PLUGINS, "factory-loop-opencode")) 
     dir,
     config,
     container: (name, more = {}) => {
-      const c = container(dir, name, { ...env, FABRIEK_ENGINE: "opencode", FABRIEK_NAME: "bare", FABRIEK_OPENCODE_PLUGIN: plugin, FABRIEK_OPENCODE_PORT: port, FABRIEK_RESTART_PAUSE: "1", DEV_WORKSPACE: w.main, OPENCODE_DISABLE_MODELS_FETCH: "1", ...more });
+      const c = container(dir, name, { ...env, FABRIEK_ENGINE: "opencode", FABRIEK_NAME: "bare", FABRIEK_OPENCODE_PLUGIN: plugin, FABRIEK_OPENCODE_PORT: port, FABRIEK_RESTART_PAUSE: "1", DEV_WORKSPACE: w.main, OPENCODE_DISABLE_MODELS_FETCH: "1", HTTPS_PROXY: "http://127.0.0.1:9", ...more });
       fs.writeFileSync(c.at("secrets", "openrouter-api-key"), `${KEY}\n`);
       // the server that is installed already
       fs.symlinkSync(path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "dev-system"), c.at("home", ".cache", "dev-system"));
@@ -261,6 +261,15 @@ onServer("the factory starts on OpenCode, plans and does nothing, and a new cont
 
   const [session] = await until(() => "the main conversation", async () => mainOf(await ask(one, "session?limit=100", m.w.main)), 30_000);
   assert.ok(session);
+
+  // `opencode` alone, from anywhere, is that conversation: here with the client that only says how it was called
+  const client = path.join(m.dir, "client");
+  fs.mkdirSync(path.join(client, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(client, "says"), "#!/bin/sh\necho \"$PWD $* $OPENCODE_DISABLE_PROJECT_CONFIG\"\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(client, "bin", "opencode.mjs"), `console.log(${JSON.stringify(path.join(client, "says"))})\n`);
+  const opened = (...args) => spawnSync(path.join(BASE, "opencode"), args, { env: { ...one.env, FABRIEK_OPENCODE_PLUGIN: client }, cwd: "/", encoding: "utf8" }).stdout.trim();
+  assert.equal(opened(), `${m.w.main} --session ${session} 1`);
+  assert.equal(opened("models"), "/ models 1");
 
   const healthy = [/^ok: the model key is there/, /^ok: the budget is set/, /^ok: OpenCode 2\.6\.7 answers on 127\.0\.0\.1:\d+$/, /^ok: the factory's plugin is active in /];
   const said = one.doctor();

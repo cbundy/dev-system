@@ -1,0 +1,17 @@
+#!/bin/bash
+#
+# GitHub, for the container test of the factory on OpenCode (05-opencode.sh): one account, and the repository
+# acme/widgets with no issue and no pull request in it. Whatever else is asked gets an empty list.
+case "$*" in
+  "auth login"*) [ -n "$(cat)" ] ;;
+  "auth status"*--json*) echo '{"hosts":{"github.com":[{"active":true,"state":"success","login":"owner","scopes":"repo, workflow"}]}}' ;;
+  "auth "*) ;;
+  "api user") echo '{"login":"owner","id":1,"name":"Owner"}' ;;
+  "api -i /user") printf 'HTTP/2.0 200 OK\r\nX-Oauth-Scopes: repo, workflow\r\n\r\n{"login":"owner"}\n' ;;
+  "api rate_limit") echo '{"resources":{"core":{"limit":5000,"remaining":5000,"reset":0},"graphql":{"limit":5000,"remaining":5000,"reset":0}}}' ;;
+  "release view"*)
+    echo "release not found" >&2
+    exit 1
+    ;;
+  *) echo '[]' ;;
+esac

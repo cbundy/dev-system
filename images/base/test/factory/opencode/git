@@ -1,0 +1,8 @@
+#!/bin/bash
+#
+# git, for the container test of the factory on OpenCode (05-opencode.sh): the repository on GitHub is read from the
+# bare one in /srv. It still says that it is GitHub's.
+case "$*" in
+  *"remote get-url origin") echo https://github.com/acme/widgets ;;
+  *) exec /usr/bin/git -c url.file:///srv/widgets.git.insteadOf=https://github.com/acme/widgets "$@" ;;
+esac

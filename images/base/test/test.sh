@@ -25,7 +25,7 @@
 # tag). Unset, it is fetched at that tag into .agent-stack/ at the repo root (gitignored).
 #
 # Runs on a Docker host against an already-built image. The factory's sections need the network
-# (section 2's real plugin install fetches fabriek from GitHub) and a throwaway postgres (section 4).
+# (section 2's real plugin install fetches fabriek from GitHub) and a throwaway postgres (sections 4 and 5).
 set -euo pipefail
 
 # The groups of cbundy/agent-stack's suite at the pinned release. A run checks this list against
@@ -33,10 +33,11 @@ set -euo pipefail
 BASE_GROUPS="basics init-plugins devcontainer-telemetry entrypoint agentsview-repo logins"
 
 # Factory group -> section numbers in factory/. Every section is in exactly one group
-# (groups.test.sh). Needs: 2 the network, 4 a throwaway postgres.
+# (groups.test.sh). Needs: 2 the network, 4 and 5 a throwaway postgres.
 FACTORY_GROUPS_TABLE="
 factory: 1 2 3
 factory-database: 4
+factory-opencode: 5
 "
 
 # shellcheck disable=SC2086 # the group names are split on purpose
