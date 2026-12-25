@@ -150,8 +150,46 @@ test("the main conversation is made once OpenCode lists its model, however long 
     let session;
     Object.assign(ctx.session, { get: async () => session ?? Promise.reject(Object.assign(new Error("none"), { name: "SessionNotFoundError" })), create: async (s) => (resolve(s), (session = IDLE)) });
   });
-  detach = await attach(ctx, { loaded: nothing, sessionStarted: nothing, turnStarted: nothing, turnEnded: nothing });
+  detach = await attach(ctx, { loaded: nothing, sessionStarted: nothing, sessionActive: nothing, turnStarted: nothing, turnEnded: nothing });
   assert.deepEqual((await made).model, { providerID: "own", id: "model" });
+});
+
+test("a loop that cannot start says so, and starts once it can", { timeout: 60_000 }, async (t) => {
+  const { attach } = await import(path.join(PLUGIN, "loop.ts"));
+  let detach = async () => {};
+  const ctx = contextIn(folder(t, "opencode-start-fails-", () => detach()));
+  let starts = 0;
+  const started = new Promise((resolve) => {
+    ctx.storage.scan = async () => {
+      if (starts++ === 0) throw new Error("the storage is locked");
+      return { entries: [] };
+    };
+    detach = attach(ctx, { loaded: nothing, sessionStarted: async () => resolve(), sessionActive: nothing, turnStarted: nothing, turnEnded: nothing });
+  });
+  detach = await detach;
+  await started;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(starts, 2);
+  const said = fs.readFileSync(path.join(process.env.XDG_CONFIG_HOME, "opencode", "factory-loop", "opencode.log"), "utf8");
+  assert.match(said, /^\S+ the loop waits: it did not start, and tries again every 15 seconds: the storage is locked\n\S+ the loop started\n$/);
+});
+
+test("the model is asked to pass the loop's answer to a command on to the person, who sees nothing else of it", { timeout: 30_000 }, async (t) => {
+  const { attach } = await import(path.join(PLUGIN, "loop.ts"));
+  let detach = async () => {};
+  const ctx = contextIn(folder(t, "opencode-command-", () => detach()));
+  const commands = new Map();
+  let edit;
+  const list = async () => edit({ add: (c) => commands.set(c.name, c) });
+  ctx.command = { transform: (given) => ((edit = given), list()), reload: list };
+  const posted = new Promise((resolve) => (ctx.session.synthetic = async (m) => resolve(m)));
+  const events = { loaded: nothing, sessionStarted: ($) => $.command.register({ name: "factory", description: "d" }), sessionActive: nothing, turnStarted: nothing, turnEnded: nothing, commandRun: async (_, args) => ({ text: `Pass 6: ${args}` }) };
+  detach = await attach(ctx, events);
+  for (const end = Date.now() + 10_000; !commands.has("factory") && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20));
+  await commands.get("factory").execute({ sessionID: "ses_main", prompt: { text: "status" } });
+  const { sessionID, description, text } = await posted;
+  assert.deepEqual([sessionID, description, text.split("\n\n")[0]], ["ses_main", "/factory status", "Pass 6: status"]);
+  assert.match(text, /They have not seen it\. Your reply is that answer, word for word/);
 });
 
 test("a copy that has to wait before it takes the loop up again starts one, and none once it has been unloaded", async (t) => {
@@ -178,6 +216,7 @@ test("a copy that has to wait before it takes the loop up again starts one, and 
       $.process.run(["sh", "-c", 'trap "" TERM; sleep 6']).then(over, over);
       return new Promise(() => {});
     },
+    sessionActive: nothing,
     turnStarted: nothing,
     turnEnded: nothing,
   };

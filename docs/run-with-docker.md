@@ -6,8 +6,9 @@ issue `ready`; it designs, builds and reviews the change, and merges the pull re
 It runs on [OpenCode](https://opencode.ai), and calls its models through [OpenRouter](https://openrouter.ai). You need:
 
 - a Linux machine (x86-64) with Docker, and 4 GB of memory to spare;
-- a **GitHub token** for the repository. A classic token with the scopes `repo` and `workflow`, or a fine-grained one
-  that may read and write its contents, issues, pull requests and workflows, and read its actions and checks. The
+- a **GitHub token** for the repository. A classic token with the scopes `repo` and `workflow`. For a public
+  repository a fine-grained one does too, that may read and write its contents, issues, pull requests and workflows,
+  and read its actions and commit statuses. GitHub lets no fine-grained token read the checks of a private one. The
   factory works as this token's account, and reads nobody else's issues and comments ([more people](#settings));
 - an **OpenRouter key** with some credit. Give the key a limit there: it is the one limit that nothing here can pass.
 

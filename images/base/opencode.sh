@@ -127,8 +127,8 @@ opencode_has_lock() {
 }
 
 # opencode_plugin_state MAIN: one line on the factory's plugin in the server that runs: `active`, `failed: <why>`,
-# `missing`, `loading`, or `waits: <why>` when it is active and its loop does not run, for want of the lock. Fails when
-# the server does not answer.
+# `missing`, `loading`, or `waits: <why>` when it is active and its loop does not run: it has no lock, or did not start.
+# Fails when the server does not answer.
 opencode_plugin_state() {
   local all state why log=$OPENCODE_DIR/data/log/opencode.log
   all=$(opencode_get plugin "$1") || return 1
@@ -144,10 +144,12 @@ opencode_plugin_state() {
   if [[ "$state" =~ ^failed:.*\(([^\(\)]+)\)$ ]]; then
     why=$(grep -F -- "${BASH_REMATCH[1]}" "$log" 2>/dev/null | tail -n 1 | cut -c1-1000)
     [ -z "$why" ] || state="failed: $why"
-  elif [ "$state" = active ] && ! opencode_has_lock "$1"; then
-    # the plugin's own log has the reason
-    why=$(sed -n 's/^[^ ]* the loop waits: //p' "$OPENCODE_DIR/config/factory-loop/opencode.log" 2>/dev/null | tail -n 1 | cut -c1-1000)
-    state="waits: ${why:-it has no lock yet}"
+  elif [ "$state" = active ]; then
+    # the plugin's own log says why its loop waits. With the lock, only a start that failed counts: another container
+    # that waits for the lock may write there too
+    if opencode_has_lock "$1"; then why='it did not start'; else why='' state='waits: it has no lock yet'; fi
+    why=$(sed -n -e "s/^[^ ]* the loop waits: \($why\)/\1/p" -e 's/^[^ ]* the loop started$//p' "$OPENCODE_DIR/config/factory-loop/opencode.log" 2>/dev/null | tail -n 1 | cut -c1-1000)
+    [ -z "$why" ] || state="waits: $why"
   fi
   printf '%s\n' "$state"
 }
