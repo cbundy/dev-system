@@ -103,33 +103,12 @@ function open(pid) {
   }
 }
 
-test("a copy that has to wait before it takes the loop up again starts one, and none once it has been unloaded", async (t) => {
-  const { attach } = await import(path.join(PLUGIN, "loop.ts"));
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "opencode-takes-up-")));
-  const before = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = path.join(dir, "config");
-  let detach = async () => {};
-  t.after(async () => {
-    await detach();
-    if (before === undefined) delete process.env.XDG_CONFIG_HOME;
-    else process.env.XDG_CONFIG_HOME = before;
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  const until = async (what, look) => {
-    for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) {
-      const found = look();
-      if (found) return found;
-    }
-    assert.fail(`it never came: ${what}`);
-  };
-  const main = path.join(dir, "main");
-  spawnSync("git", ["init", "-q", main]);
-
-  // as much of OpenCode as a loop that does nothing asks for
+// contextIn: as much of OpenCode's plugin context as a loop that does nothing asks for.
+const nothing = async () => {};
+const IDLE = { id: "ses_main", cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { busy: 1, idle: 2 }, outcome: "succeeded" };
+function contextIn(main) {
   const kept = new Map();
-  const nothing = async () => {};
-  const idle = { id: "ses_main", cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { busy: 1, idle: 2 }, outcome: "succeeded" };
-  const ctx = {
+  return {
     location: { directory: main },
     options: { main },
     storage: { get: async (key) => kept.get(key), set: async (key, value) => void kept.set(key, value), remove: async (key) => void kept.delete(key), scan: async () => ({ entries: [] }) },
@@ -137,8 +116,56 @@ test("a copy that has to wait before it takes the loop up again starts one, and 
     command: { transform: nothing, reload: nothing },
     model: { list: async () => ({ data: [{ providerID: "a", id: "b", cost: [] }] }) },
     agent: { list: async () => ({ data: [] }) },
-    session: { hook: nothing, get: async () => idle, list: async () => ({ data: [], cursor: {} }), context: async () => [], create: async () => idle, prompt: nothing, synthetic: nothing, interrupt: nothing, wait: nothing, update: nothing, switchModel: nothing },
+    session: { hook: nothing, get: async () => IDLE, list: async () => ({ data: [], cursor: {} }), context: async () => [], create: async () => IDLE, prompt: nothing, synthetic: nothing, interrupt: nothing, wait: nothing, update: nothing, switchModel: nothing },
   };
+}
+
+// folder: a temp folder with a checkout `main` in it, which OpenCode's settings are in as well until the test ends;
+// unload goes first then.
+function folder(t, name, unload) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
+  const before = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = path.join(dir, "config");
+  t.after(async () => {
+    await unload();
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const main = path.join(dir, "main");
+  spawnSync("git", ["init", "-q", main]);
+  return main;
+}
+
+test("the main conversation is made once OpenCode lists its model, however long the owner's own providers take", async (t) => {
+  const { attach } = await import(path.join(PLUGIN, "loop.ts"));
+  let detach = async () => {};
+  const ctx = contextIn(folder(t, "opencode-main-model-", () => detach()));
+  ctx.options.mainModel = "own/model";
+  // OpenCode's list grows while the server starts, and stands still for a while in between
+  const start = Date.now();
+  const listed = (providerID, id) => ({ providerID, id, enabled: true, cost: [] });
+  ctx.model.list = async () => ({ data: [listed("openrouter", "a/b"), ...(Date.now() - start > 2_000 ? [listed("own", "model")] : [])] });
+  const made = new Promise((resolve) => {
+    let session;
+    Object.assign(ctx.session, { get: async () => session ?? Promise.reject(Object.assign(new Error("none"), { name: "SessionNotFoundError" })), create: async (s) => (resolve(s), (session = IDLE)) });
+  });
+  detach = await attach(ctx, { loaded: nothing, sessionStarted: nothing, turnStarted: nothing, turnEnded: nothing });
+  assert.deepEqual((await made).model, { providerID: "own", id: "model" });
+});
+
+test("a copy that has to wait before it takes the loop up again starts one, and none once it has been unloaded", async (t) => {
+  const { attach } = await import(path.join(PLUGIN, "loop.ts"));
+  let detach = async () => {};
+  const main = folder(t, "opencode-takes-up-", () => detach());
+  const until = async (what, look) => {
+    for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) {
+      const found = look();
+      if (found) return found;
+    }
+    assert.fail(`it never came: ${what}`);
+  };
+  const ctx = contextIn(main);
   // each loop runs a command that takes its time to end, whoever asks, and so does the loop. It gets no further: one
   // that should not be there would keep this process alive
   const loops = [];
