@@ -41,6 +41,11 @@ const CAN = {
   web: { claude: ["WebFetch"], opencode: ["webfetch"] },
   // Claude Code's agents record their answer with a command
   answer: { claude: [], opencode: ["{{stepAnswerTool}}"] },
+  // the main conversation's: the loop's two skills and its two tools, the files that the judge keeps its lessons
+  // in, and the agent it hands a release to
+  judge: { claude: [], opencode: [["skill", "{{judge}}"], ["skill", "{{foreman}}"], "{{answerTool}}", "{{controlTool}}"] },
+  remember: { claude: [], opencode: [["edit", "*.claude/orchestrator-memory.md"], ["edit", "*.claude/agent-memory/*.md"]] },
+  release: { claude: [], opencode: [["subagent", "releaser"]] },
 };
 
 // what Claude Code is told to refuse an agent that may not do it, besides leaving it out of its tools
@@ -48,7 +53,7 @@ const CLAUDE_DENIED = ["Bash", "Edit", "Write", "NotebookEdit", "Agent"];
 // the model in Claude Code's agent files. A setting or a route may pick another (hooks/v2/steps-work.ts); the
 // intake reader's always comes from its setting, and OpenCode's come from its settings alone
 const CLAUDE_MODEL = { designer: "opus", builder: "sonnet", fixer: "sonnet", reviewer: "opus", triage: "opus", intake: null };
-const ROLES = [...Object.keys(CLAUDE_MODEL), "helper"];
+const ROLES = [...Object.keys(CLAUDE_MODEL), "helper", "main"];
 
 const load = (root, file) => import(pathToFileURL(path.join(root, file)).href);
 
@@ -81,6 +86,8 @@ async function enginesOf(root) {
         answerCheck: "`bin/factory-answer`",
         answerTool: "mcp__factory-loop__answer",
         controlTool: "mcp__factory-loop__control",
+        foreman: "factory-loop:foreman",
+        releaseAgent: "the release agent",
         loopAgents: "`factory-loop:*`",
         schedule: "`/loop` or a cron",
         companion: "the companion plugin `factory-loop-workspace`",
@@ -103,6 +110,8 @@ async function enginesOf(root) {
         answerCheck: "The answer tool",
         answerTool: toolName("answer"),
         controlTool: toolName("control"),
+        foreman: skillName("foreman"),
+        releaseAgent: "the release agent (`releaser`)",
         loopAgents: "`builder`, `reviewer` and the others",
         schedule: "an automation",
         companion: "the companion",
@@ -170,7 +179,7 @@ function claudeAgent(a) {
 // openCodeAgent: the last rule that matches an action decides, and an action without one is asked about.
 // So the first refuses all there is, OpenCode's later tools too, and the ones after it allow by name.
 // hidden: OpenCode offers the loop's own agents to nobody; a helper is offered to the agents that may
-// start one.
+// start one, and the main conversation's agent to the person who types there.
 function openCodeAgent(a, source) {
   const allowed = Object.keys(CAN).filter((c) => a.can.includes(c)).flatMap((c) => CAN[c].opencode).map((r) => [r].flat());
   const rules = [["*", "*", "deny"], ...allowed.map(([action, resource = "*"]) => [action, resource, "allow"])];
@@ -178,7 +187,7 @@ function openCodeAgent(a, source) {
     "---",
     notice(source),
     `description: ${JSON.stringify(a.description)}`,
-    ...(a.role === "helper" ? ["mode: subagent"] : ["mode: primary", "hidden: true"]),
+    ...{ helper: ["mode: subagent"], main: ["mode: primary"] }[a.role] ?? ["mode: primary", "hidden: true"],
     "permissions:",
     ...rules.map(([action, resource, effect]) => `  - { "action": "${action}", "resource": "${resource}", "effect": "${effect}" }`),
     `---\n${a.body}`,

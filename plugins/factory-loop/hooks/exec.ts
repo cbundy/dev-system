@@ -21,6 +21,11 @@ export type SpawnInput = {
   model?: string
   // the slot an agent step runs in (v2 SPEC 10.3): its prompt opens with the slot line
   cwd?: string
+  // the ledger entry it is started for, by which an engine whose agents outlive the loop finds it again
+  // (host.ts startedFor); absent for an agent that no entry waits for
+  key?: string
+  // where it records its answer, when it does; its prompt names the place too, for an agent that writes it itself
+  answerFile?: string
 }
 
 // STOP_NAME: what the trace and a stop that timed out have always called stopping an agent. The name is
@@ -88,7 +93,7 @@ export type Exec =
 export type Executor<A extends Action = Action> = (ctx: ExecCtx, action: A) => Promise<Exec>
 
 // One agent's answer, as its turn.complete gives it.
-export type AgentAnswer = { agentId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error' }
+export type AgentAnswer = { agentId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error'; endId?: string }
 
 // GitHub's rate-limit signatures in a command's stderr (v2 SPEC 13.10 item 2).
 export function rateLimited(stderr: string): boolean {

@@ -24,9 +24,9 @@ import { V2_CONTRACTS, jobPathOf, jobText, parseAnswer } from '../contract.mjs'
 import type { Job, V2Contract, V2ContractName } from '../contract.mjs'
 import { CLAUDE_WORDS } from '../claude-words'
 import { ANSWER_SCRIPT, answerPath } from '../exec'
-import type { AgentAnswer, Exec, ExecCtx, Executor } from '../exec'
+import type { AgentAnswer, Exec, ExecCtx, Executor, SpawnInput } from '../exec'
 import type { EngineWords } from '../host'
-import { HELD_SUMMARY, SESSION_STOPPED, clearHeld, markHeld } from '../session-hold'
+import { HELD_SUMMARY, clearHeld, isStopped, markHeld } from '../session-hold'
 import { scriptShaped } from '../prompts'
 import type { ScriptPlace } from '../prompts'
 import type { Action, ActionKind, LedgerEntry, Ms } from '../types'
@@ -386,11 +386,13 @@ export const stepExecutor = (deps: StepDeps = STEP_DEPS): Executor => async (ctx
   } catch (err) {
     return { status: 'failed', summary: clip(`${action.key}: its job file or record could not be written: ${message(err)}`) }
   }
-  const input: { subagentType: string; prompt: string; description: string; name: string; model?: string; cwd?: string } = {
+  const input: SpawnInput = {
     subagentType,
     prompt: spawn.prompt,
     description: `${TITLE[action.step]} #${action.issue}`,
     name: `${action.step}-${action.issue}-s${action.seq}-a${action.attempt}`,
+    key: action.key,
+    answerFile: place.file,
   }
   if (spawn.model !== null) input.model = spawn.model
   // the companion starts the agent there (10.3)
@@ -401,7 +403,7 @@ export const stepExecutor = (deps: StepDeps = STEP_DEPS): Executor => async (ctx
   } catch (err) {
     return { status: 'failed', summary: clip(`${subagentType}: the spawn threw: ${message(err)}`) }
   }
-  if (typeof r.deny === 'string' && SESSION_STOPPED.test(r.deny)) {
+  if (typeof r.deny === 'string' && isStopped(r.deny, wordsOf(ctx))) {
     markHeld(await ctx.io.now(), `${action.key}: ${r.deny}`, 'spawn')
     return { status: 'skipped', summary: HELD_SUMMARY }
   }

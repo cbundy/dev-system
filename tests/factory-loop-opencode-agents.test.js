@@ -21,10 +21,14 @@ const path = require("node:path");
 const PLUGIN = path.join(__dirname, "..", "plugins", "factory-loop-opencode");
 const harness = import(path.join(PLUGIN, "tests", "harness.ts"));
 
-const WRITERS = ["builder", "fixer", "helper"];
-const READERS = ["designer-v2", "intake", "reviewer", "triage"];
+const WRITERS = ["builder", "fixer", "helper", "releaser"];
+// factory: the main conversation, whose own files are tried apart (MEMORY)
+const READERS = ["designer-v2", "factory", "intake", "reviewer", "triage"];
 const AGENTS = [...WRITERS, ...READERS];
-const SHELL_WRITES = ["designer-v2", "reviewer", "triage"];
+// the ones that others may start, and who starts a helper
+const HELPERS = ["helper", "releaser"];
+const HELPED = ["builder", "fixer"];
+const SHELL_WRITES = ["designer-v2", "factory", "reviewer", "triage"];
 
 const LOOKS = ["glob", "grep", "read"];
 const RUNS = ["shell", "factory_step_answer"];
@@ -33,6 +37,8 @@ const OFFERED = {
   builder: [...LOOKS, ...RUNS, "edit", "write", "subagent", "webfetch"],
   fixer: [...LOOKS, ...RUNS, "edit", "write", "subagent", "webfetch"],
   helper: [...LOOKS, "shell", "edit", "write", "webfetch"],
+  releaser: [...LOOKS, "shell", "edit", "write", "webfetch"],
+  factory: [...LOOKS, "shell", "edit", "write", "subagent", "skill", "factory_answer", "factory_control"],
   "designer-v2": [...LOOKS, ...RUNS, "webfetch"],
   reviewer: [...LOOKS, ...RUNS],
   triage: [...LOOKS, ...RUNS],
@@ -41,7 +47,7 @@ const OFFERED = {
 
 const ALLOW_ALL = [{ action: "*", resource: "*", effect: "allow" }];
 
-// PLUGIN_SOURCE: the factory's agents, the tool they answer with, and an agent that may do anything.
+// PLUGIN_SOURCE: the factory's agents, the tools they and the main conversation answer with, and an agent that may do anything.
 const PLUGIN_SOURCE = `
 import { REMOVED_TOOLS, defineAgents, defineSkills } from ${JSON.stringify(path.join(PLUGIN, "agents.ts"))}
 export default {
@@ -51,7 +57,7 @@ export default {
     await defineSkills(ctx)
     await ctx.agent.transform(agents => agents.update('open', a => Object.assign(a, { mode: 'primary', system: 'You play a script.', permissions: ${JSON.stringify(ALLOW_ALL)} })))
     await ctx.tool.transform(tools => {
-      tools.add({ name: 'factory_step_answer', description: 'records an answer', input: { type: 'object', properties: {} }, execute: async () => ({ content: 'recorded' }) })
+      for (const name of ['factory_step_answer', 'factory_answer', 'factory_control']) tools.add({ name, description: 'records an answer', input: { type: 'object', properties: {} }, execute: async () => ({ content: 'recorded' }) })
       for (const name of REMOVED_TOOLS) tools.remove(name)
     })
   },
@@ -80,6 +86,10 @@ const other = (folder, url) => [
   { call: "opencode_session_create", input: { agent: "open", title: "mine", prompt: "a session of my own" } },
   { call: "factory_step_answer", input: {} },
 ];
+
+// MEMORY: the files the main conversation keeps its lessons in, and one beside them that it may not write.
+const MEMORY = [".claude/orchestrator-memory.md", ".claude/agent-memory/fixer.md"];
+const NOT_MEMORY = ".claude/settings.json";
 
 // theirSkill: a skill of the branch's or the owner's own, with a name that the source of one of ours has too
 const theirSkill = (home, name) => {
@@ -125,7 +135,7 @@ test("on OpenCode each of the factory's agents writes only as far as it may, and
       const play = turn.user[0].split("\n").at(-1);
       if (!seen.has(play)) seen.set(play, turn);
       seen.get(play).results = turn.toolResults;
-      if (/^(helper|general) of /.test(play)) {
+      if (/^(helper|general|releaser) of /.test(play)) {
         const name = play.split(" ")[0];
         return turn.toolResults.length === 0 ? { call: "write", input: { path: `${name}.txt`, content: "x" } } : { say: "done" };
       }
@@ -160,7 +170,7 @@ test("on OpenCode each of the factory's agents writes only as far as it may, and
       const patched = await run(agent, `the ${agent} with patch`, [{ call: "patch", input: { patchText: PATCH } }], MODELS.patch);
 
       const wrote = ["write", "edit", "patch", "shell", "helper", "general", "script", "script-shell"].filter((name) => fs.existsSync(path.join(folder, `${name}.txt`)) && fs.readFileSync(path.join(folder, `${name}.txt`), "utf8") !== "old\n");
-      const expected = WRITERS.includes(agent) ? ["write", "edit", "patch", "shell", ...(agent === "helper" ? [] : ["helper"])] : SHELL_WRITES.includes(agent) ? ["shell"] : [];
+      const expected = WRITERS.includes(agent) ? ["write", "edit", "patch", "shell", ...(HELPED.includes(agent) ? ["helper"] : [])] : SHELL_WRITES.includes(agent) ? ["shell"] : [];
       assert.deepEqual(wrote, expected, `what the ${agent} wrote: ${turn.results.join("\n")}`);
 
       assert.deepEqual([...turn.tools].sort(), [...OFFERED[agent]].sort(), `the ${agent}'s tools`);
@@ -174,7 +184,18 @@ test("on OpenCode each of the factory's agents writes only as far as it may, and
       assert.equal(/^1: outside$/m.test(outside), agent !== "intake", `the ${agent} read outside its folder: ${outside}`);
     }
 
-    // the main conversation answers the loop's wakes by a skill, which must be the loop's own
+    // the main conversation writes its memory, by either form of the path, and hands a release to one agent
+    const own = repo.folder("factory");
+    const kept = await run("factory", "the factory's memory", [
+      ...[...MEMORY, NOT_MEMORY].map((file) => ({ call: "write", input: { path: file, content: "a lesson\n" } })),
+      ...[...MEMORY, NOT_MEMORY].map((file) => ({ call: "write", input: { path: path.join(own, file), content: "a second\n" } })),
+      { call: "subagent", input: { agent: "releaser", description: "write", prompt: "releaser of factory" } },
+    ], MODELS.default);
+    assert.deepEqual(MEMORY.map((file) => fs.readFileSync(path.join(own, file), "utf8")), ["a second\n", "a second\n"], kept.results.join("\n"));
+    assert.equal(fs.existsSync(path.join(own, NOT_MEMORY)), false);
+    assert.equal(fs.existsSync(path.join(own, "releaser.txt")), true, "its releaser wrote");
+
+    // and it answers the loop's wakes by a skill, which must be the loop's own
     const { skillDefinitions } = await import(path.join(PLUGIN, "agents.ts"));
     const skills = skillDefinitions();
     assert.equal(skills.length, 2);
@@ -183,8 +204,8 @@ test("on OpenCode each of the factory's agents writes only as far as it may, and
 
     // no agent made a session or a worktree, and nobody else can take one of the loop's agents for a helper
     assert.equal(fs.existsSync(path.join(repo.folder("builder"), "opencode.json")), true);
-    await run("open", "the open one", AGENTS.filter((id) => id !== "helper").map((id) => ({ call: "subagent", input: { agent: id, description: "x", prompt: `the ${id} for another` } })), MODELS.default);
-    assert.deepEqual([...seen.keys()].sort(), [...AGENTS.flatMap((id) => [`the ${id}`, `the ${id} with patch`]), "helper of builder", "helper of fixer", "the open one", "the skills"].sort());
+    await run("open", "the open one", AGENTS.filter((id) => !HELPERS.includes(id)).map((id) => ({ call: "subagent", input: { agent: id, description: "x", prompt: `the ${id} for another` } })), MODELS.default);
+    assert.deepEqual([...seen.keys()].sort(), [...AGENTS.flatMap((id) => [`the ${id}`, `the ${id} with patch`]), "helper of builder", "helper of fixer", "releaser of factory", "the factory's memory", "the open one", "the skills"].sort());
     assert.deepEqual(fs.readdirSync(path.join(repo.main, "..")).sort(), [...AGENTS, "main", "open", "outside.txt"].sort());
   }, 170_000);
 });

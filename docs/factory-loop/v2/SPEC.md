@@ -989,7 +989,8 @@ has to read facts of the earlier loop.
   on no branch is only listed: the earlier loop's implementers detached theirs (#563), and the tool does not guess
   owners from reflogs.
 
-  It prints the report and writes it to `<loop dir>/reconcile-<date>.md`. Each issue or slot gets
+  It prints the report and writes it to `<loop dir>/reconcile-<date>.md` (13.11.6: of the engine that
+  the loop last ran on here). Each issue or slot gets
   one line: why it shows as active, what was checked, and the proposal. The proposal is `leave the
   factory`, `free the slot`, `remove the label`, or `live: check again later`, and the line names
   the issue's open PR and its slot.
@@ -3308,6 +3309,10 @@ Appendix E gives what v2 makes of it (4.5).
      ended, 13.7.5) has that file read first: a valid one finishes the entry as above.
    - **Switching back.** Once the probe passes, `answerChannel` goes to `tool`; the script and
      its job files then rest, and nothing else changes.
+   - **On OpenCode** an agent gives the same JSON to a tool, `factory_step_answer`, which finds the
+     answer file by the agent's own session and writes it with the script's own code
+     (`lib/record-answer.mjs`): the same contract, the same reads on GitHub, the same file. The loop
+     reads it in the same way.
 2. **Matching.** A tool call is tied to the running entry whose `agentId` is the call's
    `tool.call` `agentId`. Refused: the main conversation, an agent the ledger does not hold (an
    agent's own sub-agents among them), an entry that no longer runs ("already recorded" once
@@ -3464,6 +3469,13 @@ keeps (FINDINGS check 5). On load:
    loop awaits a repair reply from (13.7.3a item 6). An agent about to be marked `lost` that recorded a
    valid answer with the answer script is finished with it instead (10.8). A failed read
    changes nothing.
+   On OpenCode an agent and a wake outlive the loop: the server keeps their sessions, and the
+   adapter a record of each, written before the session or the prompt is made. So before step 1 the
+   loop asks for what its ledger misses: a running entry without an agent id gets the id of the
+   agent that was started for its key, and a wake without a wake id the one of the prompt that is
+   still to have its turn; one that was never submitted is `lost` with its attempt given back. The
+   end of an agent or of a wake's turn may be told twice then, under one id (`TurnEnded.endId`), and
+   the repair or the reminder that it asks for still goes out once.
 4. Plan then re-derives what to do from the state, not from the lost entries. This is safe
    because every write the loop can lose midway is either idempotent at the CLI (a claim this
    device already holds is kept and nothing is posted; the heartbeat, sweep, labels and
@@ -3770,7 +3782,8 @@ directives.
 #### 13.11.6 Where its files live
 
 `<loop dir>` is `${CLAUDE_CONFIG_DIR:-~/.claude}/factory-loop/<owner>__<repo>/`, the config dir
-with no doubled or trailing `/` (`contract.mjs` `loopDirOf`):
+with no doubled or trailing `/` (`contract.mjs` `loopDirOf`). On OpenCode it is
+`~/.config/opencode/factory-loop/<owner>__<repo>/`:
 
 - the decision logs (`decisions-YYYY-MM-DD.jsonl`) and `control.json`;
 - `settings.json`, the settings in force: every pass that observes rewrites it atomically (temp file,

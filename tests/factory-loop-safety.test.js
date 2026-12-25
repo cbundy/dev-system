@@ -203,10 +203,12 @@ function problems(file, src = fs.readFileSync(path.join(HOOKS, file), "utf8")) {
   return found;
 }
 
-// the answer script, by its path from the hooks directory, which problems() reads from
+// the answer script and the module that does its work, by their paths from the hooks directory, which
+// problems() reads from
 const SCRIPT = path.join("..", "bin", "factory-answer");
+const RECORDER = path.join("..", "lib", "record-answer.mjs");
 const sources = (dir) => fs.readdirSync(path.join(HOOKS, dir)).filter((f) => f.endsWith(".ts") || f.endsWith(".mjs")).sort().map((f) => (dir === "" ? f : `${dir}/${f}`));
-const files = [...sources(""), ...sources("v2"), SCRIPT];
+const files = [...sources(""), ...sources("v2"), SCRIPT, RECORDER];
 
 test("the literal scanner reads the hooks' commands and skips comments and regular expressions", () => {
   const cli = literals(fs.readFileSync(path.join(HOOKS, "act-cli.ts"), "utf8")).map((l) => l.text);
@@ -279,43 +281,54 @@ test("v2's widened argvs are exactly argv.ts's allowed lines: each is there, and
 test("no hook literal passes --yes, reruns, aborts, merges or edits a PR, adds a label, runs coder or kills by name", () => {
   assert.ok(files.length >= 15, `hooks found: ${files.join(", ")}`);
   assert.ok(files.includes(V2_ARGV) && files.includes("v2/plan.ts"), "the v2 rule layer is scanned");
-  assert.ok(files.includes("contract.mjs") && files.includes(SCRIPT), "the answer contract and the answer script are scanned (#561)");
+  assert.ok(files.includes("contract.mjs") && files.includes(SCRIPT) && files.includes(RECORDER), "the answer contract, the answer script and its module are scanned (#561)");
   const found = files.flatMap((f) => problems(f));
   assert.deepEqual(found, []);
 });
 
-// The answer script (#561) writes the one answer file it is given and nothing else: one temp file
-// it creates itself (exclusively), renamed over the answer file, and removed again if anything
-// fails. It runs no command. tests/factory-loop-answer.test.js runs it against every path it
-// must refuse; this reads its source, so a new write call cannot slip in unseen.
-test("the answer script's only writes are its own temp file and the rename over the answer file, and it runs no command", () => {
-  const src = fs
-    .readFileSync(path.join(HOOKS, SCRIPT), "utf8")
+// codeOf: a source without the lines that are comments.
+const codeOf = (file) =>
+  fs
+    .readFileSync(path.join(HOOKS, file), "utf8")
     .split("\n")
     .filter((l) => !l.trim().startsWith("//"))
     .join("\n");
-  const WRITES = /^(writeFile|appendFile|write|open|rename|unlink|rm|rmdir|mkdir|mkdtemp|copyFile|cp|symlink|link|chmod|chown|truncate|utimes|lchown|lutimes)$/;
-  // each write call by its name and first argument: the temp file, then the body into it
-  const writes = [...src.matchAll(/\b(?:fs|handle)\.(\w+)\(([^,)]*)/g)].filter((m) => WRITES.test(m[1])).map((m) => `${m[1]}(${m[2]}`);
-  assert.deepEqual(writes, ["open(tmp", "writeFile(body", "rename(tmp", "unlink(tmp"]);
+
+const WRITES = /^(writeFile|appendFile|write|open|rename|unlink|rm|rmdir|mkdir|mkdtemp|copyFile|cp|symlink|link|chmod|chown|truncate|utimes|lchown|lutimes)$/;
+// writesOf: each write call by its name and first argument
+const writesOf = (src) => [...src.matchAll(/\b(?:fs|handle)\.(\w+)\(([^,)]*)/g)].filter((m) => WRITES.test(m[1])).map((m) => `${m[1]}(${m[2]}`);
+
+// Recording an answer (#561) writes the one answer file it is given and nothing else: one temp file
+// it creates itself (exclusively), renamed over the answer file, and removed again if anything
+// fails. tests/factory-loop-answer.test.js runs it against every path it
+// must refuse; this reads its source, so a new write call cannot slip in unseen.
+test("the answer recorder's only writes are its own temp file and the rename over the answer file, and it runs no command but the read-only checks'", () => {
+  const src = codeOf(RECORDER);
+  // the temp file, then the body into it
+  assert.deepEqual(writesOf(src), ["open(tmp", "writeFile(body", "rename(tmp", "unlink(tmp"]);
   assert.ok(src.includes("await fs.open(tmp, 'wx', 0o644)"), "the temp file is created exclusively, never opened over another");
   assert.ok(src.includes("await fs.rename(tmp, path.join(dir, name))"), "the rename lands on the answer file placeOf checked");
-  // it runs no command, bar one: a design wait's read-only `gh` lookups (hooks/v2/wait-check.mjs, #980),
+  // it runs no command, bar one: a designer's read-only lookups (hooks/v2/wait-check.mjs, #980),
   // by execFile with an argv and no shell
   assert.doesNotMatch(src, /\bspawn\w*\(|\bexec(Sync)?\(|\bexecFileSync\(|\bfork\(|shell:/);
-  // (the one runner takes its command from readOnGitHub's calls below: gh, or fabriek-issue-read)
+  // (the one runner takes its command from reader's calls below: gh, or fabriek-issue-read)
   assert.deepEqual([...src.matchAll(/\bexecFile\(([^,]*),/g)].map((m) => m[1]), ["command"]);
-  assert.ok(src.includes("async function readOnGitHub(mods, self, file, command = 'gh', settings = {})"));
-  assert.deepEqual([...src.matchAll(/readOnGitHub\(mods, self, ('[^']+')(?:, ('[^']+'))?/g)].map((m) => [m[1], m[2] ?? "'gh'"]), [["'wait-check.mjs'", "'gh'"], ["'done-check.mjs'", "'gh'"], ["'rollout-check.mjs'", "'fabriek-issue-read'"], ["'upstream-check.mjs'", "'fabriek-issue-read'"]]);
-  // the modules it loads: node's own, and the contract and the wait check beside the hooks
-  const imports = [...src.matchAll(/\bimport\((['"][^'"]+['"])\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(imports, ["'node:fs/promises'", "'node:path'", "'node:os'", "'node:crypto'", "'node:url'", "'node:child_process'", "'node:url'"].sort());
-  // and the contract, the check module and tool-name.mjs (the fabriek names' fallback, #1359), each by file URL
-  assert.equal([...src.matchAll(/\bimport\(/g)].length, imports.length + 3);
-  assert.ok(src.includes("await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'hooks', 'tool-name.mjs')).href)"));
-  assert.ok(src.includes("await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'hooks', 'contract.mjs')).href)"));
-  // the one loader of the read-only checks takes its file from the calls above: a wait's, a done close's, a Rollout's and an upstream request's
-  assert.ok(src.includes("await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'hooks', 'v2', file)).href)"));
+  assert.ok(src.includes("function reader(check, env, command = 'gh', settings = {})"));
+  assert.deepEqual([...src.matchAll(/reader\((\w+), env(?:, ('[^']+'))?/g)].filter((m) => m[1] !== "check").map((m) => [m[1], m[2] ?? "'gh'"]), [["wait", "'gh'"], ["done", "'gh'"], ["rollout", "'fabriek-issue-read'"], ["upstream", "'fabriek-issue-read'"]]);
+  // the modules it loads: node's own, the contract, the read-only checks and tool-name.mjs (the fabriek
+  // names' fallback, #1359), and none by a name it works out
+  const imports = [...src.matchAll(/^import .* from '([^']+)'$/gm)].map((m) => m[1]);
+  assert.deepEqual(imports, ["node:child_process", "node:crypto", "node:fs/promises", "node:path", "../hooks/contract.mjs", "../hooks/tool-name.mjs", "../hooks/v2/done-check.mjs", "../hooks/v2/rollout-check.mjs", "../hooks/v2/upstream-check.mjs", "../hooks/v2/wait-check.mjs"]);
+  assert.doesNotMatch(src, /\bimport\(|\brequire\(/);
+});
+
+test("the answer script itself writes no file and runs no command: it loads the recorder and nothing else of the loop's", () => {
+  const src = codeOf(SCRIPT);
+  assert.deepEqual(writesOf(src), []);
+  assert.doesNotMatch(src, /\bspawn\w*\(|\bexec\w*\(|\bfork\(|child_process/);
+  assert.deepEqual([...src.matchAll(/\bimport\((['"][^'"]+['"])\)/g)].map((m) => m[1]).sort(), ["'node:fs/promises'", "'node:os'", "'node:path'", "'node:url'"]);
+  assert.equal([...src.matchAll(/\bimport\(/g)].length, 5);
+  assert.ok(src.includes("await import(url.pathToFileURL(path.join(path.dirname(self), '..', 'lib', 'record-answer.mjs')).href)"));
 });
 
 // The act step holds GitHub writes for the rest of a pass that met a rate limit (v2 SPEC 13.10 item 2): the

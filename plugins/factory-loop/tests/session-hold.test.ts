@@ -3,11 +3,12 @@
 // interventions are planned once each.
 import { describe, expect, test } from 'claude-code/testing'
 
+import { CLAUDE_WORDS } from '../hooks/claude-words'
 import { EMPTY_CONTROL } from '../hooks/config'
 import { statusText } from '../hooks/control'
 import { S } from '../hooks/driver-state'
 import { titleOf } from '../hooks/foundation'
-import { SESSION_STOPPED, clearHeld, heldSince, holdView, markHeld, settleResumed } from '../hooks/session-hold'
+import { clearHeld, heldSince, holdView, isStopped, markHeld, settleResumed } from '../hooks/session-hold'
 import type { HoldView } from '../hooks/session-hold'
 import type { Action } from '../hooks/types'
 import { planV2 } from '../hooks/v2/plan'
@@ -18,10 +19,15 @@ const STOPPED = 'the session was stopped and nobody has sent input since'
 
 describe('the stopped-session match', () => {
   test('matches the engine\'s text, in a spawn deny and a submit error, and nothing else', () => {
-    expect(SESSION_STOPPED.test(STOPPED)).toBe(true)
-    expect(SESSION_STOPPED.test(`refused: ${STOPPED}`)).toBe(true)
-    expect(SESSION_STOPPED.test('not allowed')).toBe(false)
-    expect(SESSION_STOPPED.test('the session was stopped')).toBe(false)
+    expect(isStopped(STOPPED)).toBe(true)
+    expect(isStopped(`refused: ${STOPPED}`)).toBe(true)
+    expect(isStopped('not allowed')).toBe(false)
+    expect(isStopped('the session was stopped')).toBe(false)
+  })
+  test('an engine is known by its own words, and by no other\'s', () => {
+    const words = { ...CLAUDE_WORDS, stopped: 'the conversation was stopped' }
+    expect(isStopped('refused: the conversation was stopped', words)).toBe(true)
+    expect(isStopped(STOPPED, words)).toBe(false)
   })
 })
 

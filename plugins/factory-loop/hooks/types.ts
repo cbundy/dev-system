@@ -252,6 +252,9 @@ export type LedgerEntry = {
   wakeId?: string
   turnId?: string
   reminded?: boolean
+  // the end that the reminder answers (host.ts TurnEnded endId): when it is told again, the reminder may
+  // not have gone out the first time
+  remindedOn?: string
   session?: string
   // the executor's last few words, for the decision log
   summary?: string

@@ -155,7 +155,7 @@ describe('the agent-step executor', () => {
     const record = parseStepRecord(w.files.get(stepRecordPath(LOOP_DIR, action.key)) ?? null, DEPS.contracts) as StepRecord
     expect(record).toMatchObject({ v: 2, key: action.key, issue: 470, step: 'review', life: 'tbq3k0', seq: 3, attempt: 1, role: 'reader', subagentType: STEP_AGENT.review, model: 'sonnet', contract: 'review', answerFile: place })
     expect(w.spawns).toEqual([
-      { subagentType: 'factory-loop:reviewer', prompt: `review #470: answer with ${BIN} --to ${place}`, description: 'Review #470', name: 'review-470-s3-a1', model: 'sonnet', cwd: '/slots/1' },
+      { subagentType: 'factory-loop:reviewer', prompt: `review #470: answer with ${BIN} --to ${place}`, description: 'Review #470', name: 'review-470-s3-a1', key: action.key, answerFile: place, model: 'sonnet', cwd: '/slots/1' },
     ])
   })
 
@@ -366,7 +366,8 @@ describe('a lost store (v2 SPEC 3.3, 10.8)', () => {
 })
 
 describe('the act step routes a v2 agent\'s turn end to steps.ts (act-between.ts agentAnswered)', () => {
-  test('no answer: one repair message to the step\'s own agent type, the entry runs on; a second miss is unknown (bad-answer)', async () => {
+  // a triage step whose agent has recorded no answer, and the repair messages that go out for it
+  function triage() {
     const w = world()
     // the real, unbuilt modules: the triage step's record names its contract
     const action = stepAction('triage', { key: 'i470/ltbq3k0/s5/triage/a1', seq: 5 })
@@ -397,14 +398,29 @@ describe('the act step routes a v2 agent\'s turn end to steps.ts (act-between.ts
       sent.push([id, type])
       return null
     }
-    const first = await agentAnswered(w.env, state(), { agentId: 'agent-7', answer: 'I think we should retry', reason: 'answer' }, between, repair)
+    return { w, action, sent, answered: (answer: string, endId?: string) => agentAnswered(w.env, state(), { agentId: 'agent-7', answer, reason: 'answer', endId }, between, repair) }
+  }
+
+  test('no answer: one repair message to the step\'s own agent type, the entry runs on; a second miss is unknown (bad-answer)', async () => {
+    const { w, action, sent, answered } = triage()
+    const first = await answered('I think we should retry')
     expect(first).toEqual({ result: 'repair', why: 'no answer was recorded with the answer script', key: action.key })
     expect(sent).toEqual([['agent-7', 'factory-loop:triage']])
     expect(w.env.live.ledger[0]).toMatchObject({ status: 'running', reminded: true })
-    const second = await agentAnswered(w.env, state(), { agentId: 'agent-7', answer: 'still no answer', reason: 'answer' }, between, repair)
+    const second = await answered('still no answer')
     expect(second).toMatchObject({ result: 'applied', key: action.key, repaired: true })
     expect(w.env.live.ledger[0]).toMatchObject({ status: 'done', outcome: { kind: 'step', step: 'triage', result: { event: 'unknown', why: 'bad-answer' } } })
     expect(sent).toHaveLength(1)
+  })
+
+  test('an end that the engine tells of again is repaired again, for the message may not have gone out; the next end is not (host.ts TurnEnded endId)', async () => {
+    const { w, sent, answered } = triage()
+    expect(await answered('I think we should retry', 'end-1')).toMatchObject({ result: 'repair' })
+    expect(await answered('I think we should retry', 'end-1')).toMatchObject({ result: 'repair' })
+    expect(sent).toHaveLength(2)
+    expect(await answered('still no answer', 'end-2')).toMatchObject({ result: 'applied', repaired: true })
+    expect(w.env.live.ledger[0]).toMatchObject({ status: 'done' })
+    expect(sent).toHaveLength(2)
   })
 })
 

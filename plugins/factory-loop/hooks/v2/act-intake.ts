@@ -158,7 +158,7 @@ async function run(ctx: ExecCtx, action: IntakeAction): Promise<Exec> {
   })
   if (already) return { status: 'done', summary: `#${issue} at ${action.version} was tried already` }
   if (!recorded.saved || !recorded.changed) return { status: 'failed', summary: clip(`#${issue}: the try could not be recorded, so no reader was started`) }
-  const input = { subagentType: INTAKE_AGENT, prompt, description: `Stamp #${issue}`, name: `intake-${issue}-${action.version}`, model: ctx.rt.config.intakeModel }
+  const input = { subagentType: INTAKE_AGENT, prompt, description: `Stamp #${issue}`, name: `intake-${issue}-${action.version}`, model: ctx.rt.config.intakeModel, key: action.key }
   let spawned: { agentId?: string; deny?: string }
   try {
     spawned = await ctx.io.spawnAgent(input)

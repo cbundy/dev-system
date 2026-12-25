@@ -11,7 +11,7 @@
 import { CLAUDE_WORDS } from './claude-words'
 import type { EngineWords, ToolSpec } from './host'
 import { wakePointer } from './prompts'
-import { SESSION_STOPPED, clearHeld, markHeld } from './session-hold'
+import { clearHeld, isStopped, markHeld } from './session-hold'
 import type { Executor } from './exec'
 import type { Action, ActionKind, Config, LedgerEntry, LedgerStatus, Ms, Outcome, WakeKind } from './types'
 
@@ -98,7 +98,7 @@ const wake: Executor = async (ctx, action) => {
     // only a confirmed delivery ends a hold: a prompt taken as queued may still be dropped (driver-io.ts)
     if ((await ctx.io.submit(wakePrompt(first, details, ctx.rt.words))) !== 'queued') clearHeld(await ctx.io.now())
   } catch (err) {
-    if (SESSION_STOPPED.test(String(err))) markHeld(await ctx.io.now(), `${action.key}: ${String(err).slice(0, 200)}`)
+    if (isStopped(String(err), ctx.rt.words)) markHeld(await ctx.io.now(), `${action.key}: ${String(err).slice(0, 200)}`)
     return { status: 'skipped', summary: `submit failed: ${String(err).slice(0, 200)}` }
   }
   return { status: 'running', wakeId: id, summary: lineSummary(first) }
@@ -319,7 +319,7 @@ export function onTurnStart(ledger: readonly LedgerEntry[], text: string, turnId
 }
 
 // A main-loop turn as its turn.complete gives it; agentId is set on an agent's turn.
-export type TurnEnd = { turnId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error'; agentId?: string }
+export type TurnEnd = { turnId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error'; agentId?: string; endId?: string }
 
 export type TurnOutcome = { updates: WakeUpdate[]; prompts: string[]; problems: string[] }
 
@@ -367,7 +367,7 @@ export function onTurnComplete(ledger: readonly LedgerEntry[], turn: TurnEnd, re
       else out.problems.push(`${label}: its turn ended (${turn.reason}) with nothing said; it waits for its timeout`)
       continue
     }
-    if (entry.reminded === true) {
+    if (entry.reminded === true && (turn.endId === undefined || entry.remindedOn !== turn.endId)) {
       out.problems.push(`${label}: no answer after its reminder; it waits for its timeout`)
       continue
     }
@@ -428,6 +428,21 @@ export function orphanedWakes(ledger: readonly LedgerEntry[], session: string, l
     out.push({ key: e.key, status: 'lost', attempts: Math.max(0, e.attempts - 1), summary: `lost: ${why}` })
   }
   return out
+}
+
+// unsubmittedWakes: the open wakes without an id: the loop was killed while it submitted them. unstarted: the
+// prompts that the engine kept over that (host.ts). A wake that is among them takes its id from there; any
+// other never went out, and is lost with its attempt given back, as above.
+export function unsubmittedWakes(ledger: readonly LedgerEntry[], unstarted: readonly string[]): WakeUpdate[] {
+  return ledger.flatMap((e): WakeUpdate[] => {
+    if (wakeKind(e.kind) === null || e.status !== 'running' || e.wakeId !== undefined) return []
+    for (const prompt of unstarted) {
+      const first = prompt.split('\n', 1)[0] ?? ''
+      const [, head = '', name, wakeId] = HEAD_LINE.exec(first) ?? []
+      if (KINDS[head] === e.kind && name === value(e.wake ?? '')) return [{ key: e.key, status: 'running', wakeId, summary: lineSummary(first) }]
+    }
+    return [{ key: e.key, status: 'lost', attempts: Math.max(0, e.attempts - 1), summary: 'lost: it was never submitted' }]
+  })
 }
 
 // --- the answer tool (v2 SPEC 13.8.2, D-04) --------------------------------------------------------

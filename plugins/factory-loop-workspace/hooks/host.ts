@@ -94,13 +94,21 @@ export type Host = SharedHost & {
     // a turn of the main conversation. It resolves once that turn starts, which waits for the
     // session to be idle; drop: why the engine let the prompt go
     submit: (prompt: { text: string }) => Promise<{ drop?: string }>
+    // the texts that were submitted and whose turn has not been told as started: a loop that was killed
+    // cannot know. Absent: a prompt never outlives the loop that submitted it
+    unstarted?: () => Promise<string[]>
   }
   // what the loop's texts call the engine's own things
   words: EngineWords
   agent: {
     list: () => Promise<{ id: string; type: string; status: AgentStatus }[]>
-    // resolves once the agent started; its answer comes as its turnEnded. deny: why it did not start
-    spawn: (agent: { type: string; prompt: string; description: string; name?: string; model?: string; cwd?: string }) => Promise<{ agentId?: string; deny?: string }>
+    // resolves once the agent started; its answer comes as its turnEnded. deny: why it did not start.
+    // key: the loop's own name for this one start. answerFile: where its answer goes, for an engine whose own
+    // tool records it (words.answer)
+    spawn: (agent: { type: string; prompt: string; description: string; name?: string; model?: string; cwd?: string; key?: string; answerFile?: string }) => Promise<{ agentId?: string; deny?: string }>
+    // the agent that was started under a key, for a loop that was killed before it wrote the id down.
+    // Absent: an agent never outlives the loop that started it
+    startedFor?: (key: string) => Promise<string | undefined>
     stop: (agentId: string) => Promise<{ stopped: boolean; error?: string }>
   }
   spent: {
@@ -209,6 +217,9 @@ export type EngineWords = {
   subagents: string
   // what of the engine itself an agent could start by accident, and never may
   sessions: string
+  // what the engine says when it refuses an agent or a prompt because the owner stopped the main
+  // conversation, and nobody has typed there since (session-hold.ts)
+  stopped: string
   // how an agent waits for a sub-agent of its own: a sentence
   waiting: string
   // what an agent runs in the foreground, and the way to the background that it leaves alone
@@ -256,16 +267,19 @@ export type LoopEvents = {
   sessionEnding: ($: Host, e: { sessionId: string }) => Promise<void>
   // a turn of the main conversation or of any agent
   turnStarted: ($: Host, e: { turnId: string; text: string }) => Promise<void>
-  // agentId: whose turn it was; absent for the main conversation's
+  // agentId: whose turn it was; absent for the main conversation's. endId: names this one end, for an
+  // engine that tells of it again when it was killed before it could note the first time; absent: an
+  // end is told once
   turnEnded: ($: Host, e: TurnEnded) => Promise<void>
   // the person ran the loop's command: args is what follows its name, and the text its answer
   commandRun: ($: Host, args: string) => Promise<{ text: string }>
   // the model called one of the loop's tools, by the name it was registered under; ok false: refused, the
-  // text saying why. agentId: the agent that called it; absent for the main conversation
-  toolCalled: ($: Host, e: { tool: string; input: Record<string, unknown>; agentId?: string }) => Promise<{ ok: boolean; text: string }>
+  // text saying why. agentId: the agent that called it; absent for the main conversation. isLoading: refused
+  // only because the loop has just started and has not read what it knows; the same call can be made again
+  toolCalled: ($: Host, e: { tool: string; input: Record<string, unknown>; agentId?: string }) => Promise<{ ok: boolean; text: string; isLoading?: true }>
 }
 
-export type TurnEnded = { turnId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error'; agentId?: string }
+export type TurnEnded = { turnId: string; answer: string; reason: 'answer' | 'aborted' | 'refusal' | 'error'; agentId?: string; endId?: string }
 
 // CompanionEvents: what the companion does around the agents the loop starts. Each answer is null
 // when it has nothing to say, and the engine goes on as it would without it.
