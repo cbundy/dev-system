@@ -5,11 +5,16 @@ OpenRouter with no Claude Code. The loop's own code is shared, and each running 
 work is split into ten issues under epic [#1404](https://github.com/cbundy/dev-system/issues/1404). "Issue
 1" below is #1405, "issue 2" is #1406, and so on to "issue 10", #1414.
 
-**Where it stands:** the epic is filed and issue 1's probes have run. Their answers are in the
-[README](README.md), including a run on each real model. Two things are open. Happier was tried only in a
-browser and only with a test server, not with a factory's session or with `--service`, which is the form to run.
-And what the probes changed in the design still has to be copied into issues 6 to 9:
-[what the issues still need](#what-the-issues-still-need).
+**Where it stands (25 December):** waves 1 and 2 are in `opencode-port`. Wave 3 is built and waits in two pull
+requests, one on top of the other: the loop on OpenCode (#1410), then the slot rules with both joined into one plugin
+(#1411). That plugin takes an issue from ready to a reviewed pull request on a real OpenCode server, also when the
+server is killed in the middle, and starts no agent when its slot rules don't load. All of it with a scripted model
+and a stand-in for GitHub, never yet with a real model or a real repository. How it works, and how to start it by
+hand, is in [the plugin's README](../../../plugins/factory-loop-opencode/README.md). What is left is wave 4: running
+it on a workspace, and the first real runs.
+
+The probes' own answers are in the [README](README.md). Happier was tried only in a browser and only with a test
+server, not with a factory's session or with `--service`, which is the form to run.
 
 ## Decided by the owner (2026-12-24)
 
@@ -50,9 +55,9 @@ Run one workflow per wave, not one for everything: each wave starts from what th
 - **The interface lives in each plugin.** Claude Code plugins can't import across plugin folders, so the
   companion needs its own copy, with a test that holds the two together. `tool-name` already works this way.
 - **One OpenCode plugin, not two.** On Claude Code a plugin's hooks never see agents that plugin started, which
-  is why the companion exists. OpenCode has no such limit (tested). Put the entry in a new folder,
-  `plugins/factory-loop-opencode/`, that imports from both existing plugins and is installed as a checkout
-  of the whole repo at a release tag. Settle this in issue 6 if something better turns up.
+  is why the companion exists. OpenCode has no such limit (tested). So the one plugin in
+  `plugins/factory-loop-opencode/` imports from both existing ones, and is to be installed as a checkout of the whole
+  repo at a release tag.
 - **The answer tool replaces `factory-answer`.** That script works around the same limit. The loop already has a
   setting for it: `answerChannel: tool`.
 
@@ -90,7 +95,8 @@ without repeating finished work. It also means that typing `opencode` in the wor
 server. With plain `opencode serve`, agents stay stopped until somebody prompts them, and typing `opencode`
 starts a second server that runs the working agents again.
 
-When the loop's copy of the plugin starts, it should do this for each agent in its ledger:
+When the loop's copy of the plugin starts, this is what has to happen for each agent in its ledger
+([workers.ts](../../../plugins/factory-loop-opencode/workers.ts) does it):
 
 1. If the ledger holds its recorded answer, carry on from there.
 2. Otherwise read `session.get`. If the last run ended (`time.idle` isn't before `time.busy`), act on its
@@ -164,15 +170,13 @@ they do today.
 
 ## What the issues still need
 
-The issues were written before the probes ran, and their text doesn't have these findings yet. Copy them into
+These two were written before the rest was built, and their text doesn't have what was found since. Copy it into
 each issue before it's built.
 
 | Issue | Add to it |
 | --- | --- |
-| [#1410](https://github.com/cbundy/dev-system/issues/1410), run the loop | The server loads nothing by itself, so the loop starts after one request, not when the server starts. After a restart, follow the steps above: never start a second agent while the first one's session exists. Take the result from `outcome`, not from `session.wait`. `Agent not found` is a plugin that didn't load, not failed work. Read the model list again once OpenRouter has answered, since a server that has just started lists models the account can't use. Give every session a title, or OpenCode asks a model of its own choice for one. An agent started with the main session as its `parentID` makes the main session call its model when it ends. Name the main session's model when creating it. When `costOf` rejects, log why, since the loop itself only says `spend:no-session-cost` |
-| [#1411](https://github.com/cbundy/dev-system/issues/1411), the slot rules | Refuse the `opencode` command, also inside `sh -c`, and reads of the server's own files and process. Clean the environment of every command. Read the file names out of a `patch`. Hold the stop gate while the idle hook lists `background` work |
-| [#1412](https://github.com/cbundy/dev-system/issues/1412), agent definitions | The plugin defines the agents, never a config file, so that an agent can't run without its rules. Each role denies everything, then allows by name, and the plugin removes `opencode_worktree_remove` |
-| [#1413](https://github.com/cbundy/dev-system/issues/1413), run bare, then Coder and Happier | Run it as `opencode serve --service`, with `experimental.location_idle_timeout` set to `false` and `OPENCODE_DISABLE_FILEWATCHER=1`. Start-up sends the one request, then waits until the plugin list shows the factory's plugin as `active`. `dev-doctor` checks the same. OpenCode makes the managed form's password itself and keeps it in a file, so a client such as Happier must be given it from there. Try Happier with that form, with a factory's session, and with "Take over" while the loop is prompting |
+| [#1413](https://github.com/cbundy/dev-system/issues/1413), run bare, then Coder and Happier | The steps by hand are in [the plugin's README](../../../plugins/factory-loop-opencode/README.md#starting-it), and were run as written there, with a scripted model: the start-up script does the same. It waits until the plugin list shows the factory's plugin as `active`, and `dev-doctor` checks the same. **A plugin that shows `failed` takes the whole factory down, the loop with it, so nothing in it can tell the owner: the start-up script has to.** OpenCode makes the managed form's password itself and keeps it in a file, so a client such as Happier must be given it from there. Keep the model keys in the variables that the plugin removes from an agent's commands (`isSecret` in its `shared.ts`), and out of `OPENCODE_CONFIG_CONTENT`, which it leaves there. Try Happier with `--service`, with a factory's session, and with "Take over" while the loop is prompting |
+| [#1414](https://github.com/cbundy/dev-system/issues/1414), the first real runs | An agent whose stop gate fails is sent back until it passes or its step runs out of time, 60 to 90 minutes, as on Claude Code. Here each round costs money, and a model that answers "done" without a repair can make many: watch for it. A slot whose copy of the plugin doesn't load has no agent to run, which costs nothing but uses up the issue's attempts and then parks it |
 
 ## What already helps
 

@@ -25,6 +25,9 @@ export type Conversation = {
   prompt: Host['prompt']
   rename: Host['session']['rename']
   look: () => void
+  // resolves once the loop knows of the turn that the session is in: its model may call a tool before a look has
+  // found the turn, and the loop knows no wake whose turn it has not heard of
+  caughtUp: () => Promise<void>
   // the owner stopped it, and has not typed there since: nothing starts until they do
   isStopped: () => boolean
 }
@@ -40,6 +43,8 @@ type Needs = {
 }
 
 const NUDGES = 3
+// how long a call of the loop's tools waits for the turn that it was made in to show
+const TURN_MS = 5_000
 
 export function conversationOf({ ctx, model, refOf, workOf, turnStarted, turnEnded }: Needs): Conversation {
   const key = scoped(ctx, 'conversation')
@@ -170,6 +175,9 @@ export function conversationOf({ ctx, model, refOf, workOf, turnStarted, turnEnd
     },
     rename: async title => void (await ctx.session.update({ sessionID: (await session()).id, title })),
     look: lookOnce,
+    caughtUp: async () => {
+      for (const end = Date.now() + TURN_MS; talk.turn?.hasBegun === false && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 20))) lookOnce()
+    },
     isStopped: () => isStopped,
   }
 }

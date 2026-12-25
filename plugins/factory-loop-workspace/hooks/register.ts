@@ -151,7 +151,8 @@ async function beating($: CompanionHost): Promise<void> {
   // cut by a handler's budget
   beat = $.clock.every(HANDSHAKE_EVERY_MS, () => {
     void beatOnce($)
-    void recoverGates($).catch(() => undefined)
+    // beside an agent that is at work again it would pass the work before that is done
+    if ($.agent.comesBack !== true) void recoverGates($).catch(() => undefined)
   })
   await beatOnce($)
 }

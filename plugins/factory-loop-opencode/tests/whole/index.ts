@@ -1,11 +1,8 @@
-// The factory's own plugin (index.ts), whole, as a test loads it into an OpenCode server: with the handshake of the
-// slot rules, which the loop waits for before it starts an agent (#1411), and with the points at which the test has
-// the server killed.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
+// The factory's own plugin (index.ts), whole, as a test loads it into an OpenCode server: with the points at which
+// the test has the server killed.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 import plugin from '../../index'
-import { configDir, mainSession } from '../../shared'
 
 // Kill: the server is to die by SIGKILL at a call: before OpenCode, or the tool, is asked for it, or once it has
 // answered and before the caller hears so. call: `session.<method>`, `storage.set`, or `tool.<name>`; match: a
@@ -51,22 +48,11 @@ function withKills(given: Given, kills: string): Given {
   return Object.create(given, { session: { value: session }, storage: { value: storage }, tool: { value: tool } })
 }
 
-// handshake: what the slot rules write in the session that they guard (../../../factory-loop/hooks/v2/workspace.ts).
-async function handshake(ctx: Given): Promise<void> {
-  const session = await mainSession(ctx)
-  const [pid, start] = ((stat: string) => [stat.split(' ', 1)[0], stat.slice(stat.lastIndexOf(') ') + 2).split(' ')[19]])(readFileSync('/proc/self/stat', 'utf8'))
-  const file = path.join(configDir(), 'factory-loop', 'workspace', `${session}.json`)
-  mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify({ v: 1, session, process: `${pid}:${start}`, version: 'test', at: new Date().toISOString() }))
-}
-
 export default {
   id: plugin.id,
   setup: async (given: Given) => {
     const { kills, ...options } = given.options as PluginOptions
     const ctx = Object.create(withKills(given, kills), { options: { value: options } }) as Given
-    const detach = await plugin.setup(ctx)
-    if (given.location.directory === options.main) await handshake(ctx)
-    return detach
+    return plugin.setup(ctx)
   },
 }

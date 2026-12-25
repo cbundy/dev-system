@@ -207,10 +207,13 @@ async function startServer(binary: string, dir: string, o: ServeOptions, started
     PATH: process.env.PATH ?? '',
     HOME: home,
     TMPDIR: path.join(home, 'tmp'),
+    // where the plugin's rules write an event is a folder of the machine's own otherwise
+    CALLUM_EVENTS_DIR: path.join(home, 'events'),
     TERM: 'xterm-256color',
     OPENCODE_DISABLE_MODELS_FETCH: '1',
     OPENCODE_DISABLE_FILEWATCHER: '1',
-    ...(password === undefined ? {} : { OPENCODE_SERVER_PASSWORD: password }),
+    // OpenCode reads its password under either name
+    ...(password === undefined ? {} : { OPENCODE_PASSWORD: password, OPENCODE_SERVER_PASSWORD: password }),
     ...o.env,
   }
   const out = openSync(path.join(home, 'server.log'), 'a')
@@ -252,9 +255,10 @@ async function startServer(binary: string, dir: string, o: ServeOptions, started
       if (all === null) throw new Error(`OpenCode loaded no plugins in ${folder}`)
       const failed = all.filter(p => p.state?.status === 'failed')
       if (failed.length === 0) return
-      // the list has no more than a reference to the reason, which is in OpenCode's own log
+      // of one that could not be read at all, the list has no more than a reference to the reason, which is in
+      // OpenCode's own log
       const log = readFileSync(path.join(home, '.local', 'share', 'opencode', 'log', 'opencode.log'), 'utf8').split('\n')
-      throw new Error(`a plugin did not load: ${failed.map(p => `${p.source?.path}: ${log.find(l => l.includes(p.state.ref)) ?? p.state.error}`).join('; ')}`)
+      throw new Error(`a plugin did not load: ${failed.map(p => `${p.source?.path}: ${log.find(l => p.state.ref !== undefined && l.includes(p.state.ref)) ?? p.state.error}`).join('; ')}`)
     },
     start: async s => {
       const [providerID, id] = (s.model ?? MODELS.default).split('/')

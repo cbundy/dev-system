@@ -2167,6 +2167,8 @@ The companion's `classic.SubagentStop` hook, for a writer whose marker lists `ga
   and `gate-cut` are interventions (7.2); a re-run's settling line gives one `gate_run`. The
   loop treats a re-run's `gate-pass` or `gate-unknown` as any settling line (10.8). A re-run's
   `gate-fail` ends the hold instead, and the step ends lost (10.8).
+  On an engine whose agents outlive it (`agent.comesBack` in `hooks/host.ts`; OpenCode) there is no
+  recovery: the agent comes back after the restart and ends its turn again, and the stop gate runs then.
 - **Turns.** The companion runs at most `gateConcurrency` stop gates at once across every slot in
   its process, because `scripts/test.sh` sizes its pool to the whole container and several full
   gates at once would starve each other into timeouts. `gateConcurrency` is a whole number of at
@@ -2328,7 +2330,9 @@ safeguards remain:
 - **The rail.** From its `session.start` the companion writes
   `<CLAUDE_CONFIG_DIR>/factory-loop/workspace/<session>.json` = `{ v, session, process, version,
   at }`, and again every minute. It is one file per session, so a second session with the
-  companion never writes over the loop's. `process` is this process's id, `<pid>:<start time>`
+  companion never writes over the loop's. (On OpenCode every server that opens the main checkout
+  has the same main conversation, so there only the one that runs the loop writes it.)
+  `process` is this process's id, `<pid>:<start time>`
   from `/proc/self/stat`, which the loop, a plugin of the same process, reads the same way. No
   other process has it: a child has its own, and a later process given the same pid has another
   start time. When this session's file is missing, names another session or another process, or

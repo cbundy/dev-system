@@ -18,6 +18,7 @@ import { runStopGate } from '../hooks/register'
 import { parseCurrent, parseMax, startMemorySampler } from '../hooks/memory'
 import { createTurns } from '../hooks/turns'
 import type { Turn, TurnIo } from '../hooks/turns'
+import { BOTH, PROMPTS, VERDICTS } from './verdicts'
 
 const MAIN = '/w/dev-system'
 const SLOT = '/w/dev-system/.treehouse/p/3/dev-system'
@@ -83,45 +84,15 @@ describe('file writes', () => {
   })
 })
 
-describe('commands refused for every loop agent', () => {
-  for (const g of [WRITER, READER]) {
-    test(`GitHub writes and axi (${g.role})`, () => {
-      for (const c of [
-        'gh pr create --repo o/r --title t --body b',
-        'gh pr merge 12 --repo o/r',
-        'gh pr update-branch 12',
-        'gh issue comment 5 --body hi',
-        'gh label create x',
-        'gh label list',
-        'gh api repos/o/r/issues/5/labels -X POST -f labels[]=x',
-        'gh api -XDELETE repos/o/r/git/refs/heads/x',
-        'gh api repos/o/r/issues -f title=x',
-        'gh run rerun 123 --failed',
-        'gh pr new --title t --body b',
-        'gh issue new --title t',
-        'gh pr revert 12',
-        'gh repo edit --default-branch x',
-        'gh repo rename y',
-        'gh repo archive o/r --yes',
-        'gh repo delete o/r --yes',
-        'gh repo sync',
-        'gh secret set TOKEN --body x',
-        'gh variable delete X',
-        'gh cache delete --all',
-        'git status; echo "$(gh pr create --fill)"',
-        'echo "merged: $(gh pr merge 12 --squash)"',
-        'cat <<EOF > notes.txt\n$(gh pr create --fill)\nEOF',
-        '/usr/local/bin/axi start',
-      ]) {
-        expect(cause(g, c)).toBe('guard:command')
-      }
-    })
-
-    test(`reads pass (${g.role})`, () => {
-      for (const c of ['gh pr view 12 --json state', 'gh api repos/o/r/pulls/12', 'gh api -X GET search/issues -f q=x', 'gh issue view 5', 'gh repo view o/r', 'git log --oneline -5', 'npm test', 'echo "head: $(git rev-parse HEAD)"', "cat <<'EOF'\n$(gh pr create)\nEOF"]) {
-        expect(cause(g, c)).toBeNull()
-      }
-    })
+describe('the commands of verdicts.ts, on the rules alone', () => {
+  for (const { what, roles = BOTH, branch = 'issue-571', cause: expected, calls } of VERDICTS) {
+    const lines = calls.flatMap(c => ('command' in c && c.inBackground === undefined ? [c.command] : []))
+    if (lines.length === 0) continue
+    for (const role of roles) {
+      test(`${what} (${role})`, () => {
+        for (const c of lines) expect([c, cause(role === 'writer' ? WRITER : READER, c, branch)]).toEqual([c, expected])
+      })
+    }
   }
 
   test('any call in the background, Bash or Agent', () => {
@@ -137,59 +108,11 @@ describe('commands refused for every loop agent', () => {
     expect(agentRefusal(callOf('Agent', { isolation: 'remote' }))?.cause).toBe('guard:command')
     expect(agentRefusal(callOf('Agent', { isolation: 'worktree' }))?.reason).toContain('isolation "worktree"')
   })
-})
 
-describe('a writer pushes only its branch to origin', () => {
-  test('its own branch passes, in each spelling', () => {
-    for (const c of ['git push origin issue-571', 'git push -u origin issue-571', 'git push origin HEAD:issue-571', 'git push origin issue-571:refs/heads/issue-571', 'git -C . push --quiet origin issue-571']) {
-      expect(cause(WRITER, c)).toBeNull()
-    }
-  })
-
-  test('a bare push goes where the slot is: its branch passes, another or an unknown one does not', () => {
+  test('only a push that names no branch asks which one the slot is on', () => {
     expect(needsHead('git push')).toBe(true)
+    expect(needsHead('git push origin HEAD')).toBe(true)
     expect(needsHead('git push origin issue-571')).toBe(false)
-    expect(cause(WRITER, 'git push', 'issue-571')).toBeNull()
-    expect(cause(WRITER, 'git push origin HEAD', 'issue-571')).toBeNull()
-    expect(cause(WRITER, 'git push', 'main')).toBe('guard:push')
-    expect(cause(WRITER, 'git push', null)).toBe('guard:push')
-  })
-
-  test('another ref, another remote, a force push or a deletion is refused', () => {
-    for (const c of [
-      'echo "pushed: $(git push -f origin main)"',
-      'git push origin main',
-      'git push origin issue-571:main',
-      'git push upstream issue-571',
-      'git push https://github.com/o/r issue-571',
-      'git push -f origin issue-571',
-      'git push --force-with-lease origin issue-571',
-      'git push -uf origin issue-571',
-      'git push origin +issue-571',
-      'git push origin :issue-571',
-      'git push --tags origin',
-      'git push --all',
-      'cd sub && git push --mirror',
-    ]) {
-      expect(cause(WRITER, c, 'issue-571')).toBe('guard:push')
-    }
-  })
-
-  test('creates no branch and no worktree, but may inspect them', () => {
-    for (const c of ['git switch -c other', 'git checkout -b other', 'git checkout -B other origin/main', 'git branch other', 'git branch -m renamed', 'git worktree add ../x']) {
-      expect(cause(WRITER, c)).toBe('guard:command')
-    }
-    for (const c of ['git switch issue-571', 'git checkout -- a.ts', 'git branch --show-current', 'git branch -vv', 'git branch --contains HEAD', 'git worktree list', 'git commit -am fix']) {
-      expect(cause(WRITER, c)).toBeNull()
-    }
-  })
-})
-
-describe('a reader neither commits nor pushes', () => {
-  test('commit and push are refused; branches are not its rule', () => {
-    expect(cause(READER, 'git add -A && git commit -m x')).toBe('guard:command')
-    expect(cause(READER, 'git push origin issue-571')).toBe('guard:push')
-    expect(cause(READER, 'git switch -c scratch')).toBeNull()
   })
 })
 
@@ -586,12 +509,9 @@ describe('the stop gate\'s turns', () => {
 
 describe('prompts nobody answers', () => {
   test('the reason names the rewrite for an rm of a glob under a variable, with the command\'s own variable', () => {
-    for (const command of ['rm -f $D/*', 'rm -rf ${OUT}/build/*', 'cd x && rm -f "$DIR"/*.log']) {
-      expect(unguardedGlob(callOf('Bash', { command }))).not.toBeNull()
-    }
+    for (const { command, rewrite } of PROMPTS) expect([command, unguardedGlob(callOf('Bash', { command }))]).toEqual([command, rewrite])
     expect(promptReason(callOf('Bash', { command: 'rm -f $D/*' }), {}, 'Claude Code')).toContain('`"${D:?}"/*`')
-    // guarded, literal, not an rm, or not Bash
-    for (const command of ['rm -f "${D:?}"/*', 'rm -f /tmp/x/*', 'ls $D/*', 'echo rm']) expect(unguardedGlob(callOf('Bash', { command }))).toBeNull()
+    // not Bash
     expect(unguardedGlob(callOf('Write', { command: 'rm $D/*' }))).toBeNull()
   })
 

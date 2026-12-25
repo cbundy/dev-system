@@ -112,11 +112,14 @@ test("a command is over when it exits, whatever it leaves running with its outpu
 });
 
 test("no command sees the server's own secrets", async () => {
-  setEnv("OPENCODE_SERVER_PASSWORD", "wachtwoord");
+  // OpenCode reads its password under either name, this one first
+  setEnv("OPENCODE_PASSWORD", "wachtwoord 1");
+  setEnv("OPENCODE_SERVER_PASSWORD", "wachtwoord 2");
   setEnv("OPENROUTER_API_KEY", "sleutel");
   setEnv("GH_TOKEN", "for gh");
   const { stdout } = await s.host.process.run(["env"]);
-  assert.doesNotMatch(stdout, /wachtwoord|sleutel/);
+  // the lines at fault alone, so that a failure prints no more of the environment
+  assert.deepEqual(stdout.split("\n").filter((l) => /wachtwoord|sleutel/.test(l)), []);
   assert.match(stdout, /^GH_TOKEN=for gh$/m);
 });
 

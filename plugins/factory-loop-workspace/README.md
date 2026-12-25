@@ -50,7 +50,8 @@ Code's tool, hook and variable names. `host.ts` is the same file as the loop's
   run of the gate through the same turns and budget, and the usual settling line with
   `rerun: true`. Any other such attempt gets one `gate-cut` line saying why and runs nothing.
   The loop treats a re-run's pass or unknown as a settling line, and a re-run's fail as the end of
-  the hold (the step ends lost and runs again free).
+  the hold (the step ends lost and runs again free). On OpenCode an agent outlives a restart and runs its
+  gate again itself, so none of this happens there.
 - `fabriek-event --type prompt_denied` (one per refused prompt) and `--type prompt_waiting` (one
   per prompt a mapped agent waits on), native events with `--data` (`life`, `seq`, `step`, `attempt`,
   `agent_id`, `agent_type`, `tool_name`, `tool_input`, `ask_reason` for a denial, `slot`, `session`,
@@ -92,6 +93,9 @@ hook as the engine does for an agent the loop starts. `tests/factory-loop-worksp
 repo root holds `host.ts` to the loop's copy and Claude Code's names to the adapter. `tests/engine.test.ts`
 runs [the engine checks](../factory-loop-opencode/README.md#the-engine-checks) for these rules, on a stand-in
 engine and on Claude Code.
+
+A new case of what the rules allow or refuse goes into `tests/verdicts.ts`, the one list of them: it then runs
+here and through [OpenCode's adapter](../factory-loop-opencode/README.md#the-slot-rules).
 
 Re-run the workspace probe (`docs/factory-loop/probes/workspace-probe/`) on each Claude Code
 upgrade. Its `companion` case runs this plugin for real beside a stand-in loop.

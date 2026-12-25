@@ -37,9 +37,9 @@ type Run = SharedHost['process']['run']
 
 // --- the environment --------------------------------------------------------------------------------------
 
-// the server's own secrets: no command of the factory needs one, and those that an agent or a gate runs are not
-// to see them
-const SECRETS = /^(OPENCODE_(SERVER_PASSWORD|AUTH_CONTENT|API_KEY)|OPENROUTER_API_KEY)$/
+// the server's own secrets, its password by both names that OpenCode reads: no command of the factory needs one,
+// and those that an agent or a gate runs are not to see them
+const SECRETS = /^(OPENCODE_(PASSWORD|SERVER_PASSWORD|API_KEY)|OPENROUTER_API_KEY)$/
 
 export const isSecret = (variable: string): boolean => SECRETS.test(variable)
 

@@ -7,7 +7,7 @@
 // A machine without the pinned OpenCode skips what needs the server and says so; in CI it is installed first.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { register } = require("node:module");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -164,18 +164,36 @@ test("a copy that has to wait before it takes the loop up again starts one, and 
     await new Promise((r) => setTimeout(r, 200));
   };
 
-  detach = await attach(ctx, events);
+  // vouched: how many of its loops the slot rules speak for now
+  const vouched = new Set();
+  const vouch = async () => {
+    const own = {};
+    vouched.add(own);
+    return () => void vouched.delete(own);
+  };
+  // a copy elsewhere has the lock: this one runs no loop, and says nothing in its place
+  const other = spawn("flock", [lock, "sleep", "60"], { detached: true });
+  t.after(() => other.exitCode === null && other.signalCode === null && process.kill(-other.pid, "SIGKILL"));
+  await until("the other one's lock", () => isLocked(main));
+  detach = await attach(ctx, events, vouch);
+  await new Promise((r) => setTimeout(r, 1_500));
+  assert.deepEqual([loops.length, vouched.size], [0, 0]);
+  process.kill(-other.pid, "SIGKILL");
   await until("the loop", () => loops.length === 1);
+  assert.equal(vouched.size, 1);
   await loseLock();
   await loseLock();
   assert.deepEqual(loops, [{ isBusy: true }], "the next loop waits for what the last one still runs");
+  assert.equal(vouched.size, 0);
   await until("the next loop", () => loops.length > 1);
   assert.equal(loops[0].isBusy, false);
+  assert.equal(vouched.size, 1);
   await loseLock();
   assert.deepEqual(loops.map((l) => l.isBusy), [false, true], "it had the lock twice, and started two loops");
   await detach();
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(loops.length, 2, "a loop started in a copy that had been unloaded");
+  assert.equal(vouched.size, 0);
   assert.equal(isLocked(main), false);
 });
 
@@ -191,18 +209,13 @@ const noteIn = (home) => fs.readFileSync(path.join(home, ".config", "opencode", 
 // isLocked: a loop holds the lock of this checkout.
 const isLocked = (main) => spawnSync("flock", ["--nonblock", path.join(main, ".git", "factory-loop.lock"), "true"]).status !== 0;
 
-// handshake: what the slot rules write in the session that they guard (plugins/factory-loop/hooks/v2/workspace.ts).
-function handshake(server, session) {
-  const stat = fs.readFileSync(`/proc/${server.pid}/stat`, "utf8");
-  const start = stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[19];
-  const file = path.join(server.home, ".config", "opencode", "factory-loop", "workspace", `${session}.json`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ v: 1, session, process: `${server.pid}:${start}`, version: "test", at: new Date().toISOString() }));
-}
+// handshakeOf: the file in which the slot rules say that they guard a session
+// (plugins/factory-loop/hooks/v2/workspace.ts).
+const handshakeOf = (home, session) => path.join(home, ".config", "opencode", "factory-loop", "workspace", `${session}.json`);
 
-test("on a real server: every folder has the agents and the tools, one loop runs, and no agent starts without the slot rules or while the owner has stopped it", { timeout: 240_000 }, async (t) => {
+test("on a real server: every folder has the agents and the tools, one loop runs, and no agent starts while the slot rules are silent or the owner has stopped it", { timeout: 240_000 }, async (t) => {
   const { MODELS, missing, sleep, withOpenCode } = await harness;
-  const { worldIn } = await world;
+  const { RELEASE, worldIn } = await world;
   const why = await missing();
   if (why !== null) {
     console.log(`note: the factory's plugin on OpenCode: not run, ${why}`);
@@ -220,7 +233,7 @@ test("on a real server: every folder has the agents and the tools, one loop runs
     const w = worldIn(path.join(h.dir, "world"), {
       queue: [5],
       issues: { 5: { title: "The work" } },
-      milestone: "Next release (v1.0.0)\nExpected: patch\n#4 closed  Done\n",
+      milestone: RELEASE.ready,
       config: { mode: "act", passEvery: "5s", queueEvery: "5s", ...models },
     });
     // nobody answers: the wake is there for the owner to stop
@@ -259,16 +272,20 @@ test("on a real server: every folder has the agents and the tools, one loop runs
     for (const tool of ["factory_answer", "factory_control", "skill", "subagent"]) assert.ok(offered.get("main").includes(tool), `${tool} is not in ${offered.get("main")}`);
     assert.deepEqual(offered.get("main").filter((name) => /^opencode_|^question$|^websearch$/.test(name)), []);
 
-    // the slot rules are not there: the loop plans the issue's design and holds it
+    // the slot rules are not heard from: the loop plans the issue's design and holds it. They say every minute that
+    // they are there, so what they say is taken away again and again
+    const handshake = handshakeOf(a.home, main.id);
+    const heard = fs.readFileSync(handshake);
+    const silent = (look) => () => (fs.rmSync(handshake, { force: true }), look());
     const waits = (home) => passes(home).filter((p) => (p.skipped ?? []).some((s) => s.issue === 5 && s.why.includes("companion")));
-    const held = await until("a step that waits for the slot rules", () => waits(a.home).at(-1));
+    const held = await until("a step that waits for the slot rules", silent(() => waits(a.home).at(-1)));
     assert.match(JSON.stringify(held.skipped), /the slot rules\) is not loaded in this session .* agent steps are held/);
     assert.equal((await sessions()).length, 1);
 
-    // the owner stops the main conversation, and then the rules come: still nothing starts, until the owner types
+    // the owner stops the main conversation, and then the rules are heard: still nothing starts, until the owner types
     await a.api("POST", `/api/session/${main.id}/interrupt`);
-    await until("the end of the main conversation's work", async () => (await a.session(main.id)).outcome === "interrupted");
-    handshake(a, main.id);
+    await until("the end of the main conversation's work", silent(async () => (await a.session(main.id)).outcome === "interrupted"));
+    fs.writeFileSync(handshake, heard);
     const stopped = (p) => (p.outcomes ?? []).some((o) => o.summary === "held: session stopped");
     await until("two passes that hold the step", () => passes(a.home).filter(stopped).length >= 2);
     assert.equal((await sessions()).length, 1);

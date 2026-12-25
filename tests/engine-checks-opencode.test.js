@@ -1,9 +1,9 @@
 "use strict";
 
 // The engine checks on OpenCode (issue #1409, plugins/factory-loop-opencode/README.md): what an engine must
-// do for the factory, held against the OpenCode adapter in a real server, with a scripted model. The
-// adapter is not there yet, and which checks run follows from what is (tests/engine.ts there). What runs
-// them is proven here either way: the server's start and end (tests/harness.ts there) and the rig.
+// do for the factory, held against the OpenCode adapter in a real server, with a scripted model. Which
+// checks run follows from which part of the adapter is there (tests/engine.ts there). What runs them is
+// proven here either way: the server's start and end (tests/harness.ts there) and the rig.
 //
 // A machine without the pinned OpenCode skips what needs it and says so; with TEST_REQUIRE_OPENCODE=1, as
 // in CI, it is installed first.

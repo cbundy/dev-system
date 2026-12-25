@@ -259,7 +259,11 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
     if (isClosed) return
     await events.sessionStarted(host, { cwd: main, isInteractive: true })
     if (isClosed) return
-    served.loop = { toolCalled: e => events.toolCalled(host, e), commandRun: args => events.commandRun(host, args), isAgent: id => [...workers.all()].some(w => w.id === id) }
+    const toolCalled = async (e: Parameters<Loop['toolCalled']>[0]) => {
+      if (e.agentId === undefined) await conversation.caughtUp()
+      return events.toolCalled(host, e)
+    }
+    served.loop = { toolCalled, commandRun: args => events.commandRun(host, args), isAgent: id => [...workers.all()].some(w => w.id === id) }
     host.clock.every(LOOK_MS, () => {
       workers.look()
       conversation.look()
@@ -282,8 +286,9 @@ function lockOf(main: string): string {
 }
 
 // attach: the loop's part in this copy of the plugin. The answer undoes it. events: sessionStarted begins the
-// loop anew, also when it comes a second time.
-export async function attach(ctx: Ctx, events: LoopEvents): Promise<() => Promise<void>> {
+// loop anew, also when it comes a second time. vouch: has the slot rules say that they are in place, for as long as
+// this copy runs the loop (rules.ts).
+export async function attach(ctx: Ctx, events: LoopEvents, vouch: () => Promise<() => void> = async () => () => {}): Promise<() => Promise<void>> {
   events.loaded(ctx.options)
   const served = servedAt(String(ctx.options.main))
   await noteLeft(ctx)
@@ -299,8 +304,15 @@ export async function attach(ctx: Ctx, events: LoopEvents): Promise<() => Promis
     held: () => {
       const own = turn
       // the lock may be gone again, or this copy, by the time that the loop from before has stopped
-      void stopped.then(() => {
-        if (own === turn) stop = run(ctx, events, served)
+      void stopped.then(async () => {
+        if (own !== turn) return
+        const silence = await vouch()
+        if (own !== turn) return silence()
+        const end = run(ctx, events, served)
+        stop = async () => {
+          silence()
+          await end()
+        }
       })
     },
     lost: () => {

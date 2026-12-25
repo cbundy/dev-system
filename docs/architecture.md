@@ -44,6 +44,10 @@ instructing them. The owner and the factory share one trusted identity, so every
 .claude-plugin/marketplace.json   plugin marketplace catalog ("callum")
 plugins/fabriek/                skills (update-dev, onboard, evaluate-sessions, query-factory-data, factory-state, backlog-triage, dependency-chain), hooks (forbid-git-stash, forbid-tmux-kill, forbid-broad-kill, forbid-coder-self, forbid-raw-gh-read, forbid-main-checkout-write, stale-image, fresh-worktree)
 plugins/factory-hud/              opt-in mod; reference and setup in its README.md
+plugins/factory-loop/             mod: the factory loop on Claude Code; reference in its README.md
+plugins/factory-loop-workspace/   mod: the rules that keep each of the loop's agents in its slot (its README.md)
+plugins/factory-loop-opencode/    the loop and those rules as one plugin of an OpenCode server; its README.md says how
+                                  to start it
 images/base/                      base image (the factory image, FROM cbundy/agent-stack's base): Dockerfile, the factory's
                                   scripts and drop-ins, tests, VERSION, and copies of the agent-stack base's scripts
                                   (AGENT_STACK_FILES; never edited here)
@@ -171,9 +175,9 @@ invalid `TEST_SHARD`, or one combined with ids, prints one error line and exits 
 leg and fails unless all succeeded; `npm test` with no shard stays the one whole gate.
 
 The engine checks hold each engine that the factory can run on to one set of cases
-([factory-loop-opencode](../plugins/factory-loop-opencode/README.md#the-engine-checks)). Those on OpenCode need
-its pinned server, which no other test does: without it they are skipped and named, and `TEST_REQUIRE_OPENCODE=1`
-(CI) installs it first.
+([factory-loop-opencode](../plugins/factory-loop-opencode/README.md#the-engine-checks)). Those on OpenCode, and the
+tests of its plugin (`tests/factory-loop-opencode-*.test.js`), need its pinned server: without it they are skipped and
+named, and `TEST_REQUIRE_OPENCODE=1` (CI) installs it first.
 
 The per-run results dir, and the `TMPDIR` the jobs see inside it, are made under `/tmp`, never under the inherited `TMPDIR`, so the sandbox is never under `/persist`.
 

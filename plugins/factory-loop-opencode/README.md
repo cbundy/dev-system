@@ -1,18 +1,22 @@
 # factory-loop-opencode
 
 The factory loop inside an [OpenCode](https://opencode.ai) server, beside the Claude Code one (epic #1404,
-[handover](../../docs/spikes/opencode-port/HANDOVER.md)). It is being built: the loop is here, and the slot rules
-are not yet (#1411). Until they are, the loop plans everything and starts no agent.
+[handover](../../docs/spikes/opencode-port/HANDOVER.md)): the loop, and the rules that keep each agent in its slot.
 
 ## Starting it
 
-One OpenCode server runs the factory of one repository. Its `opencode.json`:
+One OpenCode server runs the factory of one repository. Nothing starts it by itself yet
+([#1413](https://github.com/cbundy/dev-system/issues/1413)), so this is how to do it by hand. The commands that the
+loop runs on Claude Code (`gh`, `treehouse`, the `fabriek-*` scripts) have to be on the `PATH`.
+
+**1. Say what the server loads**, in `~/.config/opencode/opencode.json`:
 
 ```jsonc
 {
+  "update": "disable",
   "plugins": [
     {
-      "package": "/path/to/plugins/factory-loop-opencode", // this folder, with ../factory-loop beside it
+      "package": "/path/to/plugins/factory-loop-opencode", // this folder, with the other plugins beside it
       "options": { "main": "/path/to/the/main/checkout" }
     }
   ],
@@ -20,31 +24,59 @@ One OpenCode server runs the factory of one repository. Its `opencode.json`:
 }
 ```
 
-```bash
-OPENCODE_DISABLE_PROJECT_CONFIG=1 opencode serve --service --port 4096
-curl -u "opencode:$PASSWORD" "http://127.0.0.1:4096/api/agent?location%5Bdirectory%5D=/path/to/the/main/checkout"
-```
-
 - **`main`** is the main checkout, by the one path that the server opens it by. A path that leads there another way
   gets the agents and the tools, and no loop. **`mainModel`** is the main conversation's model
   (`MAIN_MODEL` in [models.ts](models.ts) when it is not set). Any other option is the loop's own.
-- The loop's other settings are in `~/.config/opencode/factory-loop/config.json`, as in `~/.claude/factory-loop/` on
-  Claude Code ([the loop's README](../factory-loop/README.md)). `FABRIEK_BUDGET_USD` and `FABRIEK_BUDGET_RESET_DAY`
-  must be set: every token is paid for, and without a budget the loop starts nothing new.
+- **`location_idle_timeout: false`**: OpenCode unloads a folder that has had nothing to do for a while, and the loop
+  with it.
+- **`package`** should be a copy that nobody works in: OpenCode loads a plugin again when its files change.
+
+**2. Set the loop up**, in `~/.config/opencode/factory-loop/config.json`, with the same settings as
+`~/.claude/factory-loop/config.json` on Claude Code ([the loop's README](../factory-loop/README.md)). It starts in
+observe mode, in which it plans and does nothing: leave it there until its plans look right.
+
+**3. Start the server**, in the main checkout:
+
+```bash
+OPENCODE=$(node /path/to/plugins/factory-loop-opencode/bin/opencode.mjs --install)
+export OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_FILEWATCHER=1
+export OPENROUTER_API_KEY=... FABRIEK_BUDGET_USD=50 FABRIEK_BUDGET_RESET_DAY=1
+"$OPENCODE" serve --service --port 4096
+```
+
 - **`OPENCODE_DISABLE_PROJECT_CONFIG=1`**: without it OpenCode runs the plugins in a branch's `.opencode/plugins`,
   inside the server, and a branch's `opencode.json` can change our agents. The plugin does not start without it.
   OpenCode then no longer shows an agent the repository's `CLAUDE.md`; the prompts tell it to read that.
-- **`location_idle_timeout: false`**: OpenCode unloads a folder that has had nothing to do for a while, and the loop
-  with it.
+- **The budget** must be set: every token is paid for, and without one the loop starts nothing new.
 - **`--service`**: after a restart OpenCode takes the work of its sessions up again by itself. Without it the loop
   tells each one to carry on, and that whatever it had running is gone.
-- **The request** makes OpenCode open the main checkout, which starts the loop. The server opens nothing by itself.
 
-What goes wrong in the adapter itself is in `~/.config/opencode/factory-loop/opencode.log`.
+**4. Open the main checkout**, from another terminal. The server opens nothing by itself, and this starts the loop:
+
+```bash
+PASSWORD=$(jq -r .password ~/.local/state/opencode/service.json) # OpenCode makes it, for the user `opencode`
+ask() { curl -s -u "opencode:$PASSWORD" -G "http://127.0.0.1:4096/api/$1" --data-urlencode "location[directory]=/path/to/the/main/checkout"; }
+ask agent > /dev/null
+ask plugin | jq '.data[] | select(.source.path // "" | endswith("factory-loop-opencode")) | .state'
+```
+
+The last line says nothing until the plugin has loaded, a second or so, and then `active`. **`failed` means that the
+factory is not running:** OpenCode carries on without a plugin that does not load. There is then no loop and none of
+its agents, and one that was at work before a restart does nothing. The state says why. Repair it, and start the
+server again.
+
+**5. Look in** with `"$OPENCODE"`, in the main checkout: it opens OpenCode's own client on this server. (On a server
+without `--service` it starts one of its own beside it, which shows the same conversations and runs no loop.) The loop's
+conversation is named after the repository, and `/factory status` in it says what the loop is doing.
+
+Stop the server with Ctrl-C. Whether it is stopped or killed, after steps 3 and 4 the loop and its agents go on where
+they were. What goes wrong in the adapter itself is in `~/.config/opencode/factory-loop/opencode.log`.
 
 ## How the loop runs here
 
-OpenCode sets up a copy of the plugin for every folder that it opens, all in one process.
+OpenCode sets up a copy of the plugin for every folder that it opens, all in one process. Every copy holds the
+sessions in its folder to [the slot rules](#the-slot-rules) and gives them the agents and the tools. The main
+checkout's copy also runs the loop.
 
 | | |
 | --- | --- |
@@ -52,13 +84,14 @@ OpenCode sets up a copy of the plugin for every folder that it opens, all in one
 | [loop.ts](loop.ts) | the interface that the loop runs on ([host.ts](../factory-loop/hooks/host.ts)), and its tools and command in every folder |
 | [lock.ts](lock.ts) | one loop for each checkout |
 | [workers.ts](workers.ts), [conversation.ts](conversation.ts), [sessions.ts](sessions.ts) | the loop's agents, and the main conversation, as OpenCode sessions |
+| [rules.ts](rules.ts), [calls.ts](calls.ts), [guards.ts](guards.ts), [forbid-opencode.ts](forbid-opencode.ts) | [the slot rules](#the-slot-rules) |
 | [answer.ts](answer.ts) | `factory_step_answer`, with the checks of [bin/factory-answer](../factory-loop/lib/record-answer.mjs) |
 | [models.ts](models.ts), [openrouter.ts](openrouter.ts), [spent.ts](spent.ts) | the models that a role may have, how OpenRouter is asked for them, and what they cost |
-| [shared.ts](shared.ts) | the calls that the slot rules need too |
+| [shared.ts](shared.ts) | the calls that the loop and the slot rules both make |
 
 **One loop.** Only the copy in the folder `main` runs it, and only while it holds a lock of the kernel's on
 `factory-loop.lock` in that checkout's git folder. Another copy, or another server that opens the same checkout,
-waits for the lock. A server that is killed lets go of it at once.
+waits for the lock, and starts nothing meanwhile. A server that is killed lets go of it at once.
 
 **Nothing is lost or done twice when the server dies.** An agent, a message to one and a wake are each written down
 before OpenCode is asked for them, under an id that we choose, and OpenCode makes one session, or one message, of an
@@ -105,8 +138,8 @@ plugin:
   `.opencode/` can change an agent's instructions or its rules after that.
 - Nothing protects a skill like that: another one of its name, the owner's or a branch's, silently takes its
   place. So `judge` and `foreman` are called `factory-judge` and `factory-foreman` here.
-- `REMOVED_TOOLS` names the tools that no rule takes from an agent that writes. The adapter takes them away with
-  `ctx.tool.transform`.
+- `REMOVED_TOOLS` names the tools that no permission takes from an agent that writes. The slot rules take them
+  away.
 
 [words.ts](words.ts) says what the loop's prompts and wakes call OpenCode's things, and names the tools that the
 adapter adds: `factory_step_answer` for an agent's answer, `factory_answer` and `factory_control` for the main
@@ -116,17 +149,47 @@ The main conversation runs on the agent `factory`: it answers the loop's wakes, 
 (`.claude/orchestrator-memory.md` and `.claude/agent-memory/`), and writes no other file. It has `releaser` cut a
 release, since `helper` may not commit or push.
 
-**Still to do: refuse what OpenCode would ask a person about all the same.** Its `policies` setting, the owner's or a
-branch's, can turn a call that an agent's rules allow into a question. `ctx.permission.hook('evaluate')` can refuse
-it (#1411).
-
 **Still open: a read-only agent can write a file with a shell command.** The designer, reviewer and triage have
 no tool that writes, but they run commands, and `echo x > file` is one. Claude Code's agents can do the same: of a
 reader's commands the slot rules refuse `git commit` and `git push`, not one that writes a file in its slot
 ([10.4](../../docs/factory-loop/v2/SPEC.md#104-the-write-guard), "Limits"). Such a file goes when the slot is
-prepared for the next step, unless git ignores it. The same rules on OpenCode (#1411) will not close this, and the
-engine check `reader-write` tries only the tool that writes. It takes a new rule with a check of its own, or the
-owner's word that it may stay.
+prepared for the next step, unless git ignores it. The engine check `reader-write` tries only the tool that writes.
+To close this takes a new rule with a check of its own, or the owner's word that it may stay.
+
+## The slot rules
+
+[rules.ts](rules.ts) puts OpenCode's events to the code that guards a slot on Claude Code: the
+[companion](../factory-loop-workspace/README.md)'s rules and the fabriek plugin's guard scripts. Neither knows
+that it runs on OpenCode: [calls.ts](calls.ts) translates each call for them, and [guards.ts](guards.ts) runs the
+scripts. The plugin loads the rules in every folder's copy, **before it defines the agents**, so a copy whose rules do
+not load has no agent to run, and its folder no loop. The copy that runs the loop also writes the handshake, and without
+it the loop holds every agent step.
+
+| Whose session | What it meets |
+| --- | --- |
+| one of the loop's agents, and any helper under it | all of the rules. A call that nobody can judge is refused with a reason: an unknown tool, a file or command that does not read, a guard that fails. So is all that would ask a person |
+| the main conversation, a session that a person starts, in a slot or not, and their sub-agents | the guard scripts and the server's own guard (below), as on Claude Code. OpenCode's questions go to the person |
+
+What only OpenCode needs:
+
+- **The server's own guard.** An agent that runs `opencode` can put a message into any session, past every rule.
+  [forbid-opencode.ts](forbid-opencode.ts) refuses that command, and reads of the server's password, keys,
+  database and process. It reads text, so it stops a slip and a plain try, not an agent set on getting around
+  it: a build tool, a test or a program that starts OpenCode by itself still gets through, and so does text that
+  a command decodes as it runs. Only a server that runs as another user, or elsewhere, closes that.
+- **A clean environment.** `isSecret` in [shared.ts](shared.ts) names the variables that no command gets: the
+  server's password, by both names that OpenCode reads, and the model keys. The key of another provider has to be
+  added there.
+- **A command past its time limit is stopped**, with all that it started. OpenCode would move it to the background.
+- **A helper runs on its agent's model.** OpenCode would let the agent pick any other one, whatever it costs.
+- **A gate that the server's end cut off is run by its agent alone.** The agent comes back after a restart and ends
+  its turn again, which runs the gate. On Claude Code nobody is left to do so, and the companion runs it
+  ([10.6](../../docs/factory-loop/v2/SPEC.md#106-the-stop-gate), "Recovery"): here that would pass the work while the
+  agent is still at it.
+
+The verdicts have one list, for both engines:
+[verdicts.ts](../factory-loop-workspace/tests/verdicts.ts). A case added there runs on Claude Code's hooks and
+through OpenCode's, and so does every test of a guard script.
 
 ## The engine checks
 
@@ -144,7 +207,7 @@ On OpenCode the model alone is scripted. The server, its tools and the files are
 
 ### Putting an adapter to them
 
-The adapter comes in two modules, `loop.ts` and `rules.ts` (#1411). Each exports
+The adapter comes in two modules, `loop.ts` and `rules.ts`. Each exports
 
 ```ts
 export async function attach(ctx, events) {
@@ -176,6 +239,11 @@ node plugins/factory-loop-opencode/tests/engine.ts loop --adapter=/tmp/try/loop.
 ```
 
 ### Other tests on a real server
+
+The whole plugin, loaded from this folder as a person would, is in
+[factory-loop-opencode-whole.test.js](../../tests/factory-loop-opencode-whole.test.js): one issue goes from ready to
+its pull request, with a gate that fails once; the same with the server killed in the middle; and with the slot rules
+broken, when no agent works.
 
 [tests/world.ts](tests/world.ts) is the machine that the whole loop runs on in a test: real git with a pool of
 worktrees, and a stand-in for each program that would reach GitHub, the event store or the pool.
