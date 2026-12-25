@@ -35,6 +35,8 @@ export type Ctx = SessionCtx & {
 
 // how often the loop's sessions are looked at
 const LOOK_MS = 500
+// how long it leaves a start that failed, before the next
+const AGAIN_MS = 15_000
 // how long the list of models holds: a server that has just started has a longer one than it can serve. And how
 // long the loop waits at its start for one that stands, with the main conversation's model in it: OpenCode reads the
 // providers of its own settings after it has set up its plugins, which on a slow machine takes a while
@@ -75,6 +77,8 @@ function servedAt(main: string): Served {
 }
 
 const NOT_RUNNING = 'The factory loop is not running at the moment. Try again in a minute.'
+// what the model is told below the loop's answer to a person's command
+const RELAY = "(Above is the factory loop's answer to the command that the person has just given. They have not seen it. Your reply is that answer, word for word, in one code block, and nothing else: do not act on it, and add nothing to it.)"
 // how long a call waits for a loop that is only just starting, and for it to have read its ledger
 const STARTING_MS = 60_000
 
@@ -122,10 +126,11 @@ async function offer(ctx: Ctx, served: Served): Promise<() => void> {
         execute: async ({ sessionID, prompt }) => {
           const { commandRun, isAgent } = await loop()
           const { text } = await commandRun(prompt.text)
-          // OpenCode shows a person nothing of a command's but a message, which the model answers. An agent of
-          // the factory's is not to be disturbed for that, and an error is shown as well
+          // OpenCode shows a person nothing of a command's, and of a message no more than its description: only what
+          // the model says reaches them in every client. An agent of the factory's is not to be disturbed for that,
+          // and an error is shown as well
           if (isAgent(sessionID)) throw new Error(text)
-          await ctx.session.synthetic({ sessionID, description: `/${name} ${prompt.text}`.trim(), text: `${text}\n\n(This is the factory loop's answer to the person's /${name} command, and they have read it. Reply with the one word: ok)` })
+          await ctx.session.synthetic({ sessionID, description: `/${name} ${prompt.text}`.trim(), text: `${text}\n\n${RELAY}` })
         },
       })
     }
@@ -255,7 +260,8 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
     await ctx.storage.set(registeredKey(ctx, what), JSON.parse(JSON.stringify([...all.values()])))
   }
 
-  const begin = async () => {
+  const begin = async (): Promise<void> => {
+    if (isClosed) return
     await workers.load()
     await conversation.load()
     if (isClosed) return
@@ -267,11 +273,20 @@ function run(ctx: Ctx, events: LoopEvents, served: Served): () => Promise<void> 
     }
     served.loop = { toolCalled, commandRun: args => events.commandRun(host, args), isAgent: id => [...workers.all()].some(w => w.id === id) }
     host.clock.every(LOOK_MS, () => {
+      // starts the loop when its start failed without a word, and does nothing else
+      events.sessionActive(host)
       workers.look()
       conversation.look()
     })
+    // this line, and `the loop waits`, tell the container how the loop does (images/base/opencode.sh)
+    await note('the loop started')
   }
-  begin().catch(err => note(`the loop did not start: ${messageOf(err)}`))
+  const start = (): Promise<void> =>
+    begin().catch(async err => {
+      host.clock.after(AGAIN_MS, () => void start())
+      await note(`the loop waits: it did not start, and tries again every ${AGAIN_MS / 1000} seconds: ${messageOf(err)}`)
+    })
+  void start()
 
   return async () => {
     isClosed = true

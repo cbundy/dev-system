@@ -369,6 +369,12 @@ onServer("while another container runs the loop of this checkout the factory doe
   await run.says("the factory runs, on OpenCode");
   assert.match(c.doctor().at(-1), /^ok: the factory's plugin is active in .*, and runs the loop$/);
   await until(() => "a pass", passes);
+
+  // what the plugin's log says last of its own loop counts, and not what another container's copy says there
+  const says = (line) => (fs.appendFileSync(path.join(m.config, "factory-loop", "opencode.log"), `2026-01-01T00:00:00.000Z ${line}\n`), c.doctor().at(-1));
+  assert.match(says("the loop waits: another copy of the plugin runs the loop"), /^ok: /);
+  assert.match(says("the loop waits: it did not start, and tries again every 15 seconds: why"), /^fail: the factory does not run: its loop waits: it did not start, and tries again every 15 seconds: why /);
+  assert.match(says("the loop started"), /^ok: /);
   assert.equal(await run.stop(), 0);
 });
 
