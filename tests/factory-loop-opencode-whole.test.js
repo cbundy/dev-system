@@ -2,8 +2,8 @@
 
 // The factory as it runs on OpenCode (cbundy/dev-system#1411): its plugin loaded from its own folder, with the loop
 // and the slot rules together, into a real OpenCode server. One issue goes from ready through its design, a build
-// whose gate fails once, and the review, to its pull request; a second time the server is killed in the middle of
-// that, and it ends the same; and with the slot rules broken no agent works. The model plays a script, and GitHub,
+// whose gate fails once, the review and its pull request to the merge; a second time the server is killed in the
+// middle of that, and it ends the same; and with the slot rules broken no agent works. The model plays a script, and GitHub,
 // the event store and the pool are stand-ins that write down what they are asked
 // (plugins/factory-loop-opencode/tests/world.ts); git, the slots, the gate and the helper are real.
 //
@@ -48,8 +48,8 @@ const answer = (t) => ({ call: "factory_step_answer", input: { result: "built", 
 // factory: a machine of its own with the factory's settings, one issue that is ready and the scripted agents. The
 // gate of a build wants checked.txt, which the builder adds once it has heard so. The gate and the helper take long
 // enough for a server to be killed in them.
-// plugins: where the plugin's folder is loaded from.
-async function factory(h, name, plugins = PLUGINS) {
+// plugins: where the plugin's folder is loaded from; merges: whether GitHub lets a pull request be merged.
+async function factory(h, name, { plugins = PLUGINS, merges = false } = {}) {
   const { MODELS } = await harness;
   const { RELEASE, worldIn } = await world;
   const dir = path.join(h.dir, name);
@@ -57,7 +57,7 @@ async function factory(h, name, plugins = PLUGINS) {
   fs.mkdirSync(dir);
   const models = Object.fromEntries(["designer", "builder", "fixer", "reviewer", "triage", "intake"].map((role) => [`${role}Model`, MODELS.default]));
   const gateCommands = [`echo ran >> '${at("gates")}'; sleep 2; test -f checked.txt || { echo 'checked.txt is missing'; exit 3; }`];
-  const w = worldIn(at("world"), { queue: [5], issues: { 5: { title: "The work" } }, milestone: RELEASE.ready, config: { mode: "act", passEvery: "5s", queueEvery: "5s", gateCommands, ...models } });
+  const w = worldIn(at("world"), { queue: [5], issues: { 5: { title: "The work" } }, milestone: RELEASE.ready, merges, config: { mode: "act", passEvery: "5s", queueEvery: "5s", gateCommands, ...models } });
 
   // what each agent does, one call after the other; a helper's session is asked for by the builder's words
   const steps = {
@@ -105,6 +105,8 @@ async function factory(h, name, plugins = PLUGINS) {
   f.sessions = () => f.server.api("GET", "/api/session?limit=100");
   f.entries = () => w.calls().filter((c) => c.program === "fabriek-event" && c.args[1] === "loop_entry").map((c) => JSON.parse(c.args[c.args.indexOf("--data") + 1])).filter((e) => ["agent-step", "task"].includes(e.kind));
   f.isDone = (step) => f.entries().some((e) => e.status === "done" && e.key.includes(`/${step}/`));
+  // isOver: the issue is closed, and its slot is given back
+  f.isOver = () => w.calls().some((c) => c.program === "treehouse" && c.args[0] === "return");
   f.companion = () => linesOf(path.join(config(), "acme__widgets", "companion.jsonl")).map((l) => JSON.parse(l));
   return f;
 }
@@ -121,6 +123,7 @@ async function whatCameOfIt(f) {
   const entries = f.entries();
   // the event log may miss a start: one that the loop had saved and not logged yet when it died
   for (const [entry, times] of Object.entries(count(entries.map((e) => `${e.key} ${e.status}`)))) assert.equal(times, 1, entry);
+  const start = w.git(w.origin, "rev-list", "--max-parents=0", "main");
   const named = (e) => (e.kind === "task" ? "wake" : /\/(design|build|review)\//.exec(e.key)[1]);
   assert.equal(w.calls().filter((c) => c.args.includes("--device") && c.args[c.args.indexOf("--device") + 1] !== DEVICE).length, 0);
   return {
@@ -134,8 +137,9 @@ async function whatCameOfIt(f) {
     claims: w.calls().filter((c) => c.program === "fabriek-claim" && c.args[0] === "5").length,
     comments: w.comments().map((c) => [c.issue, c.body.split("\n")[0]]),
     prs: w.prs().map((p) => [p.branch, p.title, p.body.includes("Closes #5")]),
-    commits: w.git(w.origin, "log", "--format=%s", "main..issue-5").split("\n"),
-    files: w.git(w.origin, "diff", "--name-only", "main", "issue-5").split("\n"),
+    commits: w.git(w.origin, "log", "--format=%s", "issue-5", "--not", start).split("\n"),
+    merged: w.git(w.origin, "log", "--format=%s", "main", "--not", start),
+    files: w.git(w.origin, "diff", "--name-only", start, w.merged().length > 0 ? "main" : "issue-5").split("\n"),
   };
 }
 
@@ -153,11 +157,12 @@ const OUTCOME = {
   comments: [[5, "## Design brief (designer, 2026-12-24)"]],
   prs: [["issue-5", "Add steps.txt", true]],
   commits: ["Add steps.txt", "Add steps.txt"],
+  merged: "",
   files: ["checked.txt", "steps.txt"],
 };
 
-onServer("one issue goes from ready to its pull request, and ends just the same when the server is killed in the middle", 420_000, async (h) => {
-  const [calm, killed] = await Promise.all(["calm", "killed"].map((name) => factory(h, name)));
+onServer("one issue goes from ready to its merge, and ends just the same when the server is killed in the middle", 420_000, async (h) => {
+  const [calm, killed] = await Promise.all(["calm", "killed"].map((name) => factory(h, name, { merges: true })));
   const run = async (f, kills) => {
     assert.equal(await f.start(), null);
     for (const [what, isDue] of kills) {
@@ -167,15 +172,16 @@ onServer("one issue goes from ready to its pull request, and ends just the same 
       await f.server.stop("SIGKILL");
       assert.equal(await f.start(), null);
     }
-    await until("the end of the review", () => f.isDone("review"), 200_000);
+    await until("the end of the issue", f.isOver, 240_000);
     return whatCameOfIt(f);
   };
   const [once, again] = await Promise.all([
     run(calm, []),
     run(killed, [["the helper at work", () => killed.asked.includes("helper")], ["the gate", () => killed.gates() > 0]]),
   ]);
-  assert.deepEqual(once, OUTCOME);
-  assert.deepEqual(again, OUTCOME);
+  const merged = { ...OUTCOME, merged: "Add steps.txt (#900)" };
+  assert.deepEqual(once, merged);
+  assert.deepEqual(again, merged);
   // the gate that was cut off is run once more
   assert.deepEqual([calm.gates(), killed.gates()], [2, 3]);
 });
@@ -200,7 +206,7 @@ onServer("without the slot rules no agent starts, and one that was at work does 
     (async () => {
       const { plugins, breakIt } = broken("first");
       breakIt();
-      const f = await factory(h, "first", plugins);
+      const f = await factory(h, "first", { plugins });
       assert.match(await f.start(), /hooks\.json/);
       await hasNothing(f, f.w.main);
       // longer than the loop would take to claim the issue and to wake its conversation
@@ -209,7 +215,7 @@ onServer("without the slot rules no agent starts, and one that was at work does 
     })(),
     (async () => {
       const { plugins, breakIt, mend } = broken("later");
-      const f = await factory(h, "later", plugins);
+      const f = await factory(h, "later", { plugins });
       assert.equal(await f.start(), null);
       await until("the gate", () => f.gates() > 0);
       await f.server.stop("SIGKILL");

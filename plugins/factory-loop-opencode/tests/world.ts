@@ -13,13 +13,15 @@ export const REPO = 'acme/widgets'
 export const DEVICE = 'box'
 
 // Given: what the world is asked about. queue: the issues labelled ready; issues: every one there is, by number;
-// prs: the pull requests that are there already; milestone: what `fabriek-milestone show next` prints (RELEASE);
+// prs: the pull requests that are there already; merges: whether one can be merged: without it GitHub does not say
+// all that the loop waits for before it merges, so an issue goes as far as its approved pull request; milestone: what `fabriek-milestone show next` prints (RELEASE);
 // factoryState: what `fabriek-factory-state` does; events: the rows of the event store, as its CSV; leases: who holds a
 // worktree of the pool already; config: more of the factory's settings.
 export type Given = {
   queue?: number[]
-  issues?: Record<number, { title: string; labels?: string[]; isClosed?: boolean }>
+  issues?: Record<number, { title: string; body?: string; labels?: string[]; isClosed?: boolean }>
   prs?: { number: number; branch: string; head: string; title: string; body: string; isMerged?: boolean }[]
+  merges?: boolean
   milestone?: string
   factoryState?: unknown
   events?: string
@@ -45,7 +47,9 @@ export type World = {
   set: (given: Given) => void
   calls: () => Call[]
   comments: () => { issue: number; body: string }[]
-  prs: () => { number: number; branch: string; body: string }[]
+  prs: () => { number: number; branch: string; title: string; body: string }[]
+  // the numbers of the pull requests that the loop merged
+  merged: () => number[]
   git: (dir: string, ...args: string[]) => string
 }
 
@@ -56,7 +60,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const HERE = __dirname
-const [program, ...args] = process.argv.slice(2)
+const [called, ...args] = process.argv.slice(2)
+const program = called.replace(/^callum-flow-/, 'fabriek-')
 const given = JSON.parse(fs.readFileSync(path.join(HERE, 'given.json'), 'utf8'))
 const lines = name => (fs.existsSync(path.join(HERE, name)) ? fs.readFileSync(path.join(HERE, name), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [])
 const add = (name, value) => fs.appendFileSync(path.join(HERE, name), JSON.stringify(value) + '\n')
@@ -89,11 +94,18 @@ const labelsOf = n => {
   }
   return [...on]
 }
-const issue = n => ({ number: n, title: given.issues[n].title, state: given.issues[n].isClosed ? 'closed' : 'open', user: { login: 'owner' }, body: '', labels: labelsOf(n).map(name => ({ name })), issue_dependencies_summary: { blocked_by: 0 }, sub_issues_summary: { total: 0 }, created_at: '2026-10-01T00:00:00Z' })
+const merged = () => lines('merged.jsonl')
+const isClosed = n => given.issues[n].isClosed || lines('prs.jsonl').some(p => p.body.includes('Closes #' + n) && merged().some(m => m.number === p.number))
+const issue = n => ({ number: n, title: given.issues[n].title, state: isClosed(n) ? 'closed' : 'open', user: { login: 'owner' }, body: given.issues[n].body ?? '', labels: labelsOf(n).map(name => ({ name })), issue_dependencies_summary: { blocked_by: 0 }, sub_issues_summary: { total: 0 }, created_at: '2026-10-01T00:00:00Z' })
 const commentsOf = n => lines('comments.jsonl').flatMap((c, i) => (c.issue === n ? [{ id: i + 1, body: c.body, user: { login: 'owner' }, author_association: 'OWNER', created_at: c.at, html_url: url('issues', n) + '#issuecomment-' + (i + 1) }] : []))
+const inOrigin = (...a) => {
+  const r = spawnSync(${JSON.stringify(gitPath())}, ['-C', given.origin, ...a], { encoding: 'utf8' })
+  if (r.status !== 0) throw new Error('git ' + a.join(' ') + ': ' + r.stderr)
+  return r.stdout.trim()
+}
 const headOf = branch => (spawnSync(${JSON.stringify(gitPath())}, ['ls-remote', given.origin, 'refs/heads/' + branch], { encoding: 'utf8' }).stdout.split('\t')[0] || null)
-const pull = p => ({ number: p.number, state: p.isMerged ? 'closed' : 'open', merged: p.isMerged === true, body: p.body, title: p.title, user: { login: 'owner' }, author_association: 'OWNER', head: { ref: p.branch, sha: p.head ?? headOf(p.branch), repo: { full_name: REPO } }, base: { ref: 'main' }, mergeable: true, mergeable_state: 'clean', closed_at: p.isMerged ? '2026-10-10T00:00:00Z' : null, merged_at: p.isMerged ? '2026-10-10T00:00:00Z' : null })
-const prs = () => [...given.prs, ...lines('prs.jsonl')]
+const pull = p => ({ ...(given.merges ? { labels: [] } : {}), number: p.number, state: p.isMerged ? 'closed' : 'open', merged: p.isMerged === true, body: p.body, title: p.title, user: { login: 'owner' }, author_association: 'OWNER', head: { ref: p.branch, sha: p.head ?? headOf(p.branch), repo: { full_name: REPO } }, base: { ref: 'main' }, mergeable: true, mergeable_state: 'clean', closed_at: p.isMerged ? (p.at ?? '2026-10-10T00:00:00Z') : null, merged_at: p.isMerged ? (p.at ?? '2026-10-10T00:00:00Z') : null })
+const prs = () => [...given.prs, ...lines('prs.jsonl')].map(p => ({ ...p, ...merged().find(m => m.number === p.number) }))
 
 switch (program) {
   case 'fabriek-factory-state':
@@ -116,9 +128,29 @@ switch (program) {
       if (args.includes('--comments')) say({ comments: [], stripped: 0 })
       else if (p === undefined) process.exitCode = 1
       else say({ pr: pull(p), stripped: 0 })
-    } else if (args.includes('--comments')) say({ comments: commentsOf(n), stripped: 0 })
+    } else if (args.includes('--comment')) {
+      const id = Number(/\d+$/.exec(opt('--comment'))?.[0])
+      const comment = Object.keys(given.issues).flatMap(i => commentsOf(Number(i))).find(c => c.id === id)
+      if (comment) say({ comment, stripped: 0 })
+      else process.exitCode = 1
+    } else if (args.includes('--comments')) say({ ...(given.issues[n] ? { issue: issue(n) } : {}), comments: commentsOf(n), stripped: 0 })
     else if (given.issues[n]) say({ issue: issue(n), stripped: 0 })
     else process.exitCode = 1
+    break
+  }
+  case 'fabriek-merge': {
+    // as GitHub squashes one
+    const p = given.merges ? prs().find(x => x.number === Number(args[0]) && !x.isMerged) : undefined
+    if (p === undefined) {
+      process.stdout.write('GUARD state FAIL it cannot be merged class=read\n')
+      process.exitCode = 1
+      break
+    }
+    const head = headOf(p.branch)
+    const tree = inOrigin('merge-tree', '--write-tree', 'main', p.branch).split('\n')[0]
+    inOrigin('update-ref', 'refs/heads/main', inOrigin('-c', 'user.name=owner', '-c', 'user.email=owner@example.com', 'commit-tree', tree, '-p', 'main', '-m', p.title + ' (#' + p.number + ')'))
+    add('merged.jsonl', { number: p.number, isMerged: true, head, at: new Date().toISOString() })
+    say('merged #' + p.number + '\n')
     break
   }
   case 'fabriek-milestone':
@@ -207,7 +239,9 @@ export function worldIn(dir: string, given: Given = {}, slots = 2): World {
   set(given)
   given.leases?.forEach((l, i) => writeFileSync(path.join(bin, `lease-${i}.json`), JSON.stringify({ lease_id: `lease-${i}`, lease_holder: l.holder, leased_at: l.at })))
   writeFileSync(path.join(bin, 'program.js'), `(() => {${PROGRAM}})()`)
-  for (const name of [...PROGRAMS, ...TOOLS]) {
+  // the agents' texts call the factory's programs by their old names, which the image has too
+  const old = PROGRAMS.filter(p => p.startsWith('fabriek-')).map(p => p.replace('fabriek-', 'callum-flow-'))
+  for (const name of [...PROGRAMS, ...old, ...TOOLS]) {
     writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'program.js')}" ${name} "$@"\n`)
     chmodSync(path.join(bin, name), 0o755)
   }
@@ -235,6 +269,7 @@ export function worldIn(dir: string, given: Given = {}, slots = 2): World {
     calls: () => read('calls.jsonl'),
     comments: () => read('comments.jsonl'),
     prs: () => read('prs.jsonl'),
+    merged: () => read('merged.jsonl').map(m => m.number),
     git,
   }
 }
