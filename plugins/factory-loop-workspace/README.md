@@ -50,7 +50,8 @@ Code's tool, hook and variable names. `host.ts` is the same file as the loop's
   run of the gate through the same turns and budget, and the usual settling line with
   `rerun: true`. Any other such attempt gets one `gate-cut` line saying why and runs nothing.
   The loop treats a re-run's pass or unknown as a settling line, and a re-run's fail as the end of
-  the hold (the step ends lost and runs again free).
+  the hold (the step ends lost and runs again free). On OpenCode an agent outlives a restart and runs its
+  gate again itself, so none of this happens there.
 - `fabriek-event --type prompt_denied` (one per refused prompt) and `--type prompt_waiting` (one
   per prompt a mapped agent waits on), native events with `--data` (`life`, `seq`, `step`, `attempt`,
   `agent_id`, `agent_type`, `tool_name`, `tool_input`, `ask_reason` for a denial, `slot`, `session`,
