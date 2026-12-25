@@ -578,14 +578,14 @@ data "coder_parameter" "git_email" {
 }
 
 # Only with workspace_secrets_dir (as the api-key login itself): the monthly dollar
-# budget and its reset day for an api-key workspace. The factory loop tallies its
-# own spend against them and stops new work at its thresholds (factory loop spec
-# 13.13). They reach the container only in api-key mode.
+# budget and its reset day for a workspace that pays with a key of its own. The factory
+# loop tallies its own spend against them and stops new work at its thresholds (factory
+# loop spec 13.13). They reach the container only in api-key mode and on OpenCode.
 data "coder_parameter" "claude_budget_usd" {
   count        = var.workspace_secrets_dir == "" ? 0 : 1
   name         = "claude_budget_usd"
   display_name = "Claude API-key budget (USD a month)"
-  description  = "Monthly API-key budget in dollars; 0 means none. Used only when Claude login is api-key: the factory loop counts what it spends against it and stops new work as it nears the budget, and stops new work at once when there is none. Takes effect on the next workspace start."
+  description  = "Monthly API-key budget in dollars; 0 means none. Used only when Claude login is api-key or the factory engine is OpenCode: the factory loop counts what it spends against it and stops new work as it nears the budget, and stops new work at once when there is none. Takes effect on the next workspace start."
   type         = "number"
   default      = 0
   mutable      = true
@@ -599,7 +599,7 @@ data "coder_parameter" "claude_budget_reset_day" {
   count        = var.workspace_secrets_dir == "" ? 0 : 1
   name         = "claude_budget_reset_day"
   display_name = "Claude API-key budget reset day"
-  description  = "The day of the month (1-31, UTC) the budget starts again at 00:00; a day past the month's end means its last day. Used only when Claude login is api-key. Takes effect on the next workspace start."
+  description  = "The day of the month (1-31, UTC) the budget starts again at 00:00; a day past the month's end means its last day. Used only when Claude login is api-key or the factory engine is OpenCode. Takes effect on the next workspace start."
   type         = "number"
   default      = 1
   mutable      = true
@@ -607,6 +607,29 @@ data "coder_parameter" "claude_budget_reset_day" {
   validation {
     min = 1
     max = 31
+  }
+}
+
+# Only with workspace_secrets_dir: what the factory runs on (cbundy/dev-system#1413). On OpenCode it calls its models
+# with the workspace's own key, the file openrouter-api-key in its folder. Coder gives an existing workspace the
+# default on its next update (#268), so each of them stays on Claude Code.
+data "coder_parameter" "engine" {
+  count        = var.workspace_secrets_dir == "" ? 0 : 1
+  name         = "engine"
+  display_name = "Factory engine"
+  description  = "What the factory runs on. Claude Code, as before; or OpenCode, which calls its models through OpenRouter with the key in the file openrouter-api-key in the workspace's folder on the Docker host, within the budget below, and needs no Claude login. Needs an image that has it. Takes effect on the next workspace start."
+  type         = "string"
+  default      = "claude-code"
+  mutable      = true
+  order        = 17
+
+  option {
+    name  = "Claude Code"
+    value = "claude-code"
+  }
+  option {
+    name  = "OpenCode"
+    value = "opencode"
   }
 }
 
@@ -690,6 +713,16 @@ locals {
     "DEV_CLAUDE_BUDGET_USD=${try(data.coder_parameter.claude_budget_usd[0].value, "0")}",
     "DEV_CLAUDE_BUDGET_RESET_DAY=${try(data.coder_parameter.claude_budget_reset_day[0].value, "1")}",
   ] : []
+
+  # The factory on OpenCode (parameter engine): the image does the rest, and finds the key's file itself. The
+  # wind-down scripts look in Claude Code's folder unless they are told where the loop's own is.
+  engine_opencode = try(data.coder_parameter.engine[0].value, "claude-code") == "opencode"
+  engine_env = local.engine_opencode ? [
+    "FABRIEK_ENGINE=opencode",
+    "FABRIEK_BUDGET_USD=${try(data.coder_parameter.claude_budget_usd[0].value, "0")}",
+    "FABRIEK_BUDGET_RESET_DAY=${try(data.coder_parameter.claude_budget_reset_day[0].value, "1")}",
+  ] : []
+  wind_down_config = local.engine_opencode ? "export CLAUDE_CONFIG_DIR=/persist/opencode/config\n" : ""
 
   # The gh login (parameter gh_login): shared, private or token.
   gh_login        = try(data.coder_parameter.gh_login[0].value, "private")
@@ -787,7 +820,7 @@ resource "coder_agent" "main" {
     # so the loop starts nothing while the container is still up, and this clears it before the
     # loop (started by dev-init) plans. Runs whatever wind_down_minutes is. The file holds no
     # Terraform template sequences (wind-down-start.sh); a failure never blocks the start.
-    ( ${file("${path.module}/wind-down-start.sh")} ) || echo "WARNING: wind-down cleanup failed - continuing"
+    ( ${local.wind_down_config}${file("${path.module}/wind-down-start.sh")} ) || echo "WARNING: wind-down cleanup failed - continuing"
 
     if ! command -v dev-init >/dev/null 2>&1; then
       echo "no dev-init in this image - not a dev-system image, nothing to start"
@@ -970,7 +1003,7 @@ resource "coder_script" "wind_down" {
   display_name = "Wind down"
   run_on_stop  = true
   timeout      = var.wind_down_minutes * 60 + 45
-  script       = "WIND_DOWN_CAP_MS=${var.wind_down_minutes * 60000}\n${file("${path.module}/wind-down.sh")}"
+  script       = "WIND_DOWN_CAP_MS=${var.wind_down_minutes * 60000}\n${local.wind_down_config}${file("${path.module}/wind-down.sh")}"
 }
 
 resource "docker_container" "workspace" {
@@ -985,7 +1018,7 @@ resource "docker_container" "workspace" {
   # minute. null (Docker's default) when there is no wind-down.
   destroy_grace_seconds = var.wind_down_minutes > 0 ? var.wind_down_minutes * 60 + 60 : null
   entrypoint            = ["sh", "-c", coder_agent.main.init_script]
-  env                   = concat(["CODER_AGENT_TOKEN=${coder_agent.main.token}"], local.otel_env, local.trusted_env, local.claude_auth_env, local.claude_api_key_env, local.gh_token_env, local.coder_login_env)
+  env                   = concat(["CODER_AGENT_TOKEN=${coder_agent.main.token}"], local.otel_env, local.trusted_env, local.claude_auth_env, local.claude_api_key_env, local.engine_env, local.gh_token_env, local.coder_login_env)
 
   memory = data.coder_parameter.memory_gb.value * 1024
   cpus   = tostring(data.coder_parameter.cpus.value)

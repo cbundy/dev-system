@@ -126,8 +126,9 @@ for repo plugins, opt-outs and recovery when an install fails.
 | `remote_control_skip_permissions` | `false` (from `remote_control_default_skip_permissions`) | yes | Lets Claude act without asking for approval (bypass permissions), in both modes. Only for a workspace you are happy to let act unsupervised. See below. |
 | `remote_control_resume` | `false` (`true` in `orchestrator-loop`) | yes | `session` mode: every start resumes the workspace's last Claude conversation, so it comes back as the same claude.ai session after a stop, restart, template update or crash. Sets `DEV_REMOTE_CONTROL_RESUME=1`. Ignored in `server` mode. See [Loop orchestrator workspace](#loop-orchestrator-workspace). |
 | `claude_login` | `private` | yes | Shown with `claude_auth_volume_name` or `workspace_secrets_dir` set. `private`, `shared` (with the volume) or `api-key` (with `workspace_secrets_dir`: the workspace's own Anthropic API key, no Remote Control). See [Sharing one Claude login](#sharing-one-claude-login). |
-| `claude_budget_usd` | `0` | yes | Only with `workspace_secrets_dir` set. Monthly API-key budget in dollars; 0 means none. Passed as `DEV_CLAUDE_BUDGET_USD` only when `claude_login` is `api-key`. The factory loop counts its own spend against it and stops new work as it nears the budget (and at once when there is none). |
-| `claude_budget_reset_day` | `1` | yes | Only with `workspace_secrets_dir` set. The day of the month (1-31) the budget starts again at 00:00 UTC; a day past the month's end means its last day. Passed as `DEV_CLAUDE_BUDGET_RESET_DAY` only when `claude_login` is `api-key`. |
+| `claude_budget_usd` | `0` | yes | Only with `workspace_secrets_dir` set. Monthly API-key budget in dollars; 0 means none. Passed as `DEV_CLAUDE_BUDGET_USD` only when `claude_login` is `api-key`, and as `FABRIEK_BUDGET_USD` only when `engine` is `opencode`. The factory loop counts its own spend against it and stops new work as it nears the budget (and at once when there is none). |
+| `claude_budget_reset_day` | `1` | yes | Only with `workspace_secrets_dir` set. The day of the month (1-31) the budget starts again at 00:00 UTC; a day past the month's end means its last day. Passed as `DEV_CLAUDE_BUDGET_RESET_DAY` only when `claude_login` is `api-key`, and as `FABRIEK_BUDGET_RESET_DAY` only when `engine` is `opencode`. |
+| `engine` | `claude-code` | yes | Only with `workspace_secrets_dir` set. What the factory runs on: `claude-code`, or `opencode`, passed as `FABRIEK_ENGINE`. See [The factory on OpenCode](#the-factory-on-opencode). |
 | `extra_trusted_authors` | empty | yes | Only with `workspace_secrets_dir` set. Comma-separated `login:id` entries appended to the template's `trusted_authors` in `FABRIEK_TRUSTED_AUTHORS` (and `CALLUM_FLOW_TRUSTED_AUTHORS`). Takes effect on the next start. |
 | `git_email` | empty | yes | Only with `workspace_secrets_dir` set. Passed as `DEV_GIT_EMAIL` when non-empty. Takes effect on the next start. |
 | `cpus` | 2 | yes | CPU limit (1-16). |
@@ -286,6 +287,24 @@ workspace ([First-run logins](#first-run-logins)).
     `off`, no request written.
   - **No status**: if the loop writes no matching `wind-down.status.json` within 3 minutes it is
     not passing and has no steps to wait for: outcome `idle` with 0 running.
+
+### The factory on OpenCode
+
+With the `engine` parameter on `opencode` the same start-up script starts the factory on OpenCode instead of Claude
+Code. What it is and how to talk to it is in [Run the factory with Docker](../../docs/run-with-docker.md), and nothing
+in the template knows more about it than these:
+
+- the model key is the file `openrouter-api-key` in the workspace's own folder
+  (`<workspace_secrets_dir>/<lower(owner)>/<lower(workspace name)>/`, owned 1000:1000, mode 0600). It never passes
+  through Terraform, a parameter or the container's environment;
+- the budget is `claude_budget_usd` and `claude_budget_reset_day`. While it is 0 the factory takes no work;
+- it needs an image that has this engine. An older one ignores the setting and starts Claude Code;
+- it asks for a GitHub login, and for none of Claude's or codex's;
+- its settings and state are in `/persist/opencode`, and the loop's own folder is
+  `/persist/opencode/config/factory-loop`, where the wind-down scripts look for it too;
+- open it with `coder ssh <workspace>`, then `opencode`. Its log is `/tmp/fabriek-start.log`.
+
+A workspace left on `claude-code` gets the environment and the scripts that it had before the choice existed.
 
 ## What the template does
 
