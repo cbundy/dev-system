@@ -280,6 +280,9 @@ onServer("the factory starts on OpenCode, plans and does nothing, and a new cont
   // a server that dies is started again, and so is the loop in it
   const { pid } = service(one);
   assert.ok(fs.readFileSync(`/proc/${pid}/environ`, "utf8").includes(`OPENROUTER_API_KEY=${KEY}`), "the server has the key");
+  const children = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  assert.ok(children.length > 0, "the plugin's lock is a process of the server's");
+  for (const child of children) assert.ok(!fs.readFileSync(`/proc/${child}/environ`, "utf8").includes(KEY), "and what it starts has not");
   process.kill(pid, "SIGKILL");
   await run.says("OpenCode ended (status 137)");
   await until(() => `it runs again:\n${run.out}`, () => run.out.split("the factory runs, on OpenCode").length === 3);

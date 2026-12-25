@@ -4,6 +4,7 @@
 // no other can have it meanwhile, and a server that is killed lets go of it at once.
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
+import { withoutSecrets } from './shared'
 
 const AGAIN_MS = 1_000
 
@@ -18,7 +19,7 @@ export function holdLock(file: string, on: { held: () => void; lost: () => void;
   let gone = Promise.resolve()
 
   const start = () => {
-    const own = spawn('flock', ['--nonblock', '--no-fork', file, 'sh', '-c', 'echo held && exec cat >/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const own = spawn('flock', ['--nonblock', '--no-fork', file, 'sh', '-c', 'echo held && exec cat >/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'], env: withoutSecrets(process.env) })
     child = own
     let said = ''
     own.stdin.on('error', () => undefined)

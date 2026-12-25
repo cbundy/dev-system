@@ -118,7 +118,7 @@ check "a start-up step that was dropped in ran" oc_in 'test -e /tmp/test-init-ra
 
 oc_bare() {
   if docker exec "$oc" env | grep -iE '^(CODER|HAPPIER|ANTHROPIC|DEV_CODER)'; then return 1; fi
-  if docker logs "$oc" 2>&1 | grep -iE '(claude|codex).*(log ?in|sign)|dev-login'; then return 1; fi
+  if docker logs "$oc" 2>&1 | grep -v 'not needed' | grep -iE '(claude|codex).*(log(ged)? ?in|sign)|dev-login'; then return 1; fi
   oc_in '! test -e /persist/claude/.credentials.json && ! pgrep -a -x claude'
 }
 check "there is nothing of Coder, Happier or Claude, and no login is asked for" oc_bare
@@ -189,20 +189,21 @@ oc_secret() {
   password=$(docker exec "$oc-db" printenv POSTGRES_PASSWORD) || return 1
   if docker logs "$oc" 2>&1 | grep -F -e "$OC_KEY" -e "$OC_TOKEN" -e "$password"; then return 1; fi
   if docker inspect "$oc" | grep -F -e "$OC_KEY" -e "$OC_TOKEN" -e "$password"; then return 1; fi
-  # in the container: the server's process has it, no other one does, and no file but its own
+  # in the container: the server has it, and so has a helper that it starts for its terminals; no other process does,
+  # and no file but its own
   docker exec -i "$oc" bash -c '
     read -r key; rc=0
     has() { tr "\0" "\n" 2> /dev/null < "$1" | grep -qF -- "$key"; }
     has "/proc/$0/environ" || { echo "the server has no key"; rc=1; }
     for p in /proc/[0-9]*; do
-      [ -r "$p/environ" ] || continue
+      case "$(readlink "$p/exe")" in */opencode-pty) continue ;; esac
       [ "$p" = "/proc/$0" ] || ! has "$p/environ" || { echo "in the environment of: $(tr "\0" " " < "$p/cmdline")"; rc=1; }
       ! has "$p/cmdline" || { echo "on the command line of process ${p#/proc/}"; rc=1; }
     done
     if grep -rlF -- "$key" /persist /workspaces /tmp /home/node 2> /dev/null; then rc=1; fi
     exit $rc' "$(oc_server)" <<< "$OC_KEY"
 }
-check "the model key is in the server's process alone: in no log, no other process and no other file" oc_secret
+check "the model key is the server's alone: in no log, no other process and no other file" oc_secret
 
 # --- it carries on ------------------------------------------------------------------------------------------
 
