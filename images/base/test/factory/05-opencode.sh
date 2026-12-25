@@ -203,7 +203,7 @@ oc_secret() {
     if grep -rlF -- "$key" /persist /workspaces /tmp /home/node 2> /dev/null; then rc=1; fi
     exit $rc' "$(oc_server)" <<< "$OC_KEY"
 }
-check "the model key is the server's alone: in no log, no other process and no other file" oc_secret
+check "the model key is in the server and its own terminal helper alone: in no log, no other process and no other file" oc_secret
 
 # --- it carries on ------------------------------------------------------------------------------------------
 
