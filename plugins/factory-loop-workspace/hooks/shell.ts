@@ -262,7 +262,7 @@ const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'fi', 'do
 
 // The wrappers that run the command after their own options, and those options that take a value.
 const WRAPPERS: Record<string, { valued: string[]; positional: number }> = {
-  env: { valued: ['-u', '--unset', '-C', '--chdir', '-S', '--split-string'], positional: 0 },
+  env: { valued: ['-u', '--unset', '-C', '--chdir'], positional: 0 },
   sudo: { valued: ['-u', '-g', '-C', '-D', '-h', '-p', '-U', '-r', '-t'], positional: 0 },
   command: { valued: [], positional: 0 },
   exec: { valued: ['-a'], positional: 0 },
@@ -293,7 +293,10 @@ function unwrap(words: Word[], depth: number): string[][] {
           i++
           break
         }
-        if (name === 'env' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) i++
+        // env -S takes the command as one text, and a lone - is its -i
+        const split = name === 'env' ? /^(?:-[iv0]*S|--split-string(?:=|$))([^]*)$/.exec(a) : null
+        if (split !== null && depth < MAX_DEPTH) return simpleCommands([split[1] ?? '', ...argv.slice(i + 1)].join(' '), depth + 1)
+        if (name === 'env' && (a === '-' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(a))) i++
         else if (a.startsWith('-') && a.length > 1) i += wrapper.valued.includes(a) ? 2 : 1
         else if (positional > 0) {
           positional--

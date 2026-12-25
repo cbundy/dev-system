@@ -242,7 +242,7 @@ node plugins/factory-loop-opencode/tests/engine.ts loop --adapter=/tmp/try/loop.
 
 The whole plugin, loaded from this folder as a person would, is in
 [factory-loop-opencode-whole.test.js](../../tests/factory-loop-opencode-whole.test.js): one issue goes from ready to
-its pull request, with a gate that fails once; the same with the server killed in the middle; and with the slot rules
+its merge, with a gate that fails once; the same with the server killed in the middle; and with the slot rules
 broken, when no agent works.
 
 [tests/world.ts](tests/world.ts) is the machine that the whole loop runs on in a test: real git with a pool of
@@ -254,3 +254,17 @@ worktrees, and a stand-in for each program that would reach GitHub, the event st
 git repository with worktrees, its own HOME, password and port, and plugins loaded from a folder. When the test
 is over, however it ends, the servers, whatever their agents left running and the temp folder are gone. `wake`
 fails when a plugin did not load, and says why: OpenCode itself carries on without it.
+
+### With the real models
+
+[tests/real-run.ts](tests/real-run.ts) is the one check that costs money, about half a dollar: the whole plugin takes
+one small issue from ready to its merge on the models that the factory runs on. GitHub is still a stand-in, so no
+repository is touched. Run it by hand after a change to a prompt, a model or the pinned OpenCode:
+
+```bash
+node plugins/factory-loop-opencode/tests/real-run.ts --key-file=/path/to/an/openrouter/key --kill
+```
+
+Real agents get a shell in it, so run it in a container that holds nothing but that key, and give the key a spending
+limit. `--kill` also kills the server while the builder works. It prints what each agent cost, then a line for each
+thing that must hold.

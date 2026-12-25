@@ -40,6 +40,7 @@ describe('reading a command line', () => {
       ['axi'],
     ])
     expect(simpleCommands('x=$(git rev-parse HEAD) && echo "$x" `date`')).toEqual([['git', 'rev-parse', 'HEAD'], ['echo', '$x'], ['date']])
+    expect(simpleCommands("env - A=1 npm test; env -u X -S 'B=2 npm run lint' --fix; env -i")).toEqual([['npm', 'test'], ['npm', 'run', 'lint', '--fix']])
   })
 
   test('keeps quoted text whole, and drops redirections, comments and here-document bodies', () => {
