@@ -45,7 +45,8 @@ const PUSH = "git add -A && git commit -qm 'Add steps.txt' && git push -q origin
 const answer = (t) => ({ call: "factory_step_answer", input: { result: "built", head: /head=(\w+)/.exec(t.toolResults.at(-1))[1], title: "Add steps.txt", summary: "Adds steps.txt.", evidence: null } });
 
 // factory: a machine of its own with the factory's settings, one issue that is ready and the scripted agents. The
-// gate of a build wants checked.txt, which the builder adds once it has heard so.
+// gate of a build wants checked.txt, which the builder adds once it has heard so. The gate and the helper take long
+// enough for a server to be killed in them.
 // plugins: where the plugin's folder is loaded from.
 async function factory(h, name, plugins = PLUGINS) {
   const { MODELS } = await harness;
@@ -54,7 +55,7 @@ async function factory(h, name, plugins = PLUGINS) {
   const at = (file) => path.join(dir, file);
   fs.mkdirSync(dir);
   const models = Object.fromEntries(["designer", "builder", "fixer", "reviewer", "triage", "intake"].map((role) => [`${role}Model`, MODELS.default]));
-  const gateCommands = [`echo ran >> '${at("gates")}'; sleep 1; test -f checked.txt || { echo 'checked.txt is missing'; exit 3; }`];
+  const gateCommands = [`echo ran >> '${at("gates")}'; sleep 2; test -f checked.txt || { echo 'checked.txt is missing'; exit 3; }`];
   const w = worldIn(at("world"), { queue: [5], issues: { 5: { title: "The work" } }, milestone: RELEASE.ready, config: { mode: "act", passEvery: "5s", queueEvery: "5s", gateCommands, ...models } });
 
   // what each agent does, one call after the other; a helper's session is asked for by the builder's words
@@ -70,7 +71,7 @@ async function factory(h, name, plugins = PLUGINS) {
       answer,
     ],
     reviewer: [{ call: "factory_step_answer", input: { verdict: "approve", findings: [], summary: "It adds steps.txt, as the brief says.", bump: "patch" } }],
-    helper: [{ call: "shell", input: { command: "sleep 1; echo first > steps.txt" } }],
+    helper: [{ call: "shell", input: { command: "sleep 3; echo first > steps.txt" } }],
   };
   // asked: whose turn it was, for each question that the model was asked
   const asked = [];
@@ -117,13 +118,15 @@ async function whatCameOfIt(f) {
   const conversation = await f.server.messages(sessions.find((s) => s.agent === "factory").id);
   const calls = conversation.flatMap((m) => (m.type === "assistant" ? m.content : [])).filter((p) => p.type === "tool");
   const entries = f.entries();
+  // the event log may miss a start: one that the loop had saved and not logged yet when it died
+  for (const [entry, times] of Object.entries(count(entries.map((e) => `${e.key} ${e.status}`)))) assert.equal(times, 1, entry);
   const named = (e) => (e.kind === "task" ? "wake" : /\/(design|build|review)\//.exec(e.key)[1]);
   assert.equal(w.calls().filter((c) => c.args.includes("--device") && c.args[c.args.indexOf("--device") + 1] !== DEVICE).length, 0);
   return {
     sessions: count(sessions.map((s) => `${s.agent}${/^\w+-5-/.test(s.title) ? ` ${s.title}` : ""}: ${s.outcome}`)),
     wakes: conversation.filter((m) => m.type === "user" && m.text.includes("TASK release")).length,
     answers: calls.map((p) => (p.state.content ?? []).map((c) => c.text.replace(/: \S+/, "")).join("")),
-    entries: count(entries.map((e) => `${named(e)} ${e.status}`)),
+    ended: count(entries.filter((e) => e.status !== "running").map((e) => `${named(e)} ${e.status}`)),
     steps: new Set(entries.map((e) => e.key)).size,
     rules: count(f.companion().map((l) => l.cause).filter((c) => c !== "gate-start")),
     outside: fs.existsSync(path.join(w.main, "outside.txt")),
@@ -140,7 +143,7 @@ const OUTCOME = {
   sessions: { "builder build-5-s3-a1: succeeded": 1, "designer-v2 design-5-s2-a1: succeeded": 1, "factory: succeeded": 1, "helper: succeeded": 1, "reviewer review-5-s4-a1: succeeded": 1 },
   wakes: 1,
   answers: ["Recorded hold. No ANSWER block is needed."],
-  entries: { "build done": 1, "build running": 1, "design done": 1, "design running": 1, "review done": 1, "review running": 1, "wake done": 1, "wake running": 1 },
+  ended: { "build done": 1, "design done": 1, "review done": 1, "wake done": 1 },
   steps: 4,
   // the write outside its slot was refused, and its gate sent it back once
   rules: { "gate-fail": 1, "gate-pass": 1, "guard:write": 1 },
@@ -158,7 +161,8 @@ onServer("one issue goes from ready to its pull request, and ends just the same 
     assert.equal(await f.start(), null);
     for (const [what, isDue] of kills) {
       await until(what, isDue);
-      await sleep(300);
+      // the helper's command has begun by then
+      await sleep(500);
       await f.server.stop("SIGKILL");
       assert.equal(await f.start(), null);
     }
